@@ -86,13 +86,14 @@ void main() {
   test(
     'stale notebook editor rejected and source homework remains unchanged',
     () async {
-      final s = f.makeStore(f.Session());
+      final assembly = f.makeAssembly(f.Session());
+      final s = assembly.controllers;
       await s.restoreSession();
-      await s.repository.mergeAndSave([f.sample('one')]);
+      await assembly.repository.mergeAndSave([f.sample('one')]);
       await s.refreshAssignments();
-      final epoch = s.accountEpoch;
+      final epoch = s.session.accountEpoch;
       expect(
-        await s.saveNotebook(
+        await s.notebook.saveNotebook(
           (_) => StudyNotebook(
             entries: [
               const ManualEntry(
@@ -107,9 +108,9 @@ void main() {
         ),
         isTrue,
       );
-      expect(s.assignments.single.status, 'pending');
-      await s.logout();
-      expect(await s.saveNotebook((n) => n, epoch), isFalse);
+      expect(s.home.assignments.single.status, 'pending');
+      await s.session.logout();
+      expect(await s.notebook.saveNotebook((n) => n, epoch), isFalse);
       s.dispose();
     },
   );

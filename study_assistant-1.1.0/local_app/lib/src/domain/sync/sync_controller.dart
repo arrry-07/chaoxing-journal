@@ -635,6 +635,23 @@ class SyncController extends ChangeNotifier {
     syncStateNotifierOnly();
   }
 
+  void replaceHiddenAssignmentsForTest(List<Assignment> next) {
+    _hiddenAssignments = List<Assignment>.of(next);
+    invalidateHomeDisplayIndex();
+    syncStateNotifierOnly();
+  }
+
+  void replaceCoursesForTest(List<CourseRef> next) {
+    _courses = List<CourseRef>.unmodifiable(next);
+    invalidateHomeDisplayIndex();
+    syncStateNotifierOnly();
+  }
+
+  void replaceLastSyncAtForTest(DateTime? at) {
+    _lastSyncAt = at;
+    syncStateNotifierOnly();
+  }
+
   void clearAssignmentsOnRestoreFailure() {
     _assignments.clear();
     _hiddenAssignments = <Assignment>[];

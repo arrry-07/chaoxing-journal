@@ -8,10 +8,8 @@ import '../app/journal.dart';
 import '../app/journal_motion.dart';
 import '../app/transient_feedback.dart';
 import 'package:journal_core/journal_core.dart';
-import '../services/assignment_store.dart';
-import '../services/clawd_companion_controller.dart';
-import '../services/interaction_feedback_service.dart';
-import '../services/local_record_query.dart';
+import '../app/clawd_companion_controller.dart';
+import '../domain/scope/journal_scope.dart';
 import 'widgets/clawd_speech_bubble.dart';
 import 'widgets/clawd_title_stage.dart';
 import 'widgets/completion_pie_chart.dart';
@@ -38,8 +36,19 @@ class _StatsGroup {
 }
 
 class StatsScreen extends StatefulWidget {
-  const StatsScreen({super.key, required this.store, this.clock});
-  final AssignmentStore store;
+  const StatsScreen({
+    super.key,
+    this.home,
+    this.courses,
+    this.sync,
+    this.display,
+    this.clock,
+  });
+
+  final HomeCourseworkFeed? home;
+  final CourseCatalogActions? courses;
+  final SyncStatusFeed? sync;
+  final DisplayPreferencesActions? display;
   final DateTime Function()? clock;
 
   @override
@@ -54,12 +63,17 @@ class _StatsScreenState extends State<StatsScreen> with WidgetsBindingObserver {
     'unknown',
   ];
 
+  HomeCourseworkFeed? _homeRef;
+  CourseCatalogActions? _coursesRef;
+  SyncStatusFeed? _syncRef;
+  DisplayPreferencesActions? _displayRef;
+  Listenable? _boundListenable;
   Timer? _clock;
   late DateTime _now;
   CourseTermScope _termScope = CourseTermScope.currentTerm;
   StatsTimeRange _range = StatsTimeRange.all;
   final _feedback = TransientFeedbackController();
-  late int _feedbackEpoch;
+  int _feedbackEpoch = 0;
   String? _feedbackAccount;
   ClawdCompanionController? _clawdController;
   ClawdCompanionController? _localClawdController;
@@ -77,28 +91,80 @@ class _StatsScreenState extends State<StatsScreen> with WidgetsBindingObserver {
   bool _reducedMotion = false;
   bool _refreshing = false;
 
+  HomeCourseworkFeed get _home =>
+      _homeRef ?? widget.home ?? JournalScope.readHomeOf(context);
+  CourseCatalogActions get _courses =>
+      _coursesRef ?? widget.courses ?? JournalScope.readCoursesOf(context);
+  SyncStatusFeed get _sync =>
+      _syncRef ?? widget.sync ?? JournalScope.readSyncOf(context);
+  DisplayPreferencesActions get _display =>
+      _displayRef ?? widget.display ?? JournalScope.readDisplayOf(context);
+
+  bool _bindDependencies({required bool subscribeContext}) {
+    final nextHome =
+        widget.home ??
+        (subscribeContext
+            ? JournalScope.homeOf(context)
+            : JournalScope.readHomeOf(context));
+    final nextCourses =
+        widget.courses ??
+        (subscribeContext
+            ? JournalScope.coursesOf(context)
+            : JournalScope.readCoursesOf(context));
+    final nextSync =
+        widget.sync ??
+        (subscribeContext
+            ? JournalScope.syncOf(context)
+            : JournalScope.readSyncOf(context));
+    final nextDisplay =
+        widget.display ??
+        (subscribeContext
+            ? JournalScope.displayOf(context)
+            : JournalScope.readDisplayOf(context));
+    final changed =
+        _boundListenable == null ||
+        !identical(_homeRef, nextHome) ||
+        !identical(_coursesRef, nextCourses) ||
+        !identical(_syncRef, nextSync) ||
+        !identical(_displayRef, nextDisplay);
+    if (!changed) return false;
+    _boundListenable?.removeListener(_checkFeedbackAccount);
+    _homeRef = nextHome;
+    _coursesRef = nextCourses;
+    _syncRef = nextSync;
+    _displayRef = nextDisplay;
+    _boundListenable = Listenable.merge(<Listenable>[
+      nextHome.listenable,
+      nextCourses.listenable,
+      nextSync.listenable,
+      nextDisplay.displayListenable,
+    ])..addListener(_checkFeedbackAccount);
+    return true;
+  }
+
   Future<void> _refresh() async {
-    final store = widget.store;
+    final sync = _sync;
+    final home = _home;
     if (_refreshing ||
-        store.isLoading ||
-        store.syncReport.phase == SyncPhase.running) {
+        sync.isLoading ||
+        sync.syncReport.phase == SyncPhase.running) {
       return;
     }
     _clawdController?.dismissBubble();
     setState(() => _refreshing = true);
-    final before = store.syncReport;
-    final epoch = store.accountEpoch;
+    final before = sync.syncReport;
+    final epoch = home.accountEpoch;
     try {
-      await store.syncAssignments();
-      if (!mounted || store.accountEpoch != epoch) return;
-      final after = store.syncReport;
+      await sync.syncAssignments();
+      if (!mounted || home.accountEpoch != epoch) return;
+      final after = sync.syncReport;
       InteractionFeedback.triggerSyncDoneIfReady(
-        prefs: store.display,
+        prefs: _display.display,
         before: before,
         after: after,
         beforeEpoch: epoch,
-        afterEpoch: store.accountEpoch,
-        operationError: store.operationError,
+        afterEpoch: home.accountEpoch,
+        operationError: sync.operationError,
       );
       if (after.phase == SyncPhase.failed || after.phase == SyncPhase.partial) {
         _feedback.show(context, SnackBar(content: Text(after.summary)));
@@ -181,10 +247,10 @@ class _StatsScreenState extends State<StatsScreen> with WidgetsBindingObserver {
   }
 
   ClawdPageContextSnapshot _buildStatsSnapshot() {
-    final store = widget.store;
+    final home = _home;
     final now = _now;
-    final coursework = store.courseworkState;
-    final overviewScoped = store
+    final coursework = home.courseworkState;
+    final overviewScoped = home
         .statsAssignmentsForScope(_termScope, now: now)
         .where(
           (a) => AssignmentStatistics.isCountedInOverview(
@@ -217,14 +283,12 @@ class _StatsScreenState extends State<StatsScreen> with WidgetsBindingObserver {
     if (controller == null) return;
     final isSharedController = !identical(controller, _localClawdController);
     if (isSharedController && !_isCurrentRoute) return;
-    final busy =
-        widget.store.isLoading ||
-        widget.store.syncReport.phase == SyncPhase.running;
+    final busy = _sync.isLoading || _sync.syncReport.phase == SyncPhase.running;
     final hasError = ClawdCompanionController.resolveHasBlockingSyncNotice(
-      widget.store,
+      _sync,
     );
     controller.updateEnvironment(
-      displayPrefs: widget.store.display,
+      displayPrefs: _display.display,
       appResumed: _appResumed,
       tickerEnabled: isSharedController ? null : _tickerEnabled,
       reducedMotion: _reducedMotion,
@@ -236,12 +300,12 @@ class _StatsScreenState extends State<StatsScreen> with WidgetsBindingObserver {
   }
 
   void _checkFeedbackAccount() {
-    if (_feedbackEpoch != widget.store.accountEpoch ||
-        _feedbackAccount != widget.store.account) {
+    if (_feedbackEpoch != _home.accountEpoch ||
+        _feedbackAccount != _home.account) {
       _feedback.dismiss();
       _localClawdController?.resetForAccountChange();
-      _feedbackEpoch = widget.store.accountEpoch;
-      _feedbackAccount = widget.store.account;
+      _feedbackEpoch = _home.accountEpoch;
+      _feedbackAccount = _home.account;
     }
     _syncClawdEnvironment();
   }
@@ -255,9 +319,9 @@ class _StatsScreenState extends State<StatsScreen> with WidgetsBindingObserver {
     WidgetsBinding.instance.addObserver(this);
     _scrollController.addListener(_onScroll);
     _now = widget.clock?.call() ?? DateTime.now();
-    _feedbackEpoch = widget.store.accountEpoch;
-    _feedbackAccount = widget.store.account;
-    widget.store.addListener(_checkFeedbackAccount);
+    _bindDependencies(subscribeContext: false);
+    _feedbackEpoch = _home.accountEpoch;
+    _feedbackAccount = _home.account;
     _clock = Timer.periodic(const Duration(minutes: 1), (_) {
       if (mounted && _appResumed && _isCurrentRoute) {
         setState(() => _now = widget.clock?.call() ?? DateTime.now());
@@ -269,6 +333,15 @@ class _StatsScreenState extends State<StatsScreen> with WidgetsBindingObserver {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    final rebound = _bindDependencies(subscribeContext: true);
+    if (rebound &&
+        (_feedbackEpoch != _home.accountEpoch ||
+            _feedbackAccount != _home.account)) {
+      _feedback.dismiss();
+      _localClawdController?.resetForAccountChange();
+      _feedbackEpoch = _home.accountEpoch;
+      _feedbackAccount = _home.account;
+    }
     _isCurrentRoute = ModalRoute.of(context)?.isCurrent ?? true;
     _tickerEnabled = TickerMode.valuesOf(context).enabled;
     _reducedMotion = JournalMotion.isReducedMotion(context);
@@ -284,13 +357,11 @@ class _StatsScreenState extends State<StatsScreen> with WidgetsBindingObserver {
   @override
   void didUpdateWidget(covariant StatsScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.store != widget.store) {
-      oldWidget.store.removeListener(_checkFeedbackAccount);
+    if (_bindDependencies(subscribeContext: false)) {
       _feedback.dismiss();
       _localClawdController?.resetForAccountChange();
-      _feedbackEpoch = widget.store.accountEpoch;
-      _feedbackAccount = widget.store.account;
-      widget.store.addListener(_checkFeedbackAccount);
+      _feedbackEpoch = _home.accountEpoch;
+      _feedbackAccount = _home.account;
       _syncClawdEnvironment();
     }
   }
@@ -307,7 +378,8 @@ class _StatsScreenState extends State<StatsScreen> with WidgetsBindingObserver {
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
-    widget.store.removeListener(_checkFeedbackAccount);
+    _boundListenable?.removeListener(_checkFeedbackAccount);
+    _boundListenable = null;
     _scrollController.removeListener(_onScroll);
     _scrollController.dispose();
     _scrollOffset.dispose();
@@ -324,7 +396,7 @@ class _StatsScreenState extends State<StatsScreen> with WidgetsBindingObserver {
         (r) => AssignmentStatistics.isPendingCourseAttention(
           r,
           now,
-          coursework: widget.store.courseworkState,
+          coursework: _home.courseworkState,
         ),
       )
       .toList(growable: false);
@@ -334,20 +406,22 @@ class _StatsScreenState extends State<StatsScreen> with WidgetsBindingObserver {
     String courseKey,
     String displayName,
   ) async {
-    final store = widget.store;
-    final epoch = store.accountEpoch;
-    await store.followCourse(courseKey, false);
-    if (!context.mounted || !mounted || store.accountEpoch != epoch) {
+    final courses = _courses;
+    final epoch = courses.accountEpoch;
+    await courses.followCourse(courseKey, false);
+    if (!context.mounted || !mounted || courses.accountEpoch != epoch) {
       return;
     }
-    if (store.error != null ||
-        store.operationError != null ||
-        store.follows(courseKey)) {
+    if (courses.error != null ||
+        courses.operationError != null ||
+        courses.follows(courseKey)) {
       _feedback.show(
         context,
         SnackBar(
           content: Text(
-            store.operationError ?? store.error ?? '取消关注《$displayName》失败，请重试',
+            courses.operationError ??
+                courses.error ??
+                '取消关注《$displayName》失败，请重试',
           ),
         ),
       );
@@ -360,8 +434,8 @@ class _StatsScreenState extends State<StatsScreen> with WidgetsBindingObserver {
         action: SnackBarAction(
           label: '撤销',
           onPressed: () {
-            if (store.accountEpoch == epoch) {
-              unawaited(store.followCourse(courseKey, true));
+            if (courses.accountEpoch == epoch) {
+              unawaited(courses.followCourse(courseKey, true));
             }
           },
         ),
@@ -374,15 +448,15 @@ class _StatsScreenState extends State<StatsScreen> with WidgetsBindingObserver {
     List<Assignment> actionable,
     String displayName,
   ) async {
-    final store = widget.store;
-    final epoch = store.accountEpoch;
+    final home = _home;
+    final epoch = home.accountEpoch;
     final ids = <String>{
       for (final r in actionable)
-        ...(store.courseworkGroupFor(r.id)?.sources.map((s) => s.id) ?? [r.id]),
+        ...(home.courseworkGroupFor(r.id)?.sources.map((s) => s.id) ?? [r.id]),
     };
     if (ids.isEmpty) return;
-    final saved = await store.setAssignmentsHidden(ids, true);
-    if (!saved || !context.mounted || !mounted || store.accountEpoch != epoch) {
+    final saved = await home.setAssignmentsHidden(ids, true);
+    if (!saved || !context.mounted || !mounted || home.accountEpoch != epoch) {
       return;
     }
     _feedback.show(
@@ -392,8 +466,8 @@ class _StatsScreenState extends State<StatsScreen> with WidgetsBindingObserver {
         action: SnackBarAction(
           label: '撤销',
           onPressed: () {
-            if (store.accountEpoch == epoch) {
-              unawaited(store.setAssignmentsHidden(ids, false));
+            if (home.accountEpoch == epoch) {
+              unawaited(home.setAssignmentsHidden(ids, false));
             }
           },
         ),
@@ -426,13 +500,15 @@ class _StatsScreenState extends State<StatsScreen> with WidgetsBindingObserver {
 
   @override
   Widget build(BuildContext context) => AnimatedBuilder(
-    animation: widget.store,
+    animation: _boundListenable!,
     builder: (context, _) {
       final journal = Journal.of(context);
-      final store = widget.store;
+      final home = _home;
+      final sync = _sync;
+      final display = _display;
       final now = _now;
-      final coursework = store.courseworkState;
-      final overviewScoped = store
+      final coursework = home.courseworkState;
+      final overviewScoped = home
           .statsAssignmentsForScope(_termScope, now: now)
           .where(
             (a) => AssignmentStatistics.isCountedInOverview(
@@ -513,7 +589,7 @@ class _StatsScreenState extends State<StatsScreen> with WidgetsBindingObserver {
       final allUnknown = stats.total > 0 && stats.unknown == stats.total;
       final barColors = CompletionPieChart.colorsFor(journal);
       final controller = _ensureClawdController();
-      final showCameo = store.display.showClawdOnSecondaryTabs;
+      final showCameo = display.display.showClawdOnSecondaryTabs;
       final statsSnapshot = ClawdPageContextSnapshot(
         tab: ClawdPrimaryTab.stats,
         statsCompletionPercent: allUnknown ? 0 : stats.percentages[0],
@@ -526,9 +602,9 @@ class _StatsScreenState extends State<StatsScreen> with WidgetsBindingObserver {
 
       final busy =
           _refreshing ||
-          store.isLoading ||
-          store.syncReport.phase == SyncPhase.running;
-      final refreshBtn = store.isAuthenticated
+          sync.isLoading ||
+          sync.syncReport.phase == SyncPhase.running;
+      final refreshBtn = home.isAuthenticated
           ? IconButton(
               key: const ValueKey('stats-refresh-button'),
               tooltip: '刷新作业',
@@ -612,7 +688,7 @@ class _StatsScreenState extends State<StatsScreen> with WidgetsBindingObserver {
                 selected: _termScope,
                 onChanged: (scope) {
                   if (_termScope == scope) return;
-                  JournalMotion.tap(store.display);
+                  JournalMotion.tap(display.display);
                   setState(() => _termScope = scope);
                   _syncClawdEnvironment(notify: false);
                 },
@@ -621,7 +697,7 @@ class _StatsScreenState extends State<StatsScreen> with WidgetsBindingObserver {
               _StatsRangeSegmentedBar(
                 selected: _range,
                 onChanged: (next) {
-                  JournalMotion.tap(store.display);
+                  JournalMotion.tap(display.display);
                   setState(() => _range = next);
                   _syncClawdEnvironment(notify: false);
                 },
@@ -825,7 +901,7 @@ class _StatsScreenState extends State<StatsScreen> with WidgetsBindingObserver {
           }
           return false;
         },
-        child: store.isAuthenticated
+        child: home.isAuthenticated
             ? RefreshIndicator(
                 color: journal.accent,
                 backgroundColor: journal.sheet,
@@ -1185,7 +1261,7 @@ class _StatsScreenState extends State<StatsScreen> with WidgetsBindingObserver {
     return Builder(
       builder: (rowContext) => JournalSwipeTile(
         key: ValueKey('stats-swipe-${group.courseKey ?? group.scope.name}'),
-        displayPrefs: widget.store.display,
+        displayPrefs: _display.display,
         leftAction: JournalSwipeAction(
           label: group.courseKey != null ? '取消关注' : '本机隐藏',
           icon: Icons.visibility_off_rounded,
@@ -1210,7 +1286,7 @@ class _StatsScreenState extends State<StatsScreen> with WidgetsBindingObserver {
               showJournalContextMenu(
                 context: rowContext,
                 anchorRect: anchor,
-                displayPrefs: widget.store.display,
+                displayPrefs: _display.display,
                 previewCard: buildRowContent(),
                 actions: [
                   JournalContextMenuAction(

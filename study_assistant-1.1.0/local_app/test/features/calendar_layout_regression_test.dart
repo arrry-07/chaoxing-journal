@@ -6,13 +6,12 @@ import 'package:study_assistant_mobile/src/app/journal.dart';
 import 'package:study_assistant_mobile/src/features/calendar_screen.dart';
 import 'package:study_assistant_mobile/src/features/widgets/assignment_card.dart';
 import 'package:journal_core/journal_core.dart';
-import 'package:study_assistant_mobile/src/services/assignment_store.dart';
 import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
 import '../support/test_assembler.dart';
 
-class _Store extends AssignmentStore {
+class _Store extends TestJournalScope {
   _Store()
-    : super(
+    : super.create(
         sessionStore: SecureSessionStore(),
         notificationService: FakeNotificationService(),
         widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -69,16 +68,17 @@ Future<void> _pump(
   addTearDown(tester.view.resetPhysicalSize);
   addTearDown(tester.view.resetDevicePixelRatio);
   await tester.pumpWidget(
-    MaterialApp(
-      theme: StudyAssistantTheme.light,
-      builder: (context, child) => MediaQuery(
-        data: MediaQuery.of(
-          context,
-        ).copyWith(textScaler: TextScaler.linear(scale)),
-        child: child!,
-      ),
-      home: Scaffold(
-        body: CalendarScreen(store: store, clock: () => now),
+    JournalScope(
+      data: store,
+      child: MaterialApp(
+        theme: StudyAssistantTheme.light,
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(
+            context,
+          ).copyWith(textScaler: TextScaler.linear(scale)),
+          child: child!,
+        ),
+        home: Scaffold(body: CalendarScreen(clock: () => now)),
       ),
     ),
   );
@@ -223,7 +223,9 @@ void main() {
     try {
       final now = DateTime.utc(2026, 11, 18, 2);
       final store = _Store()
-        ..display = const DisplayPreferences(compact: true, countdown: true)
+        ..replaceDisplayForTest(
+          const DisplayPreferences(compact: true, countdown: true),
+        )
         ..replaceAssignmentsForTest([
           _work(
             'today',
@@ -320,15 +322,17 @@ void main() {
           _work('d29-2', title: '明天三项之二', deadlineAt: day29SelectedThreeItems),
           _exam('d29-3', start: day29SelectedThreeItems),
         ])
-        ..notebook = StudyNotebook(
-          entries: [
-            ManualEntry(
-              id: 'm28',
-              title: '今天三项之三',
-              kind: 'todo',
-              at: day28TodayThreeItems,
-            ),
-          ],
+        ..replaceNotebookForTest(
+          StudyNotebook(
+            entries: [
+              ManualEntry(
+                id: 'm28',
+                title: '今天三项之三',
+                kind: 'todo',
+                at: day28TodayThreeItems,
+              ),
+            ],
+          ),
         );
       addTearDown(store.dispose);
 
@@ -344,16 +348,17 @@ void main() {
         addTearDown(tester.view.resetPhysicalSize);
         addTearDown(tester.view.resetDevicePixelRatio);
         await tester.pumpWidget(
-          MaterialApp(
-            theme: theme,
-            builder: (context, child) => MediaQuery(
-              data: MediaQuery.of(
-                context,
-              ).copyWith(textScaler: const TextScaler.linear(2.0)),
-              child: child!,
-            ),
-            home: Scaffold(
-              body: CalendarScreen(store: store, clock: () => now),
+          JournalScope(
+            data: store,
+            child: MaterialApp(
+              theme: theme,
+              builder: (context, child) => MediaQuery(
+                data: MediaQuery.of(
+                  context,
+                ).copyWith(textScaler: const TextScaler.linear(2.0)),
+                child: child!,
+              ),
+              home: Scaffold(body: CalendarScreen(clock: () => now)),
             ),
           ),
         );
@@ -461,11 +466,12 @@ void main() {
         final palette = theme.extension<JournalPalette>()!;
 
         await tester.pumpWidget(
-          MaterialApp(
-            theme: theme,
-            themeAnimationDuration: Duration.zero,
-            home: Scaffold(
-              body: CalendarScreen(store: store, clock: () => now),
+          JournalScope(
+            data: store,
+            child: MaterialApp(
+              theme: theme,
+              themeAnimationDuration: Duration.zero,
+              home: Scaffold(body: CalendarScreen(clock: () => now)),
             ),
           ),
         );
@@ -512,15 +518,17 @@ void main() {
               deadlineAt: DateTime.utc(2026, 11, 25, 2),
             ),
           ])
-          ..notebook = StudyNotebook(
-            entries: [
-              ManualEntry(
-                id: 'me-1',
-                title: '个人口试',
-                kind: ManualEntry.kindExam,
-                at: DateTime.utc(2026, 11, 28, 4),
-              ),
-            ],
+          ..replaceNotebookForTest(
+            StudyNotebook(
+              entries: [
+                ManualEntry(
+                  id: 'me-1',
+                  title: '个人口试',
+                  kind: ManualEntry.kindExam,
+                  at: DateTime.utc(2026, 11, 28, 4),
+                ),
+              ],
+            ),
           );
         addTearDown(store.dispose);
         await _pump(tester, store, now: now, size: const Size(390, 840));

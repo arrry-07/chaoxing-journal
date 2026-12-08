@@ -44,7 +44,7 @@ void main() {
   test(
     'identity conflicts report partial and cannot complete source baseline',
     () async {
-      final store = f.makeStore(f.Session(), client: IdentityClient());
+      final store = f.makeControllers(f.Session(), client: IdentityClient());
       await store.restoreSession();
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString(
@@ -60,19 +60,22 @@ void main() {
         }),
       );
       await store.refreshAssignments();
-      await store.syncAssignments();
-      expect(store.syncReport.phase, SyncPhase.partial);
-      expect(store.syncReport.issues.any((i) => i.stage == 'identity'), isTrue);
+      await store.sync.syncAssignments();
+      expect(store.sync.syncReport.phase, SyncPhase.partial);
       expect(
-        store.syncReport.sourceResults.single.phase,
+        store.sync.syncReport.issues.any((i) => i.stage == 'identity'),
+        isTrue,
+      );
+      expect(
+        store.sync.syncReport.sourceResults.single.phase,
         SyncSourcePhase.partial,
       );
       expect(
-        store.syncReport.sourceResults.single.reasonCodes,
+        store.sync.syncReport.sourceResults.single.reasonCodes,
         contains('identityConflict'),
       );
       expect(
-        store.findAssignment('cx:activity:old')!.isPendingConfirmed,
+        store.sync.findAssignment('cx:activity:old')!.isPendingConfirmed,
         isFalse,
       );
       store.dispose();

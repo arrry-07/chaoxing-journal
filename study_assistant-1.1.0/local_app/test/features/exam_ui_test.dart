@@ -10,7 +10,6 @@ import 'package:study_assistant_mobile/src/features/sync_status_screen.dart';
 import 'package:study_assistant_mobile/src/features/widgets/assignment_card.dart';
 import 'package:study_assistant_mobile/src/local/local_assignment_repository.dart';
 import 'package:journal_core/journal_core.dart';
-import 'package:study_assistant_mobile/src/services/assignment_store.dart';
 import 'package:study_assistant_mobile/src/services/local_notification_service.dart';
 import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
 import 'package:study_assistant_mobile/src/services/widget_snapshot_service.dart';
@@ -69,22 +68,28 @@ Assignment _task(String id, {int? activityType}) => Assignment(
   lastSyncedAt: _now,
 );
 
-class _Store extends AssignmentStore {
+class _Store extends TestJournalScope {
   _Store()
-    : super(
+    : super.create(
         sessionStore: SecureSessionStore(),
         notificationService: LocalNotificationService(),
         widgetSnapshotService: WidgetSnapshotService(),
-      );
+      ) {
+    bindOverrides(home: _ExamUiHomeView(controllers!.home, this));
+  }
+
+  void notify() => publishForTest();
+}
+
+class _ExamUiHomeView extends DelegatingHomeCourseworkFeed {
+  _ExamUiHomeView(super.base, this._owner) : super(pulse: _owner.pulse);
+  final _Store _owner;
 
   @override
   Future<bool> saveHomeFilters(HomeFilters next, int expectedEpoch) async {
-    homeFilters = HomeFilters.decode(next.encode());
-    notifyListeners();
+    _owner.replaceHomeFiltersForTest(HomeFilters.decode(next.encode()));
     return true;
   }
-
-  void notify() => notifyListeners();
 }
 
 Future<void> _tap(WidgetTester tester, String text) async {
@@ -474,18 +479,19 @@ void main() {
       ])
       // The pinned clock is local midnight under UTC, so Clawd's night
       // bubble would sit over the filter pill; this test covers filters only.
-      ..display = const DisplayPreferences(
-        clawdVisibility: ClawdVisibilityMode.off,
+      ..replaceDisplayForTest(
+        const DisplayPreferences(clawdVisibility: ClawdVisibilityMode.off),
       );
     addTearDown(store.dispose);
     expect(
-      store.visibleAssignments.map((a) => a.id),
+      store.home.visibleAssignments.map((a) => a.id),
       contains('cx:examNotice:inbox:home-notice'),
     );
     await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(
-          body: AssignmentListScreen(store: store, clock: () => _now),
+      JournalScope(
+        data: store,
+        child: MaterialApp(
+          home: Scaffold(body: AssignmentListScreen(clock: () => _now)),
         ),
       ),
     );
@@ -498,7 +504,7 @@ void main() {
     await tester.tap(noticeType);
     await tester.pumpAndSettle();
     await _tap(tester, '应用');
-    expect(store.homeFilters.type, AssignmentTypeFilter.exam);
+    expect(store.home.homeFilters.type, AssignmentTypeFilter.exam);
     expect(find.textContaining('考试时间未知'), findsNothing);
     expect(find.text('期末考试'), findsOneWidget);
     expect(find.text('课后作业'), findsNothing);
@@ -506,14 +512,14 @@ void main() {
     await tester.pumpAndSettle();
     await _tap(tester, '按课程');
     await _tap(tester, '应用');
-    expect(store.homeFilters.type, AssignmentTypeFilter.exam);
-    expect(store.homeFilters.sortOrder, HomeSortOrder.courseName);
+    expect(store.home.homeFilters.type, AssignmentTypeFilter.exam);
+    expect(store.home.homeFilters.sortOrder, HomeSortOrder.courseName);
     await tester.tap(find.byKey(const ValueKey('home-filter-pill-label')));
     await tester.pumpAndSettle();
     await _tap(tester, '清空筛选');
     await _tap(tester, '应用');
-    expect(store.homeFilters.type, AssignmentTypeFilter.all);
-    expect(store.homeFilters.sortOrder, HomeSortOrder.courseName);
+    expect(store.home.homeFilters.type, AssignmentTypeFilter.all);
+    expect(store.home.homeFilters.sortOrder, HomeSortOrder.courseName);
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump(const Duration(milliseconds: 400));
   });
@@ -540,11 +546,12 @@ void main() {
         ),
       ]);
     addTearDown(store.dispose);
-    expect(store.visibleAssignments.single.hasExamIdentity, isTrue);
+    expect(store.home.visibleAssignments.single.hasExamIdentity, isTrue);
     await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(
-          body: CalendarScreen(store: store, clock: () => anchor),
+      JournalScope(
+        data: store,
+        child: MaterialApp(
+          home: Scaffold(body: CalendarScreen(clock: () => anchor)),
         ),
       ),
     );
@@ -573,9 +580,10 @@ void main() {
     final store = _Store()..replaceAssignmentsForTest([exam]);
     addTearDown(store.dispose);
     await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(
-          body: AssignmentDetailScreen(store: store, assignmentId: exam.id),
+      JournalScope(
+        data: store,
+        child: MaterialApp(
+          home: Scaffold(body: AssignmentDetailScreen(assignmentId: exam.id)),
         ),
       ),
     );
@@ -591,21 +599,28 @@ void main() {
     tester,
   ) async {
     final store = _Store()
-      ..syncReport = const SyncReport(
-        sourceResults: [
-          SyncSourceResult(source: 'exam', phase: SyncSourcePhase.success),
-          SyncSourceResult(
-            source: 'examAccount',
-            phase: SyncSourcePhase.success,
-          ),
-          SyncSourceResult(
-            source: 'examNotice',
-            phase: SyncSourcePhase.success,
-          ),
-        ],
+      ..replaceSyncReportForTest(
+        const SyncReport(
+          sourceResults: [
+            SyncSourceResult(source: 'exam', phase: SyncSourcePhase.success),
+            SyncSourceResult(
+              source: 'examAccount',
+              phase: SyncSourcePhase.success,
+            ),
+            SyncSourceResult(
+              source: 'examNotice',
+              phase: SyncSourcePhase.success,
+            ),
+          ],
+        ),
       );
     addTearDown(store.dispose);
-    await tester.pumpWidget(MaterialApp(home: SyncStatusScreen(store: store)));
+    await tester.pumpWidget(
+      JournalScope(
+        data: store,
+        child: MaterialApp(home: SyncStatusScreen()),
+      ),
+    );
     await tester.scrollUntilVisible(find.text('读取来源'), 200);
     await _tap(tester, '读取来源');
     expect(find.text('课程考试'), findsOneWidget);
@@ -684,10 +699,11 @@ void main() {
       addTearDown(store.dispose);
 
       await tester.pumpWidget(
-        MaterialApp(
-          theme: StudyAssistantTheme.light,
-          home: Scaffold(
-            body: AssignmentListScreen(store: store, clock: () => now),
+        JournalScope(
+          data: store,
+          child: MaterialApp(
+            theme: StudyAssistantTheme.light,
+            home: Scaffold(body: AssignmentListScreen(clock: () => now)),
           ),
         ),
       );
@@ -750,14 +766,14 @@ void main() {
       // Tap enters exam filter view; tap again returns to previous filters.
       await tester.tap(stripFinder);
       await tester.pumpAndSettle();
-      expect(store.homeFilters.type, AssignmentTypeFilter.exam);
+      expect(store.home.homeFilters.type, AssignmentTypeFilter.exam);
       expect(find.text('返回'), findsOneWidget);
       expect(find.text('课后作业'), findsNothing);
       expect(find.text('数据结构上机考试'), findsOneWidget);
 
       await tester.tap(stripFinder);
       await tester.pumpAndSettle();
-      expect(store.homeFilters.type, AssignmentTypeFilter.all);
+      expect(store.home.homeFilters.type, AssignmentTypeFilter.all);
       expect(find.text('课后作业'), findsOneWidget);
       expect(tester.takeException(), isNull);
     },

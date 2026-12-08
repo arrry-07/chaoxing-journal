@@ -11,7 +11,6 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:shared_preferences_platform_interface/shared_preferences_platform_interface.dart';
 import 'package:chaoxing_client/chaoxing_client.dart';
 import 'package:study_assistant_mobile/src/local/local_assignment_repository.dart';
-import 'package:study_assistant_mobile/src/services/assignment_store.dart';
 import 'package:study_assistant_mobile/src/services/local_notification_service.dart';
 import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
 import '../support/test_assembler.dart';
@@ -20,7 +19,7 @@ void main() {
   test('cold session authenticates before requesting courses', () async {
     TestStorageSeeder.empty();
     final client = _ColdClient();
-    final store = JournalTestHarness.createStore(
+    final store = JournalTestHarness.createControllers(
       sessionStore: _MemorySessionStore(account: 'student', password: 'dummy'),
       notificationService: _RecordingNotificationService(),
       widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -28,9 +27,9 @@ void main() {
     );
     addTearDown(store.dispose);
     await store.restoreSession();
-    await store.syncAssignments();
+    await store.sync.syncAssignments();
     expect(client.events, ['login', 'fetch']);
-    expect(store.error, isNull);
+    expect(store.session.error, isNull);
 
     final prefs = await SharedPreferences.getInstance();
     final report =
@@ -48,7 +47,7 @@ void main() {
   test('network failure does not trigger credential login', () async {
     TestStorageSeeder.empty();
     final client = _OfflineClient();
-    final store = JournalTestHarness.createStore(
+    final store = JournalTestHarness.createControllers(
       sessionStore: _MemorySessionStore(account: 'student', password: 'dummy'),
       notificationService: _RecordingNotificationService(),
       widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -56,15 +55,15 @@ void main() {
     );
     addTearDown(store.dispose);
     await store.restoreSession();
-    await store.syncAssignments();
+    await store.sync.syncAssignments();
     expect(client.logins, 0);
-    expect(store.error, isNotNull);
+    expect(store.session.error, isNotNull);
   });
   test('partial sync attempt cools down repeated foreground refresh', () async {
     TestStorageSeeder.empty();
     final client = _PartialClient();
     final now = DateTime(2026, 11, 11, 10);
-    final store = JournalTestHarness.createStore(
+    final store = JournalTestHarness.createControllers(
       sessionStore: _MemorySessionStore(account: 'student'),
       notificationService: _RecordingNotificationService(),
       widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -73,15 +72,15 @@ void main() {
     );
     addTearDown(store.dispose);
     await store.restoreSession();
-    await store.runDueAutoSync(now: now);
-    expect(store.lastSyncAt, isNull);
+    await store.sync.runDueAutoSync(now: now);
+    expect(store.sync.lastSyncAt, isNull);
     expect(client.calls, 1);
     expect(
-      await store.runDueAutoSync(now: now.add(const Duration(minutes: 1))),
+      await store.sync.runDueAutoSync(now: now.add(const Duration(minutes: 1))),
       isFalse,
     );
     expect(client.calls, 1);
-    await store.runDueAutoSync(now: now.add(const Duration(minutes: 241)));
+    await store.sync.runDueAutoSync(now: now.add(const Duration(minutes: 241)));
     expect(client.calls, 2);
   });
   test(
@@ -96,7 +95,7 @@ void main() {
         [_assignment(deadlineAt: updatedDeadline)],
       ]);
       final notificationService = _RecordingNotificationService();
-      final store = JournalTestHarness.createStore(
+      final store = JournalTestHarness.createControllers(
         sessionStore: _MemorySessionStore(
           account: 'student',
           password: 'password',
@@ -109,9 +108,9 @@ void main() {
       addTearDown(store.dispose);
       await store.restoreSession();
 
-      await store.syncAssignments();
+      await store.sync.syncAssignments();
       expect(
-        store.findAssignment('cx:work:1:2:work-1')?.deadlineAt,
+        store.home.findAssignment('cx:work:1:2:work-1')?.deadlineAt,
         initialDeadline,
       );
       expect(
@@ -119,14 +118,14 @@ void main() {
         initialDeadline,
       );
 
-      await store.saveBackgroundCheckIntervalMinutes(360);
-      final lastSync = store.lastSyncAt!;
+      await store.reminders.saveBackgroundCheckIntervalMinutes(360);
+      final lastSync = store.sync.lastSyncAt!;
       clockNow = DateTime(lastSync.year, lastSync.month, lastSync.day + 1, 10);
-      final ran = await store.runDueAutoSync(now: clockNow);
+      final ran = await store.sync.runDueAutoSync(now: clockNow);
 
       expect(ran, isTrue);
       expect(
-        store.findAssignment('cx:work:1:2:work-1')?.deadlineAt,
+        store.home.findAssignment('cx:work:1:2:work-1')?.deadlineAt,
         updatedDeadline,
       );
       expect(
@@ -141,7 +140,7 @@ void main() {
     TestStorageSeeder.empty();
     var now = DateTime(2026, 11, 11, 10);
     final client = _PartialClient();
-    final store = JournalTestHarness.createStore(
+    final store = JournalTestHarness.createControllers(
       sessionStore: _MemorySessionStore(account: 'student'),
       notificationService: _RecordingNotificationService(),
       widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -150,18 +149,18 @@ void main() {
     );
     addTearDown(store.dispose);
     await store.restoreSession();
-    await store.saveBackgroundCheckIntervalMinutes(60);
-    await store.runDueAutoSync(now: now);
+    await store.reminders.saveBackgroundCheckIntervalMinutes(60);
+    await store.sync.runDueAutoSync(now: now);
 
-    expect(store.autoSyncIntervalMinutes, 60);
+    expect(store.reminders.autoSyncIntervalMinutes, 60);
     now = now.add(const Duration(minutes: 59));
-    expect(await store.runDueAutoSync(now: now), isFalse);
+    expect(await store.sync.runDueAutoSync(now: now), isFalse);
     expect(client.calls, 1);
     now = now.add(const Duration(minutes: 1));
-    await store.runDueAutoSync(now: now);
+    await store.sync.runDueAutoSync(now: now);
     expect(client.calls, 2);
 
-    final restored = JournalTestHarness.createStore(
+    final restored = JournalTestHarness.createControllers(
       sessionStore: _MemorySessionStore(account: 'student'),
       notificationService: _RecordingNotificationService(),
       widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -169,7 +168,7 @@ void main() {
     addTearDown(restored.dispose);
     await restored.restoreSession();
 
-    expect(restored.autoSyncIntervalMinutes, 60);
+    expect(restored.reminders.autoSyncIntervalMinutes, 60);
   });
 
   for (final (status, retryAfter, hours) in [
@@ -229,7 +228,7 @@ void main() {
         expect(waits, isEmpty);
         expect(restriction.nextTargetAt, expected);
         expect(
-          store.syncReport.issues.map((issue) => issue.kind),
+          store.sync.syncReport.issues.map((issue) => issue.kind),
           contains(
             status == 429
                 ? SyncIssueKind.rateLimited
@@ -241,8 +240,8 @@ void main() {
 
         now = now.add(const Duration(hours: 1));
         requests.clear();
-        await store.syncAssignments();
-        expect(store.syncReport.phase, SyncPhase.success);
+        await store.sync.syncAssignments();
+        expect(store.sync.syncReport.phase, SyncPhase.success);
         expect(
           requests.where((path) => path.startsWith('/work/task')),
           hasLength(2),
@@ -282,11 +281,11 @@ void main() {
       final store = _formalSyncStore(dio, () => now);
       addTearDown(store.dispose);
       await store.restoreSession();
-      await store.syncAssignments();
+      await store.sync.syncAssignments();
       requests.clear();
       submitted = true;
 
-      await store.syncAssignments();
+      await store.sync.syncAssignments();
 
       expect(requests.where((p) => p.startsWith('/mycourse/')), isEmpty);
       expect(
@@ -299,22 +298,26 @@ void main() {
       expect(requests.where((p) => p.startsWith('/work/task')), [
         '/work/task:1',
       ]);
-      expect(store.syncReport.reusedWorkDetails, 1);
+      expect(store.sync.syncReport.reusedWorkDetails, 1);
       expect(
-        store.assignments.firstWhere((r) => r.courseKey == '1:10').isCompleted,
+        store.home.assignments
+            .firstWhere((r) => r.courseKey == '1:10')
+            .isCompleted,
         isTrue,
       );
 
-      final other = store.assignments.firstWhere((r) => r.courseKey == '2:10');
+      final other = store.home.assignments.firstWhere(
+        (r) => r.courseKey == '2:10',
+      );
       requests.clear();
       now = now.add(const Duration(minutes: 31));
-      await store.refreshSingleCourse('1:10');
+      await store.sync.refreshSingleCourse('1:10');
       expect(requests.where((p) => p.startsWith('/mycourse/')), hasLength(1));
       expect(requests.where((p) => p.startsWith('/mooc-ans/work/api/task')), [
         '/mooc-ans/work/api/task:1',
       ]);
-      expect(store.findAssignment(other.id)?.toJson(), other.toJson());
-      expect(store.syncReport.syncScope, AssignmentSyncScope.targeted);
+      expect(store.home.findAssignment(other.id)?.toJson(), other.toJson());
+      expect(store.sync.syncReport.syncScope, AssignmentSyncScope.targeted);
     },
   );
 
@@ -363,14 +366,14 @@ void main() {
         final store = _formalSyncStore(dio, () => now);
         addTearDown(store.dispose);
         await store.restoreSession();
-        await store.syncAssignments();
+        await store.sync.syncAssignments();
         final before = {
-          for (final row in store.assignments) row.id: row.toJson(),
+          for (final row in store.home.assignments) row.id: row.toJson(),
         };
         expect(before, hasLength(5));
         requests.clear();
         restrict = true;
-        final refresh = store.syncAssignments();
+        final refresh = store.sync.syncAssignments();
         await threeStarted.future.timeout(const Duration(seconds: 2));
         if (expectedIssue == SyncIssueKind.cancelled) {
           store.cancelSynchronization();
@@ -381,17 +384,17 @@ void main() {
         await refresh;
         expect(started, 3);
         expect(
-          store.syncReport.phase,
+          store.sync.syncReport.phase,
           expectedIssue == SyncIssueKind.cancelled
               ? SyncPhase.cancelled
               : SyncPhase.failed,
         );
         expect(
-          store.syncReport.issues.map((i) => i.kind),
+          store.sync.syncReport.issues.map((i) => i.kind),
           contains(expectedIssue),
         );
         expect({
-          for (final row in store.assignments) row.id: row.toJson(),
+          for (final row in store.home.assignments) row.id: row.toJson(),
         }, before);
       },
     );
@@ -441,23 +444,25 @@ void main() {
       );
       addTearDown(store.dispose);
       await store.restoreSession();
-      await store.syncAssignments();
-      final before = store.assignments.single;
+      await store.sync.syncAssignments();
+      final before = store.home.assignments.single;
       expect(before.status, 'pending');
       requests.clear();
       restricted = true;
 
-      await store.syncAssignments();
+      await store.sync.syncAssignments();
 
       expect(requests, contains('/mooc-ans/work/api/task:1'));
       expect(requests, contains('/work/task:1'));
-      expect(store.syncReport.phase, SyncPhase.failed);
+      expect(store.sync.syncReport.phase, SyncPhase.failed);
       expect(
-        store.syncReport.issues.map((i) => i.kind),
+        store.sync.syncReport.issues.map((i) => i.kind),
         contains(SyncIssueKind.rateLimited),
       );
-      expect(store.assignments.single.toJson(), before.toJson());
-      final journal = await store.repository.loadJournal();
+      expect(store.home.assignments.single.toJson(), before.toJson());
+      final journal =
+          await (store.accountSessionRepository as LocalAssignmentRepository)
+              .loadJournal();
       expect(journal.single.toJson(), before.toJson());
     },
   );
@@ -486,12 +491,12 @@ void main() {
     addTearDown(store.dispose);
     await store.restoreSession();
 
-    await store.syncDeepCheck();
+    await store.sync.syncDeepCheck();
 
     expect(requests.where((path) => path.startsWith('/work/task')), [
       '/work/task:1',
     ]);
-    final row = store.assignments.single;
+    final row = store.home.assignments.single;
     expect(row.deadlineAt?.toUtc(), DateTime.utc(2026, 11, 15, 12));
     expect(row.deadlineTrusted, isTrue);
     expect(row.deadlineReadFailed, isFalse);
@@ -528,15 +533,16 @@ void main() {
       final store = _formalSyncStore(dio, () => now);
       addTearDown(store.dispose);
       await store.restoreSession();
-      await store.repository.mergeAndSave([_assignment(deadlineAt: now)]);
+      await (store.accountSessionRepository as LocalAssignmentRepository)
+          .mergeAndSave([_assignment(deadlineAt: now)]);
       await store.refreshAssignments();
 
-      final automatic = store.syncAssignmentsForTrigger(
+      final automatic = store.syncController.syncAssignmentsForTrigger(
         BackgroundSyncTrigger.daytime,
       );
       await listStarted.future;
-      final manual = store.syncDeepCheck();
-      final coalescedManual = store.syncDeepCheck();
+      final manual = store.sync.syncDeepCheck();
+      final coalescedManual = store.sync.syncDeepCheck();
       expect(listReads, 1);
       releaseList.complete();
       await Future.wait([automatic, manual, coalescedManual]);
@@ -545,7 +551,7 @@ void main() {
       expect(requests.where((path) => path.startsWith('/work/task')), [
         '/work/task:1',
       ]);
-      final row = store.assignments.firstWhere(
+      final row = store.home.assignments.firstWhere(
         (row) => row.id == 'cx:work:1:10:a',
       );
       expect(row.deadlineAt?.toUtc(), DateTime.utc(2026, 11, 15, 12));
@@ -579,10 +585,10 @@ void main() {
       await store.restoreSession();
 
       // 1. Manual refresh fetches detail page and saves T2 (2026-11-15 20:00+08:00).
-      await store.syncDeepCheck();
+      await store.sync.syncDeepCheck();
       expect(requests.where((p) => p == '/work/task:1'), hasLength(1));
       expect(
-        store.assignments.single.deadlineAt?.toUtc(),
+        store.home.assignments.single.deadlineAt?.toUtc(),
         DateTime.utc(2026, 11, 15, 12),
       );
 
@@ -592,7 +598,7 @@ void main() {
       await store.runBackgroundAutomaticCheck(BackgroundSyncTrigger.daytime);
       expect(requests.where((p) => p == '/work/task:1'), isEmpty);
       expect(
-        store.assignments.single.deadlineAt?.toUtc(),
+        store.home.assignments.single.deadlineAt?.toUtc(),
         DateTime.utc(2026, 11, 15, 12),
       );
 
@@ -603,7 +609,7 @@ void main() {
       await store.runBackgroundAutomaticCheck(BackgroundSyncTrigger.daytime);
       expect(requests.where((p) => p == '/work/task:1'), hasLength(1));
       expect(
-        store.assignments.single.deadlineAt?.toUtc(),
+        store.home.assignments.single.deadlineAt?.toUtc(),
         DateTime.utc(2026, 11, 16, 12),
       );
     },
@@ -636,7 +642,7 @@ void main() {
         return (detailStatus, detailBody, const <String, List<String>>{});
       }, requests);
       final notifications = _RecordingNotificationService();
-      final store = JournalTestHarness.createStore(
+      final store = JournalTestHarness.createControllers(
         sessionStore: _MemorySessionStore(account: 'student', password: 'pw'),
         notificationService: notifications,
         widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -647,18 +653,18 @@ void main() {
       await store.restoreSession();
 
       // 1. Manual refresh still revalidates even when list row is completed+dated.
-      await store.syncDeepCheck();
+      await store.sync.syncDeepCheck();
       expect(requests.where((p) => p == '/work/task:1'), hasLength(1));
-      expect(store.assignments.single.status, 'pending');
+      expect(store.home.assignments.single.status, 'pending');
       expect(
-        store.assignments.single.deadlineAt?.toUtc(),
+        store.home.assignments.single.deadlineAt?.toUtc(),
         DateTime.utc(2026, 11, 15, 12),
       );
-      expect(store.assignments.single.deadlineReadFailed, isFalse);
+      expect(store.home.assignments.single.deadlineReadFailed, isFalse);
 
       // Prepare unsubmitted list state whose status remains identical afterward.
       workStatus = 0;
-      await store.syncDeepCheck();
+      await store.sync.syncDeepCheck();
 
       // 2. After 6h TTL expires (list unchanged), detail returns 403: keep
       // confirmed Nov 15 deadline trusted for reminders and avoid renewing cache.
@@ -668,7 +674,7 @@ void main() {
       now = now.add(const Duration(hours: 7));
       await store.runBackgroundAutomaticCheck(BackgroundSyncTrigger.daytime);
       expect(requests.where((p) => p == '/work/task:1'), hasLength(1));
-      final retained = store.assignments.single;
+      final retained = store.home.assignments.single;
       expect(retained.deadlineAt?.toUtc(), DateTime.utc(2026, 11, 15, 12));
       expect(retained.deadlineTrusted, isTrue);
       expect(retained.deadlineReadFailed, isFalse);
@@ -690,7 +696,7 @@ void main() {
       await store.runBackgroundAutomaticCheck(BackgroundSyncTrigger.daytime);
       expect(requests.where((p) => p == '/work/task:1'), hasLength(1));
       expect(
-        store.assignments.single.deadlineAt?.toUtc(),
+        store.home.assignments.single.deadlineAt?.toUtc(),
         DateTime.utc(2026, 11, 16, 12),
       );
     },
@@ -745,7 +751,7 @@ void main() {
               ),
             );
           final client = _ColdLoginClient(dio: dio, ready: !needsInit);
-          final store = JournalTestHarness.createStore(
+          final store = JournalTestHarness.createControllers(
             sessionStore: _MemorySessionStore(
               account: 'student',
               password: 'pw',
@@ -765,7 +771,7 @@ void main() {
           expect(result.success, isFalse);
           expect(result.nextTargetAt, expected);
           expect(
-            store.syncReport.issues.map((issue) => issue.kind),
+            store.sync.syncReport.issues.map((issue) => issue.kind),
             contains(
               status == 429
                   ? SyncIssueKind.rateLimited
@@ -796,7 +802,7 @@ void main() {
           retryAfterSeconds: 30,
         ),
       );
-      AssignmentStore makeStore() => JournalTestHarness.createStore(
+      JournalControllers makeStore() => JournalTestHarness.createControllers(
         sessionStore: _MemorySessionStore(account: 'student'),
         notificationService: _RecordingNotificationService(),
         widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -824,10 +830,10 @@ void main() {
       expect(blocked.nextTargetAt, DateTime(2026, 11, 11, 14));
       expect(client.calls, 1);
 
-      await restored.syncAssignments();
+      await restored.sync.syncAssignments();
       expect(client.calls, 2);
       now = DateTime(2026, 11, 11, 13);
-      expect(await restored.runDueAutoSync(now: now), isFalse);
+      expect(await restored.sync.runDueAutoSync(now: now), isFalse);
       expect(client.calls, 2);
 
       now = DateTime(2026, 11, 11, 14);
@@ -845,7 +851,7 @@ void main() {
       throws: true,
     );
     final now = DateTime(2026, 11, 11, 21);
-    final store = JournalTestHarness.createStore(
+    final store = JournalTestHarness.createControllers(
       sessionStore: _MemorySessionStore(account: 'student'),
       notificationService: _RecordingNotificationService(),
       widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -877,7 +883,7 @@ void main() {
         reminderOffsetsMinutes: const [1440],
       );
       final notificationService = _RecordingNotificationService();
-      final store = JournalTestHarness.createStore(
+      final store = JournalTestHarness.createControllers(
         sessionStore: _MemorySessionStore(account: 'student'),
         notificationService: notificationService,
         widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -889,11 +895,11 @@ void main() {
       _installFailingStore(prefs, {'flutter.reminder_offsets_minutes'});
       await prefs.reload();
 
-      await store.saveReminderRule([5]);
+      await store.reminders.saveReminderRule([5]);
 
-      expect(store.reminderOffsetsMinutes, [1440]);
+      expect(store.reminders.reminderOffsetsMinutes, [1440]);
       expect(notificationService.rescheduleCalls, callsBefore);
-      expect(store.error, contains('提醒设置未能保存'));
+      expect(store.session.error, contains('提醒设置未能保存'));
       await prefs.reload();
       expect(prefs.getStringList('reminder_offsets_minutes'), ['1440']);
     },
@@ -905,7 +911,7 @@ void main() {
       await TestStorageSeeder.seedThroughRepositories(
         autoSyncIntervalMinutes: 30,
       );
-      final store = JournalTestHarness.createStore(
+      final store = JournalTestHarness.createControllers(
         sessionStore: _MemorySessionStore(account: 'student'),
         notificationService: _RecordingNotificationService(),
         widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -918,10 +924,10 @@ void main() {
       });
       await prefs.reload();
 
-      await store.saveBackgroundCheckIntervalMinutes(120);
+      await store.reminders.saveBackgroundCheckIntervalMinutes(120);
 
-      expect(store.autoSyncIntervalMinutes, 240);
-      expect(store.error, contains('后台检查设置未能保存'));
+      expect(store.reminders.autoSyncIntervalMinutes, 240);
+      expect(store.session.error, contains('后台检查设置未能保存'));
       await prefs.reload();
       expect(prefs.getInt('background_check_interval_minutes_v1'), 240);
     },
@@ -934,7 +940,7 @@ void main() {
       final client = _QueuedChaoxingClient([
         [_assignment(deadlineAt: DateTime.now().add(const Duration(days: 2)))],
       ]);
-      final store = JournalTestHarness.createStore(
+      final store = JournalTestHarness.createControllers(
         sessionStore: _MemorySessionStore(
           account: 'student',
           password: 'password',
@@ -958,7 +964,7 @@ void main() {
       );
       await prefs.reload();
 
-      await store.syncAssignments();
+      await store.sync.syncAssignments();
 
       expect(
         client.fetchCount,
@@ -966,12 +972,12 @@ void main() {
         reason:
             'a failed legacy mirror must not discard a successful data read',
       );
-      expect(store.findAssignment('cx:work:1:2:work-1'), isNotNull);
-      expect(store.syncReport.phase, SyncPhase.partial);
-      expect(store.syncReport.lastDataSuccessAt, isNotNull);
-      expect(store.syncReport.lastFullSuccessAt, isNotNull);
+      expect(store.home.findAssignment('cx:work:1:2:work-1'), isNotNull);
+      expect(store.sync.syncReport.phase, SyncPhase.partial);
+      expect(store.sync.syncReport.lastDataSuccessAt, isNotNull);
+      expect(store.sync.syncReport.lastFullSuccessAt, isNotNull);
       expect(
-        store.syncReport.issues,
+        store.sync.syncReport.issues,
         contains(
           predicate<SyncIssue>(
             (issue) =>
@@ -980,8 +986,8 @@ void main() {
           ),
         ),
       );
-      expect(store.syncReport.summary, contains('状态记录需要处理'));
-      expect(store.error, contains('同步时间记录'));
+      expect(store.sync.syncReport.summary, contains('状态记录需要处理'));
+      expect(store.session.error, contains('同步时间记录'));
 
       await prefs.reload();
       final persisted = SyncReport.fromJson(
@@ -993,7 +999,7 @@ void main() {
       expect(prefs.getString('sync_attempt_at'), isNull);
       expect(prefs.getString('sync_data_at'), isNull);
 
-      final restored = JournalTestHarness.createStore(
+      final restored = JournalTestHarness.createControllers(
         sessionStore: _MemorySessionStore(
           account: 'student',
           password: 'password',
@@ -1003,13 +1009,13 @@ void main() {
       );
       addTearDown(restored.dispose);
       await restored.restoreSession();
-      expect(restored.syncReport.attemptedAt, persisted.attemptedAt);
+      expect(restored.sync.syncReport.attemptedAt, persisted.attemptedAt);
       expect(
-        restored.syncReport.lastDataSuccessAt,
+        restored.sync.syncReport.lastDataSuccessAt,
         persisted.lastDataSuccessAt,
       );
       expect(
-        await restored.runDueAutoSync(
+        await restored.sync.runDueAutoSync(
           now: persisted.attemptedAt!.add(const Duration(minutes: 1)),
         ),
         isFalse,
@@ -1021,7 +1027,7 @@ void main() {
     'manual schedule degradation warning is surfaced by the store',
     () async {
       TestStorageSeeder.empty();
-      final store = JournalTestHarness.createStore(
+      final store = JournalTestHarness.createControllers(
         sessionStore: _MemorySessionStore(
           account: 'student',
           password: 'password',
@@ -1032,8 +1038,8 @@ void main() {
       );
       addTearDown(store.dispose);
       await store.restoreSession();
-      expect(store.error, contains('个人日程'));
-      expect(store.error, contains('近似时间'));
+      expect(store.session.error, contains('个人日程'));
+      expect(store.session.error, contains('近似时间'));
     },
   );
   test(
@@ -1050,7 +1056,7 @@ void main() {
           succeededCourses: 1,
         ),
       );
-      final store = JournalTestHarness.createStore(
+      final store = JournalTestHarness.createControllers(
         sessionStore: _MemorySessionStore(
           account: 'student',
           password: 'password',
@@ -1060,11 +1066,11 @@ void main() {
       );
       addTearDown(store.dispose);
       await store.restoreSession();
-      expect(store.syncReport.phase, SyncPhase.partial);
-      expect(store.syncReport.attemptedAt, attempted);
-      expect(store.syncReport.lastDataSuccessAt, dataSaved);
+      expect(store.sync.syncReport.phase, SyncPhase.partial);
+      expect(store.sync.syncReport.attemptedAt, attempted);
+      expect(store.sync.syncReport.lastDataSuccessAt, dataSaved);
       expect(
-        store.syncReport.issues,
+        store.sync.syncReport.issues,
         contains(
           predicate<SyncIssue>(
             (issue) =>
@@ -1087,7 +1093,7 @@ void main() {
       ]);
       final durable = await repository.lastSyncAt();
       expect(durable, isNotNull);
-      final store = JournalTestHarness.createStore(
+      final store = JournalTestHarness.createControllers(
         sessionStore: _MemorySessionStore(account: 'student'),
         notificationService: _RecordingNotificationService(),
         widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -1097,11 +1103,11 @@ void main() {
 
       await store.restoreSession();
 
-      expect(store.syncReport.phase, SyncPhase.partial);
-      expect(store.syncReport.lastDataSuccessAt, durable);
-      expect(store.syncReport.lastFullSuccessAt, durable);
+      expect(store.sync.syncReport.phase, SyncPhase.partial);
+      expect(store.sync.syncReport.lastDataSuccessAt, durable);
+      expect(store.sync.syncReport.lastFullSuccessAt, durable);
       expect(
-        store.syncReport.issues,
+        store.sync.syncReport.issues,
         contains(
           predicate<SyncIssue>(
             (issue) =>
@@ -1110,7 +1116,7 @@ void main() {
           ),
         ),
       );
-      expect(store.error, contains('同步记录恢复未完成'));
+      expect(store.session.error, contains('同步记录恢复未完成'));
       expect(savedAt.isBefore(durable!), isTrue);
     },
   );
@@ -1135,7 +1141,7 @@ void main() {
         reason:
             'a partial course sync must not advance the full-sync timestamp',
       );
-      final store = JournalTestHarness.createStore(
+      final store = JournalTestHarness.createControllers(
         sessionStore: _MemorySessionStore(
           account: 'student',
           password: 'password',
@@ -1148,15 +1154,15 @@ void main() {
 
       await store.restoreSession();
 
-      expect(store.syncReport.phase, SyncPhase.partial);
-      expect(store.syncReport.attemptedAt, attempted);
-      expect(store.syncReport.lastDataSuccessAt, dataSaved);
+      expect(store.sync.syncReport.phase, SyncPhase.partial);
+      expect(store.sync.syncReport.attemptedAt, attempted);
+      expect(store.sync.syncReport.lastDataSuccessAt, dataSaved);
       expect(
-        store.syncReport.lastFullSuccessAt,
+        store.sync.syncReport.lastFullSuccessAt,
         isNull,
         reason: 'the data mirror must not be promoted to a full sync',
       );
-      expect(store.error, contains('同步记录恢复未完成'));
+      expect(store.session.error, contains('同步记录恢复未完成'));
       final prefs = await SharedPreferences.getInstance();
       await prefs.reload();
       final repaired = SyncReport.fromJson(
@@ -1189,7 +1195,7 @@ void main() {
       ]);
       final durable = await repository.lastSyncAt();
       expect(durable, isNotNull);
-      final store = JournalTestHarness.createStore(
+      final store = JournalTestHarness.createControllers(
         sessionStore: _MemorySessionStore(
           account: 'student',
           password: 'password',
@@ -1203,13 +1209,13 @@ void main() {
       await store.restoreSession();
 
       expect(
-        store.syncReport.phase,
+        store.sync.syncReport.phase,
         SyncPhase.partial,
         reason: 'the repository advanced after the last durable success report',
       );
-      expect(store.syncReport.lastFullSuccessAt, durable);
+      expect(store.sync.syncReport.lastFullSuccessAt, durable);
       expect(
-        store.syncReport.issues,
+        store.sync.syncReport.issues,
         contains(
           predicate<SyncIssue>(
             (issue) =>
@@ -1242,7 +1248,7 @@ void main() {
         ),
       );
       final client = _QueuedChaoxingClient([[]]);
-      final store = JournalTestHarness.createStore(
+      final store = JournalTestHarness.createControllers(
         sessionStore: _MemorySessionStore(
           account: 'student',
           password: 'password',
@@ -1256,7 +1262,7 @@ void main() {
       final prefs = await SharedPreferences.getInstance();
       _installRunningReportFailure(prefs);
 
-      await store.syncAssignments();
+      await store.sync.syncAssignments();
 
       expect(
         client.fetchCount,
@@ -1264,20 +1270,20 @@ void main() {
         reason:
             'the initial running report must be durable before network work',
       );
-      expect(store.syncReport.phase, SyncPhase.failed);
-      expect(store.syncReport.attemptedAt, isNotNull);
+      expect(store.sync.syncReport.phase, SyncPhase.failed);
+      expect(store.sync.syncReport.attemptedAt, isNotNull);
       expect(
-        store.syncReport.attemptedAt!.isAfter(previousAttempt),
+        store.sync.syncReport.attemptedAt!.isAfter(previousAttempt),
         isTrue,
         reason: 'a failed report write must not restore the previous attempt',
       );
-      expect(store.error, contains('同步结果未能保存'));
+      expect(store.session.error, contains('同步结果未能保存'));
       await prefs.reload();
       final persisted = SyncReport.fromJson(
         jsonDecode(prefs.getString('sync_report_v1')!) as Map<String, dynamic>,
       );
       expect(persisted.phase, SyncPhase.failed);
-      expect(persisted.attemptedAt, store.syncReport.attemptedAt);
+      expect(persisted.attemptedAt, store.sync.syncReport.attemptedAt);
     },
   );
   test(
@@ -1287,7 +1293,7 @@ void main() {
       final client = _QueuedChaoxingClient([
         [_assignment(deadlineAt: DateTime.now().add(const Duration(days: 2)))],
       ]);
-      final store = JournalTestHarness.createStore(
+      final store = JournalTestHarness.createControllers(
         sessionStore: _MemorySessionStore(
           account: 'student',
           password: 'password',
@@ -1301,16 +1307,16 @@ void main() {
       final prefs = await SharedPreferences.getInstance();
       _installFinalReportFailure(prefs);
 
-      await store.syncAssignments();
+      await store.sync.syncAssignments();
 
       expect(client.fetchCount, 1);
       expect(
-        store.findAssignment('cx:work:1:2:work-1'),
+        store.home.findAssignment('cx:work:1:2:work-1'),
         isNotNull,
         reason: 'the successfully persisted journal remains available',
       );
-      expect(store.syncReport.phase, SyncPhase.partial);
-      expect(store.error, contains('同步结果记录未能保存'));
+      expect(store.sync.syncReport.phase, SyncPhase.partial);
+      expect(store.session.error, contains('同步结果记录未能保存'));
       await prefs.reload();
       final durableReport =
           jsonDecode(prefs.getString('sync_report_v1')!)
@@ -1321,7 +1327,7 @@ void main() {
         reason: 'the failed final write must not be represented as committed',
       );
 
-      final restored = JournalTestHarness.createStore(
+      final restored = JournalTestHarness.createControllers(
         sessionStore: _MemorySessionStore(
           account: 'student',
           password: 'password',
@@ -1332,16 +1338,16 @@ void main() {
       addTearDown(restored.dispose);
       await restored.restoreSession();
 
-      expect(restored.findAssignment('cx:work:1:2:work-1'), isNotNull);
-      expect(restored.syncReport.phase, SyncPhase.partial);
-      expect(restored.syncReport.lastDataSuccessAt, isNotNull);
+      expect(restored.home.findAssignment('cx:work:1:2:work-1'), isNotNull);
+      expect(restored.sync.syncReport.phase, SyncPhase.partial);
+      expect(restored.sync.syncReport.lastDataSuccessAt, isNotNull);
       expect(
-        restored.syncReport.lastFullSuccessAt,
+        restored.sync.syncReport.lastFullSuccessAt,
         isNotNull,
         reason: 'the repository timestamp proves the full data commit',
       );
       expect(
-        restored.syncReport.issues,
+        restored.sync.syncReport.issues,
         contains(
           predicate<SyncIssue>(
             (issue) =>
@@ -1371,7 +1377,7 @@ void main() {
 
       for (var launch = 0; launch < 2; launch++) {
         final repository = LocalAssignmentRepository();
-        final store = JournalTestHarness.createStore(
+        final store = JournalTestHarness.createControllers(
           sessionStore: _MemorySessionStore(account: 'student'),
           repository: repository,
           notificationService: _RecordingNotificationService(),
@@ -1386,7 +1392,7 @@ void main() {
           isEmpty,
         );
         expect(repository.recoveryWarning, isNull);
-        expect(store.error ?? '', isNot(contains('往期')));
+        expect(store.session.error ?? '', isNot(contains('往期')));
         expect(
           platform.removed.where(
             (key) => legacyValues.keys.any(
@@ -1420,7 +1426,7 @@ void main() {
             if (legacyScope != null) 'syncScope': legacyScope,
           }),
         });
-        final store = JournalTestHarness.createStore(
+        final store = JournalTestHarness.createControllers(
           sessionStore: _MemorySessionStore(account: 'student'),
           notificationService: _RecordingNotificationService(),
           widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -1428,9 +1434,9 @@ void main() {
         addTearDown(store.dispose);
         await store.restoreSession();
 
-        expect(store.syncReport.syncScope, AssignmentSyncScope.all);
-        expect(store.syncReport.phase, SyncPhase.success);
-        expect(store.error ?? '', isNot(contains('同步记录恢复未完成')));
+        expect(store.sync.syncReport.syncScope, AssignmentSyncScope.all);
+        expect(store.sync.syncReport.phase, SyncPhase.success);
+        expect(store.session.error ?? '', isNot(contains('同步记录恢复未完成')));
       },
     );
   }
@@ -1585,7 +1591,7 @@ void main() {
           enableClassroomTasks: false,
           wait: (_) async {},
         );
-        final store = JournalTestHarness.createStore(
+        final store = JournalTestHarness.createControllers(
           repository: repo,
           sessionStore: _MemorySessionStore(account: 'student', password: 'pw'),
           notificationService: _RecordingNotificationService(),
@@ -1597,12 +1603,12 @@ void main() {
         await store.restoreSession();
 
         expect(
-          store.termCatalog.entryFor('1:10')?.state,
+          store.home.termCatalog.entryFor('1:10')?.state,
           CourseCatalogState.archived,
         );
 
         // Unidentified notification signals use the same current-course scope.
-        await store.saveNotificationListenerEnabled(true);
+        await store.reminders.saveNotificationListenerEnabled(true);
         final signalRes = await store.runBackgroundAutomaticCheck(
           BackgroundSyncTrigger.notificationSignal,
         );
@@ -1621,10 +1627,10 @@ void main() {
           expect(result.skipped, isFalse);
           expect(requestedCourses, ['0:10']);
           expect(courseRequestIds.toSet(), {'0'});
-          expect(store.syncReport.syncScope, AssignmentSyncScope.current);
-          expect(store.syncReport.lastFullSuccessAt, isNull);
-          expect(store.syncReport.lastCurrentSuccessAt, isNotNull);
-          expect(store.syncReport.attemptedAt, clockNow);
+          expect(store.sync.syncReport.syncScope, AssignmentSyncScope.current);
+          expect(store.sync.syncReport.lastFullSuccessAt, isNull);
+          expect(store.sync.syncReport.lastCurrentSuccessAt, isNotNull);
+          expect(store.sync.syncReport.attemptedAt, clockNow);
         }
       },
     );
@@ -1649,7 +1655,7 @@ void main() {
         [_assignment(deadlineAt: now.add(const Duration(days: 1)))],
         [_assignment(deadlineAt: now.add(const Duration(days: 2)))],
       ]);
-      final store = JournalTestHarness.createStore(
+      final store = JournalTestHarness.createControllers(
         sessionStore: _MemorySessionStore(account: 'student', password: 'pw'),
         notificationService: _RecordingNotificationService(),
         widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -1660,16 +1666,16 @@ void main() {
       addTearDown(store.dispose);
       await store.restoreSession();
 
-      final ranFirst = await store.runDueAutoSync(now: now);
+      final ranFirst = await store.sync.runDueAutoSync(now: now);
       expect(ranFirst, isTrue);
       expect(client.fetchCount, 1);
-      expect(store.syncReport.phase, SyncPhase.success);
+      expect(store.sync.syncReport.phase, SyncPhase.success);
 
       final prefs = await SharedPreferences.getInstance();
       expect(prefs.getInt('last_launched_app_version_code_v1'), 174);
 
       // Reopening the same version does not trigger another unscheduled refresh.
-      final reopened = JournalTestHarness.createStore(
+      final reopened = JournalTestHarness.createControllers(
         sessionStore: _MemorySessionStore(account: 'student', password: 'pw'),
         notificationService: _RecordingNotificationService(),
         widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -1680,7 +1686,9 @@ void main() {
       addTearDown(reopened.dispose);
       await reopened.restoreSession();
       expect(
-        await reopened.runDueAutoSync(now: now.add(const Duration(minutes: 1))),
+        await reopened.sync.runDueAutoSync(
+          now: now.add(const Duration(minutes: 1)),
+        ),
         isFalse,
       );
       expect(client.fetchCount, 1);
@@ -1705,7 +1713,7 @@ void main() {
       final client = _QueuedChaoxingClient([
         [_assignment(deadlineAt: now.add(const Duration(days: 1)))],
       ]);
-      final store = JournalTestHarness.createStore(
+      final store = JournalTestHarness.createControllers(
         sessionStore: _MemorySessionStore(account: 'student', password: 'pw'),
         notificationService: _RecordingNotificationService(),
         widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -1717,14 +1725,14 @@ void main() {
       await store.restoreSession();
 
       // Only 1 minute since last failed attempt: still cooling down.
-      expect(await store.runDueAutoSync(now: now), isFalse);
+      expect(await store.sync.runDueAutoSync(now: now), isFalse);
       expect(client.fetchCount, 0);
 
       // After 2+ minutes since the pure network failure, foreground auto-retries.
       now = now.add(const Duration(minutes: 2));
-      expect(await store.runDueAutoSync(now: now), isTrue);
+      expect(await store.sync.runDueAutoSync(now: now), isTrue);
       expect(client.fetchCount, 1);
-      expect(store.syncReport.phase, SyncPhase.success);
+      expect(store.sync.syncReport.phase, SyncPhase.success);
 
       // Verification required must never auto-retry even across an app upgrade.
       final verifyReport = SyncReport(
@@ -1738,7 +1746,7 @@ void main() {
         lastLaunchedAppVersionCode: 174,
         syncReport: verifyReport,
       );
-      final blockedStore = JournalTestHarness.createStore(
+      final blockedStore = JournalTestHarness.createControllers(
         sessionStore: _MemorySessionStore(account: 'student', password: 'pw'),
         notificationService: _RecordingNotificationService(),
         widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -1748,7 +1756,7 @@ void main() {
       );
       addTearDown(blockedStore.dispose);
       await blockedStore.restoreSession();
-      expect(await blockedStore.runDueAutoSync(now: now), isFalse);
+      expect(await blockedStore.sync.runDueAutoSync(now: now), isFalse);
       expect(client.fetchCount, 1);
       final blockedPrefs = await SharedPreferences.getInstance();
       expect(blockedPrefs.getInt('last_launched_app_version_code_v1'), 174);
@@ -1775,7 +1783,7 @@ void main() {
         [_assignment(deadlineAt: lateNight.add(const Duration(days: 2)))],
       ]);
       final gateway = _ToggleLeaseGateway(allowAcquire: false);
-      final store = JournalTestHarness.createStore(
+      final store = JournalTestHarness.createControllers(
         sessionStore: _MemorySessionStore(account: 'student', password: 'pw'),
         notificationService: _RecordingNotificationService(),
         widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -1789,16 +1797,16 @@ void main() {
       await store.restoreSession();
 
       // Lease denied: upgrade trigger must not be consumed and version marker stays at 173.
-      await store.runDueAutoSync(now: lateNight);
+      await store.sync.runDueAutoSync(now: lateNight);
       expect(client.fetchCount, 0);
       final prefs = await SharedPreferences.getInstance();
       expect(prefs.getInt('last_launched_app_version_code_v1'), 173);
 
       // Once lease is available, 02:15 AM post-upgrade refresh bypasses daytime window and stamps 174.
       gateway.allowAcquire = true;
-      expect(await store.runDueAutoSync(now: lateNight), isTrue);
+      expect(await store.sync.runDueAutoSync(now: lateNight), isTrue);
       expect(client.fetchCount, 1);
-      expect(store.syncReport.phase, SyncPhase.success);
+      expect(store.sync.syncReport.phase, SyncPhase.success);
       expect(prefs.getInt('last_launched_app_version_code_v1'), 174);
 
       // Pure-network foreground retry also runs during 00:00-08:00 after cooldown.
@@ -1807,7 +1815,7 @@ void main() {
         lastLaunchedAppVersionCode: 174,
         syncReport: staleReport,
       );
-      final retryStore = JournalTestHarness.createStore(
+      final retryStore = JournalTestHarness.createControllers(
         sessionStore: _MemorySessionStore(account: 'student', password: 'pw'),
         notificationService: _RecordingNotificationService(),
         widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -1817,9 +1825,9 @@ void main() {
       );
       addTearDown(retryStore.dispose);
       await retryStore.restoreSession();
-      expect(await retryStore.runDueAutoSync(now: lateNight), isTrue);
+      expect(await retryStore.sync.runDueAutoSync(now: lateNight), isTrue);
       expect(client.fetchCount, 2);
-      expect(retryStore.syncReport.phase, SyncPhase.success);
+      expect(retryStore.sync.syncReport.phase, SyncPhase.success);
     },
   );
 
@@ -1833,7 +1841,7 @@ void main() {
         [_assignment(deadlineAt: now.add(const Duration(days: 2)))],
         [_assignment(deadlineAt: now.add(const Duration(days: 3)))],
       ]);
-      final first = JournalTestHarness.createStore(
+      final first = JournalTestHarness.createControllers(
         sessionStore: sessionStore,
         notificationService: _RecordingNotificationService(),
         widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -1843,7 +1851,7 @@ void main() {
       );
       addTearDown(first.dispose);
       await first.restoreSession();
-      await first.loginChaoxing(
+      await first.session.loginChaoxing(
         account: 'student',
         password: 'pw',
         agreementAccepted: true,
@@ -1853,7 +1861,7 @@ void main() {
       expect(prefs.getInt('last_launched_app_version_code_v1'), 174);
       final fetchesAfterLogin = client.fetchCount;
 
-      final second = JournalTestHarness.createStore(
+      final second = JournalTestHarness.createControllers(
         sessionStore: sessionStore,
         notificationService: _RecordingNotificationService(),
         widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -1864,7 +1872,9 @@ void main() {
       addTearDown(second.dispose);
       await second.restoreSession();
       expect(
-        await second.runDueAutoSync(now: now.add(const Duration(minutes: 5))),
+        await second.sync.runDueAutoSync(
+          now: now.add(const Duration(minutes: 5)),
+        ),
         isFalse,
       );
       expect(client.fetchCount, fetchesAfterLogin);
@@ -1890,7 +1900,7 @@ void main() {
           issues: const [SyncIssue(SyncIssueKind.authExpired, 'expired')],
         ),
       );
-      final authStore = JournalTestHarness.createStore(
+      final authStore = JournalTestHarness.createControllers(
         sessionStore: _MemorySessionStore(account: 'student', password: 'pw'),
         notificationService: _RecordingNotificationService(),
         widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -1900,7 +1910,7 @@ void main() {
       );
       addTearDown(authStore.dispose);
       await authStore.restoreSession();
-      expect(await authStore.runDueAutoSync(now: now), isFalse);
+      expect(await authStore.sync.runDueAutoSync(now: now), isFalse);
       expect(client.fetchCount, 0);
       final authPrefs = await SharedPreferences.getInstance();
       expect(authPrefs.getInt('last_launched_app_version_code_v1'), 174);
@@ -1917,7 +1927,7 @@ void main() {
           issues: const [SyncIssue(SyncIssueKind.network, 'offline')],
         ),
       );
-      final backoffStore = JournalTestHarness.createStore(
+      final backoffStore = JournalTestHarness.createControllers(
         sessionStore: _MemorySessionStore(account: 'student', password: 'pw'),
         notificationService: _RecordingNotificationService(),
         widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -1927,7 +1937,7 @@ void main() {
       );
       addTearDown(backoffStore.dispose);
       await backoffStore.restoreSession();
-      expect(await backoffStore.runDueAutoSync(now: now), isFalse);
+      expect(await backoffStore.sync.runDueAutoSync(now: now), isFalse);
       expect(client.fetchCount, 0);
 
       // 3. Interrupted running report deserialized with synthetic network issue must not auto-retry.
@@ -1940,7 +1950,7 @@ void main() {
           lastDataSuccessAt: now.subtract(const Duration(hours: 2)),
         ),
       );
-      final interruptedStore = JournalTestHarness.createStore(
+      final interruptedStore = JournalTestHarness.createControllers(
         sessionStore: _MemorySessionStore(account: 'student', password: 'pw'),
         notificationService: _RecordingNotificationService(),
         widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -1951,10 +1961,10 @@ void main() {
       addTearDown(interruptedStore.dispose);
       await interruptedStore.restoreSession();
       expect(
-        interruptedStore.syncReport.issues.single.message,
+        interruptedStore.sync.syncReport.issues.single.message,
         SyncReport.interruptedSyncMessage,
       );
-      expect(await interruptedStore.runDueAutoSync(now: now), isFalse);
+      expect(await interruptedStore.sync.runDueAutoSync(now: now), isFalse);
       expect(client.fetchCount, 0);
     },
   );
@@ -1976,7 +1986,7 @@ void main() {
       final client = _QueuedChaoxingClient([
         [_assignment(deadlineAt: now.add(const Duration(days: 1)))],
       ]);
-      final store = JournalTestHarness.createStore(
+      final store = JournalTestHarness.createControllers(
         sessionStore: _MutableMemorySessionStore(
           account: 'student',
           password: 'pw',
@@ -1989,9 +1999,9 @@ void main() {
       );
       addTearDown(store.dispose);
       await store.restoreSession();
-      await store.logout();
-      expect(store.isAuthenticated, isFalse);
-      expect(await store.runDueAutoSync(now: now), isFalse);
+      await store.session.logout();
+      expect(store.session.isAuthenticated, isFalse);
+      expect(await store.sync.runDueAutoSync(now: now), isFalse);
       expect(client.fetchCount, 0);
     },
   );
@@ -2011,7 +2021,7 @@ void main() {
         allowAcquire: true,
         onAcquire: () => clockNow = DateTime(2026, 12, 7, 0, 1),
       );
-      final store = JournalTestHarness.createStore(
+      final store = JournalTestHarness.createControllers(
         sessionStore: _MemorySessionStore(account: 'student', password: 'pw'),
         notificationService: _RecordingNotificationService(),
         widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -2025,7 +2035,7 @@ void main() {
       await store.restoreSession();
 
       expect(
-        await store.runDueAutoSync(now: DateTime(2026, 12, 6, 23, 59)),
+        await store.sync.runDueAutoSync(now: DateTime(2026, 12, 6, 23, 59)),
         isFalse,
       );
       expect(client.fetchCount, 0);
@@ -2050,7 +2060,7 @@ void main() {
         const SyncIssue(SyncIssueKind.verificationRequired, '需要滑块验证 9010'),
         throws: true,
       );
-      final store = JournalTestHarness.createStore(
+      final store = JournalTestHarness.createControllers(
         sessionStore: _MemorySessionStore(account: 'student', password: 'pw'),
         notificationService: _RecordingNotificationService(),
         widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -2061,10 +2071,10 @@ void main() {
       addTearDown(store.dispose);
       await store.restoreSession();
 
-      expect(await store.runDueAutoSync(now: now), isFalse);
+      expect(await store.sync.runDueAutoSync(now: now), isFalse);
       expect(client.calls, 1);
       expect(
-        store.syncReport.issues.map((i) => i.kind),
+        store.sync.syncReport.issues.map((i) => i.kind),
         contains(SyncIssueKind.verificationRequired),
       );
       final prefs = await SharedPreferences.getInstance();
@@ -2277,12 +2287,12 @@ Dio _formalSyncDio(
     ),
   );
 
-AssignmentStore _formalSyncStore(
+JournalControllers _formalSyncStore(
   Dio dio,
   DateTime Function() clock, {
   List<Duration>? waits,
   bool enableClassroomTasks = false,
-}) => JournalTestHarness.createStore(
+}) => JournalTestHarness.createControllers(
   sessionStore: _MemorySessionStore(account: 'student'),
   notificationService: _RecordingNotificationService(),
   widgetSnapshotService: FakeWidgetSnapshotService(),

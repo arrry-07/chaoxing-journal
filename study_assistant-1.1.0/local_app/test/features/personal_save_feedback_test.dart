@@ -1,10 +1,10 @@
 import 'package:flutter/material.dart';
+import 'package:study_assistant_mobile/src/local/local_assignment_repository.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:study_assistant_mobile/src/features/daily_plan_screen.dart';
 import 'package:study_assistant_mobile/src/features/manual_agenda_screen.dart';
 import 'package:journal_core/journal_core.dart';
-import 'package:study_assistant_mobile/src/services/assignment_store.dart';
 
 import '../support/core_test_fakes.dart' as f;
 
@@ -29,11 +29,12 @@ class _FailingNotifications extends f.Notifications {
   }
 }
 
-Future<AssignmentStore> _setup(_FailingNotifications notifications) async {
+Future<JournalControllers> _setup(_FailingNotifications notifications) async {
   TestStorageSeeder.autoSyncDisabled();
-  final store = f.makeStore(f.Session(), notifications: notifications);
+  final store = f.makeControllers(f.Session(), notifications: notifications);
   await store.restoreSession();
-  await store.repository.mergeAndSave([f.sample('shared')]);
+  await (store.accountSessionRepository as LocalAssignmentRepository)
+      .mergeAndSave([f.sample('shared')]);
   await store.refreshAssignments();
   return store;
 }
@@ -48,29 +49,29 @@ void main() {
 
       notifications.failSummary = true;
       expect(
-        await store.savePersonal(
+        await store.notebook.savePersonal(
           (w) => w.withSummary(true, 20, 0),
-          store.accountEpoch,
+          store.session.accountEpoch,
         ),
         isTrue,
       );
-      expect(store.personal.summaryEnabled, isTrue);
-      expect(store.serviceWarnings, contains(contains('每日摘要未能更新')));
+      expect(store.notebook.personal.summaryEnabled, isTrue);
+      expect(store.sync.serviceWarnings, contains(contains('每日摘要未能更新')));
 
       notifications
         ..failSummary = false
         ..failManual = true;
       expect(
-        await store.saveNotebook(
+        await store.notebook.saveNotebook(
           (n) => n.withEntries([
             const ManualEntry(id: 'm1', title: '复习', kind: 'todo'),
           ]),
-          store.accountEpoch,
+          store.session.accountEpoch,
         ),
         isTrue,
       );
-      expect(store.notebook.entries.single.title, '复习');
-      expect(store.serviceWarnings, contains(contains('个人日程提醒未能更新')));
+      expect(store.notebook.notebook.entries.single.title, '复习');
+      expect(store.sync.serviceWarnings, contains(contains('个人日程提醒未能更新')));
     },
   );
 
@@ -79,9 +80,10 @@ void main() {
     addTearDown(store.dispose);
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString('personal_workspace_v1', '{personal-broken');
-    await store.repository.loadPersonalWorkspace();
+    await (store.accountSessionRepository as LocalAssignmentRepository)
+        .loadPersonalWorkspace();
 
-    final feedback = store.saveFeedback(
+    final feedback = store.home.saveFeedback(
       true,
       successMessage: '个人计划已保存',
       failureMessage: '个人计划保存失败',
@@ -99,14 +101,24 @@ void main() {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString('personal_workspace_v1', '{personal-broken');
     await prefs.setString('notebook_v1', '{notebook-broken');
-    await store.repository.loadPersonalWorkspace();
-    await store.repository.loadNotebook();
+    await (store.accountSessionRepository as LocalAssignmentRepository)
+        .loadPersonalWorkspace();
+    await (store.accountSessionRepository as LocalAssignmentRepository)
+        .loadNotebook();
 
-    await tester.pumpWidget(MaterialApp(home: DailyPlanScreen(store: store)));
+    await tester.pumpWidget(
+      JournalScope(
+        data: store,
+        child: MaterialApp(home: DailyPlanScreen()),
+      ),
+    );
     expect(find.textContaining('数据恢复警告'), findsOneWidget);
 
     await tester.pumpWidget(
-      MaterialApp(home: ManualAgendaScreen(store: store)),
+      JournalScope(
+        data: store,
+        child: MaterialApp(home: ManualAgendaScreen()),
+      ),
     );
     await tester.pumpAndSettle();
     expect(find.textContaining('数据恢复警告'), findsOneWidget);
@@ -122,10 +134,11 @@ void main() {
     await prefs.setString('personal_workspace_v1', oversized);
 
     await expectLater(
-      store.repository.loadPersonalWorkspace(),
+      (store.accountSessionRepository as LocalAssignmentRepository)
+          .loadPersonalWorkspace(),
       throwsA(isA<StateError>()),
     );
-    final feedback = store.saveFeedback(
+    final feedback = store.home.saveFeedback(
       false,
       successMessage: '个人计划已保存',
       failureMessage: '个人计划保存失败',
@@ -133,12 +146,20 @@ void main() {
     expect(feedback, contains('个人计划保存失败'));
     expect(feedback, contains('恢复副本未保存'));
 
-    await tester.pumpWidget(MaterialApp(home: DailyPlanScreen(store: store)));
+    await tester.pumpWidget(
+      JournalScope(
+        data: store,
+        child: MaterialApp(home: DailyPlanScreen()),
+      ),
+    );
     expect(find.textContaining('数据恢复警告'), findsOneWidget);
     expect(find.textContaining('恢复副本未保存'), findsOneWidget);
 
     await tester.pumpWidget(
-      MaterialApp(home: ManualAgendaScreen(store: store)),
+      JournalScope(
+        data: store,
+        child: MaterialApp(home: ManualAgendaScreen()),
+      ),
     );
     await tester.pumpAndSettle();
     expect(find.textContaining('数据恢复警告'), findsOneWidget);
@@ -155,13 +176,18 @@ void main() {
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
-    await store.savePersonal(
+    await store.notebook.savePersonal(
       (w) => w.withSummary(true, 20, 0),
-      store.accountEpoch,
+      store.session.accountEpoch,
     );
     notifications.failSummary = true;
 
-    await tester.pumpWidget(MaterialApp(home: DailyPlanScreen(store: store)));
+    await tester.pumpWidget(
+      JournalScope(
+        data: store,
+        child: MaterialApp(home: DailyPlanScreen()),
+      ),
+    );
     await tester.tap(find.text('添加作业到计划'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('shared'));
@@ -172,7 +198,7 @@ void main() {
     await tester.drag(find.byType(ListView), const Offset(0, -500));
     await tester.pumpAndSettle();
 
-    expect(store.personal.plans.single.minutes, 75);
+    expect(store.notebook.personal.plans.single.minutes, 75);
     expect(find.textContaining('个人计划已保存；每日摘要未能更新'), findsOneWidget);
   });
 
@@ -185,7 +211,10 @@ void main() {
     notifications.failManual = true;
 
     await tester.pumpWidget(
-      MaterialApp(home: ManualAgendaScreen(store: store)),
+      JournalScope(
+        data: store,
+        child: MaterialApp(home: ManualAgendaScreen()),
+      ),
     );
     await tester.tap(find.text('添加个人安排'));
     await tester.pumpAndSettle();
@@ -200,7 +229,7 @@ void main() {
     await tester.tap(find.text('保存个人安排'));
     await tester.pumpAndSettle();
 
-    expect(store.notebook.entries.single.title, '合成待办');
+    expect(store.notebook.notebook.entries.single.title, '合成待办');
     expect(find.byType(ManualEntryEditor), findsNothing);
     expect(find.textContaining('个人安排已保存；个人日程提醒未能更新'), findsOneWidget);
   });

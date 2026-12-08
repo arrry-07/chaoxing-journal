@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:study_assistant_mobile/src/local/local_assignment_repository.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
@@ -13,7 +14,6 @@ import 'package:study_assistant_mobile/src/features/widgets/assignment_card.dart
 import 'package:study_assistant_mobile/src/features/widgets/journal_context_menu.dart';
 import 'package:study_assistant_mobile/src/features/widgets/journal_swipe_tile.dart';
 import 'package:journal_core/journal_core.dart';
-import 'package:study_assistant_mobile/src/services/assignment_store.dart';
 import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
 import '../support/test_assembler.dart';
 
@@ -21,21 +21,44 @@ import '../support/test_assembler.dart';
 /// (P0-06..P0-11, P1-29). Every case reproduces a defect seen in the
 /// 1.8.24 audit and must stay green afterwards.
 
-class _Store extends AssignmentStore {
+class _Store extends TestJournalScope {
   _Store({this.forceLoading = false})
-    : super(
+    : super.create(
         sessionStore: SecureSessionStore(),
         notificationService: FakeNotificationService(),
         widgetSnapshotService: FakeWidgetSnapshotService(),
-      );
+      ) {
+    bindOverrides(
+      session: _StabSessionView(controllers!.session, this),
+      sync: _StabSyncView(controllers!.sync, this),
+      home: _StabHomeView(controllers!.home, this),
+    );
+  }
 
   final bool forceLoading;
+}
 
+class _StabSessionView extends DelegatingSessionAuthActions {
+  _StabSessionView(super.base, this._owner) : super(pulse: _owner.pulse);
+  final _Store _owner;
   @override
-  bool get isLoading => forceLoading || super.isLoading;
+  bool get isLoading => _owner.forceLoading || base.isLoading;
+}
 
+class _StabSyncView extends DelegatingSyncStatusFeed {
+  _StabSyncView(super.base, this._owner) : super(pulse: _owner.pulse);
+  final _Store _owner;
+  @override
+  bool get isLoading => _owner.forceLoading || base.isLoading;
   @override
   Future<bool> runDueAutoSync({DateTime? now}) async => false;
+}
+
+class _StabHomeView extends DelegatingHomeCourseworkFeed {
+  _StabHomeView(super.base, this._owner) : super(pulse: _owner.pulse);
+  final _Store _owner;
+  @override
+  bool get isLoading => _owner.forceLoading || base.isLoading;
 }
 
 double _contrast(Color a, Color b) {
@@ -96,9 +119,9 @@ void main() {
         final store = _Store(forceLoading: true);
         addTearDown(store.dispose);
         await tester.pumpWidget(
-          MaterialApp(
-            theme: mode.theme,
-            home: LoginScreen(store: store),
+          JournalScope(
+            data: store,
+            child: MaterialApp(theme: mode.theme, home: LoginScreen()),
           ),
         );
         await tester.pump();
@@ -141,7 +164,7 @@ void main() {
       TestStorageSeeder.autoSyncDisabled();
       TestStorageSeeder.seedSecureStorage();
       final now = DateTime(2026, 11, 22, 10);
-      final store = JournalTestHarness.createStore(
+      final store = JournalTestHarness.createControllers(
         sessionStore: FakeSecureSessionStore(
           account: 'student-1a',
           password: 'secret',
@@ -152,23 +175,25 @@ void main() {
       );
       addTearDown(store.dispose);
       await store.restoreSession();
-      await store.repository.mergeAndSave([
-        _work(
-          'hide-me',
-          status: 'pending',
-          due: now.add(const Duration(days: 2)),
-        ).copyWith(
-          submitUrl: 'https://mooc1.chaoxing.com/work/view?workid=hide-me',
-        ),
-      ]);
+      await (store.accountSessionRepository as LocalAssignmentRepository)
+          .mergeAndSave([
+            _work(
+              'hide-me',
+              status: 'pending',
+              due: now.add(const Duration(days: 2)),
+            ).copyWith(
+              submitUrl: 'https://mooc1.chaoxing.com/work/view?workid=hide-me',
+            ),
+          ]);
       await store.restoreSession();
 
       final theme = StudyAssistantTheme.dark;
       await tester.pumpWidget(
-        MaterialApp(
-          theme: theme,
-          home: Scaffold(
-            body: AssignmentListScreen(store: store, clock: () => now),
+        JournalScope(
+          data: store,
+          child: MaterialApp(
+            theme: theme,
+            home: Scaffold(body: AssignmentListScreen(clock: () => now)),
           ),
         ),
       );
@@ -300,10 +325,11 @@ void main() {
       // April 2026 spans 5 week rows; May 2026 spans 6.
       final now = DateTime(2026, 4, 15, 10);
       await tester.pumpWidget(
-        MaterialApp(
-          theme: StudyAssistantTheme.light,
-          home: Scaffold(
-            body: CalendarScreen(store: store, clock: () => now),
+        JournalScope(
+          data: store,
+          child: MaterialApp(
+            theme: StudyAssistantTheme.light,
+            home: Scaffold(body: CalendarScreen(clock: () => now)),
           ),
         ),
       );
@@ -360,10 +386,11 @@ void main() {
         for (var i = 0; i < 12; i++) _work('u$i', status: 'unknown'),
       ]);
       await tester.pumpWidget(
-        MaterialApp(
-          theme: StudyAssistantTheme.light,
-          home: Scaffold(
-            body: StatsScreen(store: store, clock: () => now),
+        JournalScope(
+          data: store,
+          child: MaterialApp(
+            theme: StudyAssistantTheme.light,
+            home: Scaffold(body: StatsScreen(clock: () => now)),
           ),
         ),
       );
@@ -538,9 +565,9 @@ void main() {
           final store = _Store();
           addTearDown(store.dispose);
           await tester.pumpWidget(
-            MaterialApp(
-              theme: mode.theme,
-              home: LoginScreen(store: store),
+            JournalScope(
+              data: store,
+              child: MaterialApp(theme: mode.theme, home: LoginScreen()),
             ),
           );
           await tester.pumpAndSettle();

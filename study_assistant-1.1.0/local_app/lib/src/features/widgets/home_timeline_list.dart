@@ -8,13 +8,11 @@ import 'package:intl/intl.dart' show DateFormat;
 import 'package:flutter/semantics.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../app/clawd_companion_controller.dart';
 import '../../app/journal.dart';
 import '../../app/journal_motion.dart';
 import 'package:journal_core/journal_core.dart';
-import '../../services/assignment_store.dart';
-import '../../services/campus_store.dart';
-import '../../services/clawd_companion_controller.dart';
-import '../../services/interaction_feedback_service.dart';
+import '../../domain/scope/journal_scope.dart';
 import 'assignment_card.dart';
 import 'campus_agenda_tile.dart';
 import 'home_course_picker_projection.dart';
@@ -76,7 +74,7 @@ class HomeViewData {
 
 class _HomeProjectionCacheEntry {
   const _HomeProjectionCacheEntry({
-    required this.store,
+    required this.home,
     required this.accountEpoch,
     required this.isAuthenticated,
     required this.homeCatalog,
@@ -113,7 +111,7 @@ class _HomeProjectionCacheEntry {
     required this.campusKey,
   });
 
-  final AssignmentStore store;
+  final HomeCourseworkFeed home;
   final int accountEpoch;
   final bool isAuthenticated;
   final List<Assignment> homeCatalog;
@@ -151,7 +149,7 @@ class _HomeProjectionCacheEntry {
   final Object campusKey;
 
   bool matches({
-    required AssignmentStore store,
+    required HomeCourseworkFeed home,
     required List<Assignment> homeCatalog,
     required Object localRecordGroups,
     required Object termCatalog,
@@ -166,15 +164,15 @@ class _HomeProjectionCacheEntry {
     required int nowMinute,
     required Object campusKey,
   }) =>
-      identical(this.store, store) &&
-      accountEpoch == store.accountEpoch &&
-      isAuthenticated == store.isAuthenticated &&
+      identical(this.home, home) &&
+      accountEpoch == home.accountEpoch &&
+      isAuthenticated == home.isAuthenticated &&
       identical(this.homeCatalog, homeCatalog) &&
       identical(this.localRecordGroups, localRecordGroups) &&
       identical(this.termCatalog, termCatalog) &&
-      identical(coursework, store.courseworkState) &&
-      identical(notebook, store.notebook) &&
-      identical(personal, store.personal) &&
+      identical(coursework, home.courseworkState) &&
+      identical(notebook, home.notebook) &&
+      identical(personal, home.personal) &&
       this.query == query &&
       this.typeFilter == typeFilter &&
       this.deadlineFilter == deadlineFilter &&
@@ -195,7 +193,8 @@ void clearHomeProjectionCacheForTesting() {
 }
 
 HomeViewData prepareHomeViewData({
-  required AssignmentStore store,
+  required HomeCourseworkFeed home,
+  required SyncStatusFeed syncFeed,
   required DateTime now,
   required bool busy,
   required bool recoveryActive,
@@ -206,7 +205,7 @@ HomeViewData prepareHomeViewData({
   required AssignmentTypeFilter typeFilter,
   required HomeSortOrder sortOrder,
   required Set<String> completingManualIds,
-  CampusStore? campusStore,
+  CampusController? campusController,
 }) {
   final bool filtersActive;
   final LocalCourseworkState coursework;
@@ -226,28 +225,28 @@ HomeViewData prepareHomeViewData({
   final int followedCourses;
   final int activeAgenda;
 
-  final homeCatalog = store.homeCatalogAssignments;
+  final homeCatalog = home.homeCatalogAssignments;
   final campusKey = (
-    campusStore,
-    campusStore?.campusBindingEpoch,
-    campusStore?.campusRevision,
+    campusController,
+    campusController?.campusBindingEpoch,
+    campusController?.campusRevision,
   );
   final campusEntries = recoveryActive
       ? const <CampusEntry>[]
-      : campusStore?.events ?? const <CampusEntry>[];
-  final localRecordGroups = store.localRecordGroups;
-  final termCatalog = store.termCatalog;
-  final courses = store.courses;
+      : campusController?.events ?? const <CampusEntry>[];
+  final localRecordGroups = home.localRecordGroups;
+  final termCatalog = home.termCatalog;
+  final courses = home.courses;
   final unfollowedCourseKeys = <String>{
     for (final course in courses)
-      if (!store.follows(course.key)) course.key,
+      if (!home.follows(course.key)) course.key,
   };
   final nowMinute = now.millisecondsSinceEpoch ~/ 60000;
   final cached = _homeProjectionCache;
   if (!recoveryActive &&
       cached != null &&
       cached.matches(
-        store: store,
+        home: home,
         homeCatalog: homeCatalog,
         localRecordGroups: localRecordGroups,
         termCatalog: termCatalog,
@@ -285,12 +284,12 @@ HomeViewData prepareHomeViewData({
         typeFilter != AssignmentTypeFilter.all ||
         courseKey != null ||
         deadlineFilter != AssignmentDeadlineFilter.all;
-    coursework = store.courseworkState;
+    coursework = home.courseworkState;
     catalogAssignments = courseKey == null
         ? homeCatalog
-        : store.homeCatalogAssignmentsWithSelectedCourse(courseKey);
+        : home.homeCatalogAssignmentsWithSelectedCourse(courseKey);
     displayIndex = courseKey == null
-        ? store.homeDisplayIndex
+        ? home.homeDisplayIndex
         : AssignmentDisplayIndex.from(catalogAssignments);
     displayAssignments = AssignmentQuery.currentDisplay(
       catalogAssignments,
@@ -299,7 +298,7 @@ HomeViewData prepareHomeViewData({
       coursework: coursework,
     );
     options = computeHomeCoursePickerProjection(
-      store: store,
+      home: home,
       now: now,
       selectedCourseKey: courseKey,
       fallbackDisplayIndex: displayIndex,
@@ -327,8 +326,8 @@ HomeViewData prepareHomeViewData({
               ?.name;
     final manualItems = !recoveryActive
         ? HomeManualTimeline.filterManualEntries(
-            store.isAuthenticated
-                ? store.notebook.entries
+            home.isAuthenticated
+                ? home.notebook.entries
                 : const <ManualEntry>[],
             query: query,
             selectedCourseName: selectedCourseName,
@@ -368,21 +367,21 @@ HomeViewData prepareHomeViewData({
           : const [],
     );
     final today = PersonalWorkspace.dayKey(now);
-    plans = store.personal.plans.where((p) => p.day == today).toList();
+    plans = home.personal.plans.where((p) => p.day == today).toList();
     plannedIds = plans.map((p) => p.assignmentId).toSet();
-    final planAssignmentsById = store.dailyPlanAssignmentLookup;
+    final planAssignmentsById = home.dailyPlanAssignmentLookup;
     completedPlanCount =
         AssignmentPersonalStateCoordinator.countCompletedDailyPlans(
           plans,
           assignmentsById: planAssignmentsById,
-          isEffectivelyCompleted: store.isEffectivelyCompleted,
+          isEffectivelyCompleted: home.isEffectivelyCompleted,
         );
     dueSummary = HomeDueSummary.from(
       catalogAssignments,
       now: now,
       index: displayIndex,
       coursework: coursework,
-      manualEntries: store.isAuthenticated ? store.notebook.entries : const [],
+      manualEntries: home.isAuthenticated ? home.notebook.entries : const [],
       campusEntries: campusEntries,
     );
     upcomingExam = !recoveryActive
@@ -395,18 +394,18 @@ HomeViewData prepareHomeViewData({
           )
         : null;
     followedCourses = courses.length - unfollowedCourseKeys.length;
-    activeAgenda = store.notebook.entries.where((e) => !e.done).length;
+    activeAgenda = home.notebook.entries.where((e) => !e.done).length;
     if (!recoveryActive) {
       _homeProjectionCache = _HomeProjectionCacheEntry(
-        store: store,
-        accountEpoch: store.accountEpoch,
-        isAuthenticated: store.isAuthenticated,
+        home: home,
+        accountEpoch: home.accountEpoch,
+        isAuthenticated: home.isAuthenticated,
         homeCatalog: homeCatalog,
         localRecordGroups: localRecordGroups,
         termCatalog: termCatalog,
         coursework: coursework,
-        notebook: store.notebook,
-        personal: store.personal,
+        notebook: home.notebook,
+        personal: home.personal,
         courses: List<CourseRef>.of(courses),
         unfollowedCourseKeys: unfollowedCourseKeys,
         query: query,
@@ -437,20 +436,20 @@ HomeViewData prepareHomeViewData({
     }
   }
   final sync = HomeSyncPresentation.from(
-    store.syncReport,
-    loading: store.isLoading,
+    syncFeed.syncReport,
+    loading: syncFeed.isLoading,
     hasCache: catalogAssignments.isNotEmpty || displayAssignments.isNotEmpty,
-    hasPreviousData: store.hadCacheBeforeLastSync,
+    hasPreviousData: syncFeed.hadCacheBeforeLastSync,
     now: now,
-    successAt: store.lastSyncAt,
+    successAt: syncFeed.lastSyncAt,
     serviceWarning:
-        (store.hasNonQuietServiceWarning ||
-            store.recoveryWarning != null ||
-            store.operationError != null) &&
-        store.syncReport.phase == SyncPhase.success,
+        (syncFeed.hasNonQuietServiceWarning ||
+            syncFeed.recoveryWarning != null ||
+            syncFeed.operationError != null) &&
+        syncFeed.syncReport.phase == SyncPhase.success,
     widgetWarning:
-        store.serviceWarnings.any((w) => w.contains('小组件')) &&
-        store.syncReport.phase == SyncPhase.success,
+        syncFeed.serviceWarnings.any((w) => w.contains('小组件')) &&
+        syncFeed.syncReport.phase == SyncPhase.success,
   );
   final showDueSummary =
       !recoveryActive &&
@@ -458,9 +457,9 @@ HomeViewData prepareHomeViewData({
           displayAssignments.isNotEmpty ||
           campusEntries.isNotEmpty ||
           hasManualItems ||
-          store.syncReport.phase == SyncPhase.success ||
-          store.syncReport.lastDataSuccessAt != null ||
-          store.lastSyncAt != null);
+          syncFeed.syncReport.phase == SyncPhase.success ||
+          syncFeed.syncReport.lastDataSuccessAt != null ||
+          syncFeed.lastSyncAt != null);
   final statusText = sync.gentle && sync.action == HomeSyncAction.retry
       ? '${sync.summary} · 重试'
       : sync.showCached
@@ -476,7 +475,7 @@ HomeViewData prepareHomeViewData({
       ? JournalPixelBuddyMood.allClear
       : JournalPixelBuddyMood.idle;
   final homeSnapshot = _buildClawdSnapshot(
-    store,
+    home,
     now,
     displayAssignments,
     dueSummary,
@@ -509,7 +508,8 @@ HomeViewData prepareHomeViewData({
 
 ({JournalPixelBuddyMood mood, ClawdPageContextSnapshot snapshot})
 prepareHomeClawdState({
-  required AssignmentStore store,
+  required HomeCourseworkFeed home,
+  required SyncStatusFeed syncFeed,
   required DateTime now,
   required bool isBusy,
   required String? courseKey,
@@ -518,10 +518,11 @@ prepareHomeClawdState({
   required AssignmentTypeFilter typeFilter,
   HomeSortOrder sortOrder = HomeSortOrder.deadlineAsc,
   required Set<String> completingManualIds,
-  CampusStore? campusStore,
+  CampusController? campusController,
 }) {
   final data = prepareHomeViewData(
-    store: store,
+    home: home,
+    syncFeed: syncFeed,
     now: now,
     busy: isBusy,
     recoveryActive: false,
@@ -531,13 +532,13 @@ prepareHomeClawdState({
     typeFilter: typeFilter,
     sortOrder: sortOrder,
     completingManualIds: completingManualIds,
-    campusStore: campusStore,
+    campusController: campusController,
   );
   return (mood: data.buddyMood, snapshot: data.homeSnapshot);
 }
 
 ClawdPageContextSnapshot _buildClawdSnapshot(
-  AssignmentStore store,
+  HomeCourseworkFeed home,
   DateTime now,
   List<Assignment> assignments,
   HomeDueSummary dueSummary,
@@ -551,7 +552,7 @@ ClawdPageContextSnapshot _buildClawdSnapshot(
     if (row.isExam && (!row.timelineTrusted || row.exam!.noticeOnly)) continue;
     final at = row.isExam
         ? row.exam!.startAt
-        : store.effectiveDeadlineFor(row)?.at;
+        : home.effectiveDeadlineFor(row)?.at;
     if (at != null &&
         at.isAfter(now) &&
         !at.isAfter(horizon) &&
@@ -561,13 +562,13 @@ ClawdPageContextSnapshot _buildClawdSnapshot(
     }
   }
   final day = PersonalWorkspace.dayKey(now);
-  final plans = store.personal.plans.where((plan) => plan.day == day).toList();
+  final plans = home.personal.plans.where((plan) => plan.day == day).toList();
   final planDone = plans.isEmpty
       ? 0
       : AssignmentPersonalStateCoordinator.countCompletedDailyPlans(
           plans,
-          assignmentsById: store.dailyPlanAssignmentLookup,
-          isEffectivelyCompleted: store.isEffectivelyCompleted,
+          assignmentsById: home.dailyPlanAssignmentLookup,
+          isEffectivelyCompleted: home.isEffectivelyCompleted,
         );
   return ClawdPageContextSnapshot(
     tab: ClawdPrimaryTab.home,
@@ -583,8 +584,8 @@ ClawdPageContextSnapshot _buildClawdSnapshot(
   );
 }
 
-/// Process-wide expanded state of the home overdue group, scoped per store
-/// instance and [AssignmentStore.accountEpoch].
+/// Process-wide expanded state of the home overdue group, scoped per home feed
+/// instance and [HomeCourseworkFeed.accountEpoch].
 ///
 /// Lives outside the widget tree on purpose: the group is a lazy list item
 /// that is disposed whenever it scrolls away or a tab/filter hides overdue
@@ -593,8 +594,8 @@ ClawdPageContextSnapshot _buildClawdSnapshot(
 Expando<ValueNotifier<int?>> _overdueExpandedEpochByStore =
     Expando<ValueNotifier<int?>>('homeOverdueExpandedEpoch');
 
-ValueNotifier<int?> _overdueExpandedNotifierFor(AssignmentStore store) =>
-    _overdueExpandedEpochByStore[store] ??= ValueNotifier<int?>(null);
+ValueNotifier<int?> _overdueExpandedNotifierFor(HomeCourseworkFeed home) =>
+    _overdueExpandedEpochByStore[home] ??= ValueNotifier<int?>(null);
 
 /// Resets [HomeTimelineList]'s overdue group to its default collapsed state.
 @visibleForTesting
@@ -608,7 +609,9 @@ class HomeTimelineList extends StatelessWidget {
   const HomeTimelineList({
     super.key,
     required this.scrollController,
-    required this.store,
+    required this.home,
+    required this.syncFeed,
+    required this.display,
     required this.now,
     required this.recoveryQueryParameter,
     required this.recoveryQueryValue,
@@ -644,7 +647,9 @@ class HomeTimelineList extends StatelessWidget {
   });
 
   final ScrollController scrollController;
-  final AssignmentStore store;
+  final HomeCourseworkFeed home;
+  final SyncStatusFeed syncFeed;
+  final DisplayPreferencesActions display;
   final DateTime now;
   final String recoveryQueryParameter;
   final String? recoveryQueryValue;
@@ -690,7 +695,7 @@ class HomeTimelineList extends StatelessWidget {
   Widget build(BuildContext context) {
     final journal = Journal.of(context);
     final isRecovery = recoveryQueryValue != null;
-    final compactDensity = store.display.compact;
+    final compactDensity = display.display.compact;
 
     Widget buildCard(
       Assignment a, {
@@ -704,7 +709,7 @@ class HomeTimelineList extends StatelessWidget {
       assignment: a,
       examSources: catalogAssignments,
       displayIndex: displayIndex,
-      courseworkEntry: store.courseworkEntryFor(a),
+      courseworkEntry: home.courseworkEntryFor(a),
       now: now,
       showFullDeadline:
           pinned || isRecovery || sortOrder == HomeSortOrder.courseName,
@@ -714,15 +719,15 @@ class HomeTimelineList extends StatelessWidget {
       homeTimelineBar: true,
       dragHandle: preview ? null : dragHandle,
       compact: compactDensity,
-      countdown: store.display.countdown,
-      deadlinePending: preview ? false : store.isHomeDeadlinePending(a.id),
+      countdown: display.display.countdown,
+      deadlinePending: preview ? false : home.isHomeDeadlinePending(a.id),
       hasDeadlineAlert: preview
           ? false
-          : store.activeDeadlineAlertFor(a) != null,
+          : home.activeDeadlineAlertFor(a) != null,
       previewOnly: preview ? false : previewOnly,
       previewSaving:
           !preview &&
-          store.homeSyncProgress?.stage == AssignmentSyncStage.saving,
+          home.homeSyncProgress?.stage == AssignmentSyncStage.saving,
       contentPadding: const EdgeInsets.symmetric(horizontal: 14),
       onOpenAssignment: preview || AssignmentWebLink.validatedUrl(a) == null
           ? null
@@ -732,7 +737,7 @@ class HomeTimelineList extends StatelessWidget {
       onTap: preview
           ? () {}
           : () {
-              InteractionFeedback.trigger(store.display);
+              InteractionFeedback.trigger(display.display);
               final path = '/assignments/${Uri.encodeComponent(a.id)}';
               final scope = !isRecovery
                   ? ''
@@ -747,14 +752,14 @@ class HomeTimelineList extends StatelessWidget {
       Widget? dragHandle,
       List<String> pinnedVisibleKeys = const [],
     }) {
-      final previewOnly = store.isHomeAssignmentPreviewOnly(a.id);
+      final previewOnly = home.isHomeAssignmentPreviewOnly(a.id);
       if (previewOnly) {
         return buildCard(a, pinned: pinned, previewOnly: true);
       }
       final inTodayPlan = plannedIds.contains(a.id);
-      final canPin = store.canTogglePin(a);
-      final isPinned = store.isPinned(a);
-      final pinKey = AssignmentStore.pinKeyOf(a);
+      final canPin = home.canTogglePin(a);
+      final isPinned = home.isPinned(a);
+      final pinKey = HomeCourseworkFeed.pinKeyOf(a);
       return Builder(
         key: ValueKey('home-timeline-item-$pinKey'),
         builder: (itemContext) {
@@ -777,8 +782,8 @@ class HomeTimelineList extends StatelessWidget {
             pulse: pinPulseByKey[pinKey] ?? 0,
             child: JournalSwipeTile(
               key: ValueKey('swipe-${a.id}'),
-              displayPrefs: store.display,
-              rightAction: store.isEffectivelyCompleted(a)
+              displayPrefs: display.display,
+              rightAction: home.isEffectivelyCompleted(a)
                   ? null
                   : JournalSwipeAction(
                       label: inTodayPlan ? '移出计划' : '今日计划',
@@ -815,7 +820,8 @@ class HomeTimelineList extends StatelessWidget {
     }) {
       if (item.manual case final entry?) {
         return buildHomeManualTile(
-          store: store,
+          home: home,
+          display: display,
           now: now,
           entry: entry,
           actions: manualActions,
@@ -858,7 +864,7 @@ class HomeTimelineList extends StatelessWidget {
             : AssignmentCard.measureRailWidth(
                 context,
                 inPinnedSection: false,
-                showCountdown: store.display.countdown,
+                showCountdown: display.display.countdown,
               ),
         subtitle: [
           event.eventKind!.label,
@@ -872,7 +878,7 @@ class HomeTimelineList extends StatelessWidget {
     final baseRailWidth = AssignmentCard.measureRailWidth(
       context,
       inPinnedSection: false,
-      showCountdown: store.display.countdown,
+      showCountdown: display.display.countdown,
     );
     final dynamicDividerIndent = largeText ? 14.0 : 14.0 + baseRailWidth + 10.0;
     final pinnedBaseWidth = AssignmentCard.measureRailWidth(
@@ -893,7 +899,7 @@ class HomeTimelineList extends StatelessWidget {
       }
       if (selectedCourseIdle) {
         final courseName =
-            store.courses
+            home.courses
                 .where((course) => course.key == courseKey)
                 .firstOrNull
                 ?.name ??
@@ -922,9 +928,9 @@ class HomeTimelineList extends StatelessWidget {
       }
       if (filtersActive &&
           (displayAssignments.isNotEmpty ||
-              store.assignments.isNotEmpty ||
-              (store.isAuthenticated &&
-                  store.notebook.entries.any((entry) => !entry.done)))) {
+              home.assignments.isNotEmpty ||
+              (home.isAuthenticated &&
+                  home.notebook.entries.any((entry) => !entry.done)))) {
         return HomeEmptyStateCard(
           icon: Icons.filter_alt_off_rounded,
           message: '没有符合搜索、类型或期限条件的记录',
@@ -937,7 +943,7 @@ class HomeTimelineList extends StatelessWidget {
           ],
         );
       }
-      if (store.assignments.isNotEmpty) {
+      if (home.assignments.isNotEmpty) {
         return HomeEmptyStateCard(
           icon: Icons.inventory_2_rounded,
           message: '本机有已完成、已结束、已隐藏、未关注、历史课堂练习或非课业来源的记录，可在本地记录查看。',
@@ -970,20 +976,21 @@ class HomeTimelineList extends StatelessWidget {
       return HomeEmptyStateCard(
         icon: busy
             ? Icons.hourglass_top_rounded
-            : store.syncReport.phase == SyncPhase.success
+            : syncFeed.syncReport.phase == SyncPhase.success
             ? Icons.task_alt_rounded
             : Icons.menu_book_rounded,
-        message: store.isLoading || store.syncReport.phase == SyncPhase.running
+        message:
+            syncFeed.isLoading || syncFeed.syncReport.phase == SyncPhase.running
             ? '正在读取课程与作业，请稍候。'
-            : store.syncReport.phase == SyncPhase.success
+            : syncFeed.syncReport.phase == SyncPhase.success
             ? '暂无待办，已读取的作业、任务与考试会显示在这里。'
-            : store.syncReport.phase == SyncPhase.failed
+            : syncFeed.syncReport.phase == SyncPhase.failed
             ? '本次尚未取得作业，请刷新后继续。'
             : '刷新后即可开始整理这本课业手记。',
         actions: [
           if (!busy &&
-              store.syncReport.phase != SyncPhase.running &&
-              store.syncReport.phase != SyncPhase.success &&
+              syncFeed.syncReport.phase != SyncPhase.running &&
+              syncFeed.syncReport.phase != SyncPhase.success &&
               refreshAction != null)
             JournalPrimaryButton(
               expanded: false,
@@ -1010,7 +1017,7 @@ class HomeTimelineList extends StatelessWidget {
         : buildHomeTimelineSections(
             list: sortedTimelineItems,
             now: now,
-            store: store,
+            home: home,
             recovery: isRecovery,
             coursework: coursework,
             examSources: catalogAssignments,
@@ -1022,7 +1029,7 @@ class HomeTimelineList extends StatelessWidget {
       datedSections,
       // "期限=已逾期" keeps overdue rows flat under their own date headings.
       groupOverdue:
-          store.homeFilters.deadline != AssignmentDeadlineFilter.overdue,
+          home.homeFilters.deadline != AssignmentDeadlineFilter.overdue,
       recovery: isRecovery,
     );
     final timelineSections = grouping.sections;
@@ -1030,7 +1037,7 @@ class HomeTimelineList extends StatelessWidget {
 
     final bottomClearance =
         JournalLayout.floatingNavClearance(context) + (isRecovery ? 0.0 : 68.0);
-    final expandedEpoch = _overdueExpandedNotifierFor(store);
+    final expandedEpoch = _overdueExpandedNotifierFor(home);
 
     final list = LayoutBuilder(
       builder: (context, constraints) {
@@ -1055,9 +1062,9 @@ class HomeTimelineList extends StatelessWidget {
                     for (final key in visualKeys)
                       if (!completingPinnedKeys.contains(key)) key,
                   ];
-                  final accountEpoch = store.accountEpoch;
+                  final accountEpoch = home.accountEpoch;
                   return ReorderableListView.builder(
-                    key: ValueKey((store, accountEpoch)),
+                    key: ValueKey((home, accountEpoch)),
                     shrinkWrap: true,
                     primary: false,
                     physics: const NeverScrollableScrollPhysics(),
@@ -1076,10 +1083,10 @@ class HomeTimelineList extends StatelessWidget {
                       ),
                     ),
                     onReorderStart: (_) =>
-                        JournalMotion.selectionTick(store.display),
+                        JournalMotion.selectionTick(display.display),
                     onReorderItem: (oldIndex, newIndex) {
                       if (oldIndex == newIndex ||
-                          store.accountEpoch != accountEpoch) {
+                          home.accountEpoch != accountEpoch) {
                         return;
                       }
                       final nextVisualKeys = List<String>.of(visualKeys);
@@ -1090,7 +1097,7 @@ class HomeTimelineList extends StatelessWidget {
                           if (!completingPinnedKeys.contains(key)) key,
                       ];
                       if (nextActiveKeys.length < 2) return;
-                      unawaited(store.reorderPinned(nextActiveKeys));
+                      unawaited(home.reorderPinned(nextActiveKeys));
                     },
                     itemCount: sectionItems.length,
                     itemBuilder: (context, itemIndex) {
@@ -1103,22 +1110,22 @@ class HomeTimelineList extends StatelessWidget {
                           <CustomSemanticsAction, VoidCallback>{
                             if (activeIndex > 0)
                               const CustomSemanticsAction(label: '置顶上移'): () {
-                                if (store.accountEpoch != accountEpoch) return;
+                                if (home.accountEpoch != accountEpoch) return;
                                 final next = List<String>.of(activePinnedKeys);
                                 final moved = next.removeAt(activeIndex);
                                 next.insert(activeIndex - 1, moved);
-                                JournalMotion.selectionTick(store.display);
-                                unawaited(store.reorderPinned(next));
+                                JournalMotion.selectionTick(display.display);
+                                unawaited(home.reorderPinned(next));
                               },
                             if (activeIndex >= 0 &&
                                 activeIndex < activePinnedKeys.length - 1)
                               const CustomSemanticsAction(label: '置顶下移'): () {
-                                if (store.accountEpoch != accountEpoch) return;
+                                if (home.accountEpoch != accountEpoch) return;
                                 final next = List<String>.of(activePinnedKeys);
                                 final moved = next.removeAt(activeIndex);
                                 next.insert(activeIndex + 1, moved);
-                                JournalMotion.selectionTick(store.display);
-                                unawaited(store.reorderPinned(next));
+                                JournalMotion.selectionTick(display.display);
+                                unawaited(home.reorderPinned(next));
                               },
                           };
                       final dragHandle =
@@ -1215,7 +1222,7 @@ class HomeTimelineList extends StatelessWidget {
           valueListenable: expandedEpoch,
           builder: (context, activeEpoch, _) {
             final overdueExpanded =
-                overdueGroup != null && activeEpoch == store.accountEpoch;
+                overdueGroup != null && activeEpoch == home.accountEpoch;
             return CustomScrollView(
               controller: scrollController,
               physics: const AlwaysScrollableScrollPhysics(),
@@ -1306,7 +1313,7 @@ class HomeTimelineList extends StatelessWidget {
                               ? (timelineSections.isEmpty ? 4 : 10)
                               : (timelineSections.isEmpty ? 8 : 18),
                           onToggle: () {
-                            final tapEpoch = store.accountEpoch;
+                            final tapEpoch = home.accountEpoch;
                             expandedEpoch.value =
                                 expandedEpoch.value == tapEpoch
                                 ? null

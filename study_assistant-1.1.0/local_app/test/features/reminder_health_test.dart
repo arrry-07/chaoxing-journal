@@ -15,8 +15,6 @@ import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_local_notifications_platform_interface/flutter_local_notifications_platform_interface.dart';
 import 'package:study_assistant_mobile/src/services/local_notification_service.dart';
 import 'package:study_assistant_mobile/src/features/reminder_settings_screen.dart';
-import 'package:study_assistant_mobile/src/services/permission_settings_service.dart';
-import 'package:study_assistant_mobile/src/services/assignment_store.dart';
 import 'package:study_assistant_mobile/src/services/background_reminder_gateway.dart';
 import 'package:study_assistant_mobile/src/local/local_assignment_repository.dart';
 
@@ -136,10 +134,10 @@ class _HealthGateway extends BackgroundReminderGateway {
   }
 }
 
-AssignmentStore _nativeHealthStore(
+JournalControllers _nativeHealthStore(
   LocalNotificationService notifications,
   BackgroundReminderGateway gateway,
-) => JournalTestHarness.createStore(
+) => JournalTestHarness.createControllers(
   sessionStore: f.Session(),
   notificationService: notifications,
   widgetSnapshotService: f.WidgetService(),
@@ -1168,7 +1166,7 @@ void main() {
           if (c.method == 'pendingNotificationRequests') return [];
           return true;
         });
-    final store = f.makeStore(
+    final store = f.makeControllers(
       f.Session(),
       notifications: InspectableNotifications(),
     );
@@ -1176,10 +1174,10 @@ void main() {
     TestStorageSeeder.autoSyncDisabled();
     await store.restoreSession();
     await tester.pumpWidget(
-      MaterialApp(
-        home: ReminderSettingsScreen(
-          assignmentStore: store,
-          initialExpandHealth: true,
+      JournalScope(
+        data: store,
+        child: MaterialApp(
+          home: ReminderSettingsScreen(initialExpandHealth: true),
         ),
       ),
     );
@@ -1221,7 +1219,7 @@ void main() {
           if (c.method == 'getActiveNotifications') return [];
           return true;
         });
-    final store = f.makeStore(
+    final store = f.makeControllers(
       f.Session(),
       notifications: InspectableNotifications(),
     );
@@ -1232,11 +1230,13 @@ void main() {
       channelResult: SettingsOpenResult.listFallback,
     );
     await tester.pumpWidget(
-      MaterialApp(
-        home: ReminderSettingsScreen(
-          assignmentStore: store,
-          initialExpandHealth: true,
-          permissionSettingsService: permissions,
+      JournalScope(
+        data: store,
+        child: MaterialApp(
+          home: ReminderSettingsScreen(
+            initialExpandHealth: true,
+            permissionSettingsService: permissions,
+          ),
         ),
       ),
     );
@@ -1259,15 +1259,15 @@ void main() {
     tester,
   ) async {
     final notifications = CountingHealthNotifications();
-    final store = f.makeStore(f.Session(), notifications: notifications);
+    final store = f.makeControllers(f.Session(), notifications: notifications);
     addTearDown(store.dispose);
     TestStorageSeeder.autoSyncDisabled();
     await store.restoreSession();
     await tester.pumpWidget(
-      MaterialApp(
-        home: ReminderSettingsScreen(
-          assignmentStore: store,
-          initialExpandHealth: true,
+      JournalScope(
+        data: store,
+        child: MaterialApp(
+          home: ReminderSettingsScreen(initialExpandHealth: true),
         ),
       ),
     );
@@ -1291,7 +1291,7 @@ void main() {
   testWidgets('health refresh clears busy state when inspection throws', (
     tester,
   ) async {
-    final store = f.makeStore(
+    final store = f.makeControllers(
       f.Session(),
       notifications: ThrowingHealthNotifications(),
     );
@@ -1299,10 +1299,10 @@ void main() {
     TestStorageSeeder.autoSyncDisabled();
     await store.restoreSession();
     await tester.pumpWidget(
-      MaterialApp(
-        home: ReminderSettingsScreen(
-          assignmentStore: store,
-          initialExpandHealth: true,
+      JournalScope(
+        data: store,
+        child: MaterialApp(
+          home: ReminderSettingsScreen(initialExpandHealth: true),
         ),
       ),
     );
@@ -1330,10 +1330,10 @@ void main() {
     addTearDown(store.dispose);
     await store.restoreSession();
     await tester.pumpWidget(
-      MaterialApp(
-        home: ReminderSettingsScreen(
-          assignmentStore: store,
-          initialExpandHealth: true,
+      JournalScope(
+        data: store,
+        child: MaterialApp(
+          home: ReminderSettingsScreen(initialExpandHealth: true),
         ),
       ),
     );
@@ -1373,10 +1373,10 @@ void main() {
     addTearDown(store.dispose);
     await store.restoreSession();
     await tester.pumpWidget(
-      MaterialApp(
-        home: ReminderSettingsScreen(
-          assignmentStore: store,
-          initialExpandHealth: true,
+      JournalScope(
+        data: store,
+        child: MaterialApp(
+          home: ReminderSettingsScreen(initialExpandHealth: true),
         ),
       ),
     );
@@ -1445,10 +1445,10 @@ void main() {
     addTearDown(unsupported.dispose);
     await unsupported.restoreSession();
     await tester.pumpWidget(
-      MaterialApp(
-        home: ReminderSettingsScreen(
-          assignmentStore: unsupported,
-          initialExpandHealth: true,
+      JournalScope(
+        data: unsupported,
+        child: MaterialApp(
+          home: ReminderSettingsScreen(initialExpandHealth: true),
         ),
       ),
     );
@@ -1475,10 +1475,10 @@ void main() {
     addTearDown(failing.dispose);
     await failing.restoreSession();
     await tester.pumpWidget(
-      MaterialApp(
-        home: ReminderSettingsScreen(
-          assignmentStore: failing,
-          initialExpandHealth: true,
+      JournalScope(
+        data: failing,
+        child: MaterialApp(
+          home: ReminderSettingsScreen(initialExpandHealth: true),
         ),
       ),
     );
@@ -1504,10 +1504,10 @@ void main() {
     addTearDown(store.dispose);
     await store.restoreSession();
     await tester.pumpWidget(
-      MaterialApp(
-        home: ReminderSettingsScreen(
-          assignmentStore: store,
-          initialExpandHealth: true,
+      JournalScope(
+        data: store,
+        child: MaterialApp(
+          home: ReminderSettingsScreen(initialExpandHealth: true),
         ),
       ),
     );
@@ -1541,15 +1541,18 @@ void main() {
     'reminder recovery finishing after dispose causes no state update',
     (tester) async {
       final notifications = PendingRecoveryNotifications();
-      final store = f.makeStore(f.Session(), notifications: notifications);
+      final store = f.makeControllers(
+        f.Session(),
+        notifications: notifications,
+      );
       addTearDown(store.dispose);
       TestStorageSeeder.autoSyncDisabled();
       await store.restoreSession();
       await tester.pumpWidget(
-        MaterialApp(
-          home: ReminderSettingsScreen(
-            assignmentStore: store,
-            initialExpandHealth: true,
+        JournalScope(
+          data: store,
+          child: MaterialApp(
+            home: ReminderSettingsScreen(initialExpandHealth: true),
           ),
         ),
       );
@@ -1572,15 +1575,15 @@ void main() {
   ) async {
     final notifications = PendingRecoveryNotifications()
       ..failAfterFinish = true;
-    final store = f.makeStore(f.Session(), notifications: notifications);
+    final store = f.makeControllers(f.Session(), notifications: notifications);
     addTearDown(store.dispose);
     TestStorageSeeder.autoSyncDisabled();
     await store.restoreSession();
     await tester.pumpWidget(
-      MaterialApp(
-        home: ReminderSettingsScreen(
-          assignmentStore: store,
-          initialExpandHealth: true,
+      JournalScope(
+        data: store,
+        child: MaterialApp(
+          home: ReminderSettingsScreen(initialExpandHealth: true),
         ),
       ),
     );
@@ -3426,7 +3429,7 @@ void main() {
     'health overview summarizes normal state and tucks recovery status into technical info while surfacing pending recovery',
     (tester) async {
       TestStorageSeeder.autoSyncDisabled();
-      final healthyStore = f.makeStore(
+      final healthyStore = f.makeControllers(
         f.Session(),
         notifications: CountingHealthNotifications(),
       );
@@ -3434,10 +3437,10 @@ void main() {
       await healthyStore.restoreSession();
 
       await tester.pumpWidget(
-        MaterialApp(
-          home: ReminderSettingsScreen(
-            assignmentStore: healthyStore,
-            initialExpandHealth: true,
+        JournalScope(
+          data: healthyStore,
+          child: MaterialApp(
+            home: ReminderSettingsScreen(initialExpandHealth: true),
           ),
         ),
       );
@@ -3455,7 +3458,7 @@ void main() {
       );
       expect(find.textContaining('没有待恢复的调度事务'), findsOneWidget);
 
-      final pendingStore = f.makeStore(
+      final pendingStore = f.makeControllers(
         f.Session(),
         notifications: PendingRecoveryNotifications(),
       );
@@ -3463,11 +3466,13 @@ void main() {
       await pendingStore.restoreSession();
 
       await tester.pumpWidget(
-        MaterialApp(
-          home: ReminderSettingsScreen(
-            key: ValueKey(pendingStore),
-            assignmentStore: pendingStore,
-            initialExpandHealth: true,
+        JournalScope(
+          data: pendingStore,
+          child: MaterialApp(
+            home: ReminderSettingsScreen(
+              key: ValueKey(pendingStore),
+              initialExpandHealth: true,
+            ),
           ),
         ),
       );
@@ -3512,13 +3517,13 @@ void main() {
   );
 
   test(
-    'AssignmentStore saveDeadlineChannelId persists per account, updates settings, and resets on logout/switch',
+    'JournalControllers saveDeadlineChannelId persists per account, updates settings, and resets on logout/switch',
     () async {
       TestStorageSeeder.autoSyncDisabled();
       final session = f.Session();
       final gateway = _Channel4CGateway();
       final notifications = f.Notifications();
-      final store = JournalTestHarness.createStore(
+      final store = JournalTestHarness.createControllers(
         sessionStore: session,
         notificationService: notifications,
         widgetSnapshotService: f.WidgetService(),
@@ -3531,20 +3536,23 @@ void main() {
       addTearDown(store.dispose);
 
       await store.restoreSession();
-      expect(await store.saveDeadlineChannelId('unknown_channel'), isFalse);
       expect(
-        store.activeDeadlineChannelId,
+        await store.reminders.saveDeadlineChannelId('unknown_channel'),
+        isFalse,
+      );
+      expect(
+        store.reminders.activeDeadlineChannelId,
         LocalNotificationService.assignmentV3Channel,
       );
 
       expect(
-        await store.saveDeadlineChannelId(
+        await store.reminders.saveDeadlineChannelId(
           LocalNotificationService.assignmentV2Channel,
         ),
         isTrue,
       );
-      expect(store.isUsingV3DeadlineChannel, isFalse);
-      expect(store.isUsingV2DeadlineChannel, isTrue);
+      expect(store.reminders.isUsingV3DeadlineChannel, isFalse);
+      expect(store.reminders.isUsingV2DeadlineChannel, isTrue);
       expect(
         notifications.activeDeadlineChannelId,
         LocalNotificationService.assignmentV2Channel,
@@ -3554,7 +3562,7 @@ void main() {
         LocalNotificationService.assignmentV2Channel,
       );
 
-      final restartedA = JournalTestHarness.createStore(
+      final restartedA = JournalTestHarness.createControllers(
         sessionStore: session,
         notificationService: f.Notifications(),
         widgetSnapshotService: f.WidgetService(),
@@ -3566,11 +3574,11 @@ void main() {
       );
       addTearDown(restartedA.dispose);
       await restartedA.restoreSession();
-      expect(restartedA.isUsingV3DeadlineChannel, isFalse);
-      expect(restartedA.isUsingV2DeadlineChannel, isTrue);
+      expect(restartedA.reminders.isUsingV3DeadlineChannel, isFalse);
+      expect(restartedA.reminders.isUsingV2DeadlineChannel, isTrue);
 
       session.account = 'B';
-      final storeB = JournalTestHarness.createStore(
+      final storeB = JournalTestHarness.createControllers(
         sessionStore: session,
         notificationService: f.Notifications(),
         widgetSnapshotService: f.WidgetService(),
@@ -3582,23 +3590,23 @@ void main() {
       );
       addTearDown(storeB.dispose);
       await storeB.restoreSession();
-      expect(storeB.isUsingV3DeadlineChannel, isTrue);
+      expect(storeB.reminders.isUsingV3DeadlineChannel, isTrue);
       expect(
-        storeB.activeDeadlineChannelId,
+        storeB.reminders.activeDeadlineChannelId,
         LocalNotificationService.assignmentV3Channel,
       );
 
-      await restartedA.logout();
-      expect(restartedA.isUsingV3DeadlineChannel, isTrue);
+      await restartedA.session.logout();
+      expect(restartedA.reminders.isUsingV3DeadlineChannel, isTrue);
       expect(
-        restartedA.activeDeadlineChannelId,
+        restartedA.reminders.activeDeadlineChannelId,
         LocalNotificationService.assignmentV3Channel,
       );
     },
   );
 
   test(
-    'AssignmentStore one-time v3 migration upgrades v1/v2 per account without overwriting explicit downgrade',
+    'JournalControllers one-time v3 migration upgrades v1/v2 per account without overwriting explicit downgrade',
     () async {
       await TestStorageSeeder.seedThroughRepositories(
         autoSyncIntervalMinutes: 0,
@@ -3606,7 +3614,7 @@ void main() {
       );
       final session = f.Session()..account = 'A';
       final gateway = _Channel4CGateway();
-      final storeA = JournalTestHarness.createStore(
+      final storeA = JournalTestHarness.createControllers(
         sessionStore: session,
         notificationService: f.Notifications(),
         widgetSnapshotService: f.WidgetService(),
@@ -3619,8 +3627,8 @@ void main() {
       addTearDown(storeA.dispose);
       await storeA.restoreSession();
 
-      expect(storeA.isUsingV3DeadlineChannel, isTrue);
-      expect(storeA.isUsingV2DeadlineChannel, isFalse);
+      expect(storeA.reminders.isUsingV3DeadlineChannel, isTrue);
+      expect(storeA.reminders.isUsingV2DeadlineChannel, isFalse);
       final prefs = await SharedPreferences.getInstance();
       expect(
         prefs.getBool(
@@ -3631,12 +3639,12 @@ void main() {
 
       // Explicit downgrade must be preserved across restarts.
       expect(
-        await storeA.saveDeadlineChannelId(
+        await storeA.reminders.saveDeadlineChannelId(
           LocalNotificationService.assignmentV2Channel,
         ),
         isTrue,
       );
-      final restartedA = JournalTestHarness.createStore(
+      final restartedA = JournalTestHarness.createControllers(
         sessionStore: session,
         notificationService: f.Notifications(),
         widgetSnapshotService: f.WidgetService(),
@@ -3648,12 +3656,12 @@ void main() {
       );
       addTearDown(restartedA.dispose);
       await restartedA.restoreSession();
-      expect(restartedA.isUsingV3DeadlineChannel, isFalse);
-      expect(restartedA.isUsingV2DeadlineChannel, isTrue);
+      expect(restartedA.reminders.isUsingV3DeadlineChannel, isFalse);
+      expect(restartedA.reminders.isUsingV2DeadlineChannel, isTrue);
 
       // Account B retains isolated migration flag & defaults to v3.
       session.account = 'B';
-      final storeB = JournalTestHarness.createStore(
+      final storeB = JournalTestHarness.createControllers(
         sessionStore: session,
         notificationService: f.Notifications(),
         widgetSnapshotService: f.WidgetService(),
@@ -3665,7 +3673,7 @@ void main() {
       );
       addTearDown(storeB.dispose);
       await storeB.restoreSession();
-      expect(storeB.isUsingV3DeadlineChannel, isTrue);
+      expect(storeB.reminders.isUsingV3DeadlineChannel, isTrue);
     },
   );
 
@@ -3703,11 +3711,11 @@ void main() {
   );
 
   test(
-    'AssignmentStore sendTestDeadlineNotification blocks quiet hours even with breakthrough and falls back cleanly',
+    'JournalControllers sendTestDeadlineNotification blocks quiet hours even with breakthrough and falls back cleanly',
     () async {
       TestStorageSeeder.autoSyncDisabled();
       final gateway = _Channel4CGateway();
-      final nightStore = JournalTestHarness.createStore(
+      final nightStore = JournalTestHarness.createControllers(
         sessionStore: f.Session(),
         notificationService: f.Notifications(),
         widgetSnapshotService: f.WidgetService(),
@@ -3720,16 +3728,19 @@ void main() {
       addTearDown(nightStore.dispose);
       await nightStore.restoreSession();
       expect(
-        await nightStore.saveAllowUrgentDeadlineNightBreakthrough(true),
+        await nightStore.reminders.saveAllowUrgentDeadlineNightBreakthrough(
+          true,
+        ),
         isTrue,
       );
 
-      final quietOutcome = await nightStore.sendTestDeadlineNotification();
+      final quietOutcome = await nightStore.reminders
+          .sendTestDeadlineNotification();
       expect(quietOutcome.status, TestDeadlineNotificationStatus.quietHours);
       expect(quietOutcome.retryAfterAt, DateTime(2030, 11, 21, 7, 30));
       expect(gateway.testSendCalls, 0);
 
-      final dayStore = JournalTestHarness.createStore(
+      final dayStore = JournalTestHarness.createControllers(
         sessionStore: f.Session(),
         notificationService: f.Notifications(),
         widgetSnapshotService: f.WidgetService(),
@@ -3741,12 +3752,13 @@ void main() {
       );
       addTearDown(dayStore.dispose);
       await dayStore.restoreSession();
-      final nativeOutcome = await dayStore.sendTestDeadlineNotification();
+      final nativeOutcome = await dayStore.reminders
+          .sendTestDeadlineNotification();
       expect(nativeOutcome.status, TestDeadlineNotificationStatus.scheduled);
       expect(gateway.testSendCalls, 1);
 
       final fallbackNotifications = _TestShowNotifications()..result = true;
-      final fallbackStore = JournalTestHarness.createStore(
+      final fallbackStore = JournalTestHarness.createControllers(
         sessionStore: f.Session(),
         notificationService: fallbackNotifications,
         widgetSnapshotService: f.WidgetService(),
@@ -3756,12 +3768,14 @@ void main() {
       );
       addTearDown(fallbackStore.dispose);
       await fallbackStore.restoreSession();
-      final posted = await fallbackStore.sendTestDeadlineNotification();
+      final posted = await fallbackStore.reminders
+          .sendTestDeadlineNotification();
       expect(posted.status, TestDeadlineNotificationStatus.posted);
       expect(fallbackNotifications.showTestCalls, 1);
 
       fallbackNotifications.result = false;
-      final blocked = await fallbackStore.sendTestDeadlineNotification();
+      final blocked = await fallbackStore.reminders
+          .sendTestDeadlineNotification();
       expect(blocked.status, TestDeadlineNotificationStatus.blocked);
     },
   );

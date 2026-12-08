@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'package:study_assistant_mobile/src/local/local_assignment_repository.dart';
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
@@ -10,7 +11,6 @@ import 'package:study_assistant_mobile/src/features/manual_agenda_screen.dart';
 import 'package:study_assistant_mobile/src/features/term_archives_screen.dart';
 import 'package:journal_core/journal_core.dart';
 
-import 'package:study_assistant_mobile/src/services/assignment_store.dart';
 import '../support/core_test_fakes.dart' as f;
 
 import '../support/test_assembler.dart';
@@ -55,11 +55,12 @@ void main() {
       'MaterialIcons',
     )..addFont(rootBundle.load('fonts/MaterialIcons-Regular.otf'))).load();
   });
-  Future<AssignmentStore> setup() async {
+  Future<JournalControllers> setup() async {
     TestStorageSeeder.empty();
-    final s = f.makeStore(f.Session(), notifications: Notifications());
+    final s = f.makeControllers(f.Session(), notifications: Notifications());
     await s.restoreSession();
-    await s.repository.mergeAndSave([f.sample('shared')]);
+    await (s.accountSessionRepository as LocalAssignmentRepository)
+        .mergeAndSave([f.sample('shared')]);
     await s.refreshAssignments();
     return s;
   }
@@ -69,9 +70,12 @@ void main() {
     (t) async {
       final s = await setup();
       await t.pumpWidget(
-        MaterialApp(
-          theme: StudyAssistantTheme.light,
-          home: ManualAgendaScreen(store: s),
+        JournalScope(
+          data: s,
+          child: MaterialApp(
+            theme: StudyAssistantTheme.light,
+            home: ManualAgendaScreen(),
+          ),
         ),
       );
       await t.tap(find.text('添加个人安排'));
@@ -87,14 +91,16 @@ void main() {
       await t.pumpAndSettle();
       await t.tap(find.text('保存个人安排'));
       await t.pumpAndSettle();
-      expect(s.notebook.entries.single.title, '合成待办');
+      expect(s.notebook.notebook.entries.single.title, '合成待办');
       expect(find.byType(ManualEntryEditor), findsNothing);
       await t.tap(
-        find.byKey(ValueKey('agenda-toggle-${s.notebook.entries.single.id}')),
+        find.byKey(
+          ValueKey('agenda-toggle-${s.notebook.notebook.entries.single.id}'),
+        ),
       );
       await t.pumpAndSettle();
-      expect(s.notebook.entries.single.done, isTrue);
-      expect(s.assignments.single.status, 'pending');
+      expect(s.notebook.notebook.entries.single.done, isTrue);
+      expect(s.home.assignments.single.status, 'pending');
       await t.pumpWidget(const SizedBox.shrink());
       s.dispose();
     },
@@ -104,9 +110,12 @@ void main() {
     (t) async {
       final s = await setup();
       await t.pumpWidget(
-        MaterialApp(
-          theme: StudyAssistantTheme.light,
-          home: TermArchivesScreen(store: s),
+        JournalScope(
+          data: s,
+          child: MaterialApp(
+            theme: StudyAssistantTheme.light,
+            home: TermArchivesScreen(notebook: s.notebook),
+          ),
         ),
       );
       await t.tap(find.text('保存当前学期快照'));
@@ -114,8 +123,8 @@ void main() {
       await t.enterText(find.byType(TextField), '合成秋季学期');
       await t.tap(find.text('保存快照'));
       await t.pumpAndSettle();
-      expect(s.notebook.terms.single.rows.length, 1);
-      expect(s.assignments.length, 1);
+      expect(s.notebook.notebook.terms.single.rows.length, 1);
+      expect(s.home.assignments.length, 1);
       await t.tap(find.text('合成秋季学期'));
       await t.pumpAndSettle();
       expect(find.textContaining('只读快照'), findsOneWidget);
@@ -135,20 +144,20 @@ void main() {
       note: '请带好计算器',
       minutes: 90,
     );
-    await s.saveNotebook(
+    await s.notebook.saveNotebook(
       (n) => StudyNotebook(
         entries: [e],
         terms: [
           TermArchive.capture(
             id: 't',
             label: '合成秋季学期',
-            rows: s.assignments,
-            personal: s.personal,
+            rows: s.home.assignments,
+            personal: s.notebook.personal,
             entries: [e],
           ),
         ],
       ),
-      s.accountEpoch,
+      s.session.accountEpoch,
     );
     t.view.devicePixelRatio = 1;
     addTearDown(t.view.resetPhysicalSize);
@@ -161,21 +170,29 @@ void main() {
           await t.pumpWidget(
             RepaintBoundary(
               key: boundary,
-              child: MaterialApp(
-                debugShowCheckedModeBanner: false,
-                theme: StudyAssistantTheme.light,
-                builder: (c, child) => MediaQuery(
-                  data: MediaQuery.of(
-                    c,
-                  ).copyWith(textScaler: TextScaler.linear(scale)),
-                  child: child!,
+              child: JournalScope(
+                data: s,
+                child: MaterialApp(
+                  debugShowCheckedModeBanner: false,
+                  theme: StudyAssistantTheme.light,
+                  builder: (c, child) => MediaQuery(
+                    data: MediaQuery.of(
+                      c,
+                    ).copyWith(textScaler: TextScaler.linear(scale)),
+                    child: child!,
+                  ),
+                  home: switch (page) {
+                    'agenda' => ManualAgendaScreen(),
+                    'editor' => ManualEntryEditor(
+                      notebook: s.notebook,
+                      reminders: s.reminders,
+                      display: s.display,
+                      entry: e,
+                    ),
+                    'terms' => TermArchivesScreen(notebook: s.notebook),
+                    _ => TermArchiveDetail(notebook: s.notebook, id: 't'),
+                  },
                 ),
-                home: switch (page) {
-                  'agenda' => ManualAgendaScreen(store: s),
-                  'editor' => ManualEntryEditor(store: s, entry: e),
-                  'terms' => TermArchivesScreen(store: s),
-                  _ => TermArchiveDetail(store: s, id: 't'),
-                },
               ),
             ),
           );
@@ -211,14 +228,19 @@ void main() {
   ) async {
     final s = await setup();
     await t.pumpWidget(
-      MaterialApp(
-        theme: StudyAssistantTheme.light,
-        home: ManualEntryEditor(
-          store: s,
-          entry: const ManualEntry(
-            id: 'oldA',
-            title: 'A private note',
-            kind: 'todo',
+      JournalScope(
+        data: s,
+        child: MaterialApp(
+          theme: StudyAssistantTheme.light,
+          home: ManualEntryEditor(
+            notebook: s.notebook,
+            reminders: s.reminders,
+            display: s.display,
+            entry: const ManualEntry(
+              id: 'oldA',
+              title: 'A private note',
+              kind: 'todo',
+            ),
           ),
         ),
       ),
@@ -236,7 +258,7 @@ void main() {
             null,
           ),
     );
-    await s.loginChaoxing(
+    await s.session.loginChaoxing(
       account: 'B',
       password: 'dummy',
       agreementAccepted: true,
@@ -250,8 +272,8 @@ void main() {
     await t.pumpAndSettle();
     await t.tap(find.text('保存个人安排'));
     await t.pumpAndSettle();
-    expect(s.account, 'B');
-    expect(s.notebook.entries, isEmpty);
+    expect(s.session.account, 'B');
+    expect(s.notebook.notebook.entries, isEmpty);
     expect(find.textContaining('保存失败'), findsOneWidget);
     final feedback = t.widget<Semantics>(
       find.byKey(const ValueKey('manual-editor-feedback')),

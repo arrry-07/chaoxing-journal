@@ -4,14 +4,14 @@ import 'package:intl/intl.dart';
 
 import '../app/journal.dart';
 import 'package:journal_core/journal_core.dart';
-import '../services/assignment_store.dart';
+import '../domain/scope/journal_scope.dart';
 import 'widgets/journal_grouped_card.dart';
 import 'widgets/journal_info_popover.dart';
 import 'widgets/journal_sliver_grouped_card.dart';
 
 class AssignmentChangesScreen extends StatelessWidget {
-  const AssignmentChangesScreen({super.key, required this.store});
-  final AssignmentStore store;
+  const AssignmentChangesScreen({super.key, this.sync});
+  final SyncStatusFeed? sync;
 
   String _formatBeijing(DateTime at, DateTime nowBeijing) {
     final bj = AssignmentQuery.beijing(at);
@@ -28,10 +28,11 @@ class AssignmentChangesScreen extends StatelessWidget {
   }
 
   ({String label, IconData icon, Color color, Color pillBg}) _meta(
+    SyncStatusFeed syncFeed,
     AssignmentChange event,
     JournalPalette journal,
   ) {
-    final item = store.findAnyAssignment(event.assignmentId);
+    final item = syncFeed.findAnyAssignment(event.assignmentId);
     final publishedLabel = item == null
         ? '新增课业'
         : item.isExam
@@ -62,110 +63,115 @@ class AssignmentChangesScreen extends StatelessWidget {
   }
 
   @override
-  Widget build(BuildContext context) => AnimatedBuilder(
-    animation: store,
-    builder: (context, _) {
-      final journal = Journal.of(context);
-      final events = store.changes;
-      return Scaffold(
-        backgroundColor: journal.paper,
-        appBar: AppBar(
+  Widget build(BuildContext context) {
+    final syncFeed = sync ?? JournalScope.syncOf(context);
+    return AnimatedBuilder(
+      animation: syncFeed.listenable,
+      builder: (context, _) {
+        final journal = Journal.of(context);
+        final events = syncFeed.changes;
+        return Scaffold(
           backgroundColor: journal.paper,
-          leading: IconButton(
-            tooltip: '返回',
-            icon: const Icon(Icons.arrow_back_rounded),
-            onPressed: () {
-              final router = GoRouter.maybeOf(context);
-              if (router != null && router.canPop()) {
-                router.pop();
-              } else if (Navigator.of(context).canPop()) {
-                Navigator.of(context).pop();
-              } else {
-                router?.go('/profile/records');
-              }
-            },
-          ),
-          title: const Text('作业变化'),
-          actions: const [
-            JournalInfoButton(
-              title: '变化记录说明',
-              items: ['保留最近 200 条本机课业变化记录。', '首次完整同步会建立基线；同步读取失败不代表没有作业。'],
-            ),
-            SizedBox(width: JournalSpacing.xs),
-          ],
-        ),
-        body: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 540),
-            child: Builder(
-              builder: (context) {
-                final pad = JournalLayout.subpagePadding(context);
-                final nowBeijing = AssignmentQuery.beijing(DateTime.now());
-                return CustomScrollView(
-                  slivers: [
-                    if (events.isEmpty)
-                      SliverPadding(
-                        padding: pad,
-                        sliver: SliverToBoxAdapter(
-                          child: JournalGroupedCard(
-                            padding: const EdgeInsets.all(JournalSpacing.xl),
-                            children: [
-                              Text(
-                                '暂无变化记录。下次同步后，有新增课业或可信时间、提交状态变化时会显示在这里。',
-                                style: journal.metadata,
-                              ),
-                            ],
-                          ),
-                        ),
-                      )
-                    else ...[
-                      SliverPadding(
-                        padding: EdgeInsets.fromLTRB(
-                          pad.left + 4,
-                          pad.top,
-                          pad.right,
-                          JournalSpacing.sm,
-                        ),
-                        sliver: SliverToBoxAdapter(
-                          child: Text('以下时间均为北京时间', style: journal.metadata),
-                        ),
-                      ),
-                      SliverPadding(
-                        padding: EdgeInsets.fromLTRB(
-                          pad.left,
-                          0,
-                          pad.right,
-                          pad.bottom,
-                        ),
-                        sliver: JournalSliverGroupedCard(
-                          dividerIndent: 52,
-                          itemCount: events.length,
-                          itemBuilder: (context, index) => _buildEventTile(
-                            context,
-                            journal,
-                            events[index],
-                            nowBeijing,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ],
-                );
+          appBar: AppBar(
+            backgroundColor: journal.paper,
+            leading: IconButton(
+              tooltip: '返回',
+              icon: const Icon(Icons.arrow_back_rounded),
+              onPressed: () {
+                final router = GoRouter.maybeOf(context);
+                if (router != null && router.canPop()) {
+                  router.pop();
+                } else if (Navigator.of(context).canPop()) {
+                  Navigator.of(context).pop();
+                } else {
+                  router?.go('/profile/records');
+                }
               },
             ),
+            title: const Text('作业变化'),
+            actions: const [
+              JournalInfoButton(
+                title: '变化记录说明',
+                items: ['保留最近 200 条本机课业变化记录。', '首次完整同步会建立基线；同步读取失败不代表没有作业。'],
+              ),
+              SizedBox(width: JournalSpacing.xs),
+            ],
           ),
-        ),
-      );
-    },
-  );
+          body: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 540),
+              child: Builder(
+                builder: (context) {
+                  final pad = JournalLayout.subpagePadding(context);
+                  final nowBeijing = AssignmentQuery.beijing(DateTime.now());
+                  return CustomScrollView(
+                    slivers: [
+                      if (events.isEmpty)
+                        SliverPadding(
+                          padding: pad,
+                          sliver: SliverToBoxAdapter(
+                            child: JournalGroupedCard(
+                              padding: const EdgeInsets.all(JournalSpacing.xl),
+                              children: [
+                                Text(
+                                  '暂无变化记录。下次同步后，有新增课业或可信时间、提交状态变化时会显示在这里。',
+                                  style: journal.metadata,
+                                ),
+                              ],
+                            ),
+                          ),
+                        )
+                      else ...[
+                        SliverPadding(
+                          padding: EdgeInsets.fromLTRB(
+                            pad.left + 4,
+                            pad.top,
+                            pad.right,
+                            JournalSpacing.sm,
+                          ),
+                          sliver: SliverToBoxAdapter(
+                            child: Text('以下时间均为北京时间', style: journal.metadata),
+                          ),
+                        ),
+                        SliverPadding(
+                          padding: EdgeInsets.fromLTRB(
+                            pad.left,
+                            0,
+                            pad.right,
+                            pad.bottom,
+                          ),
+                          sliver: JournalSliverGroupedCard(
+                            dividerIndent: 52,
+                            itemCount: events.length,
+                            itemBuilder: (context, index) => _buildEventTile(
+                              context,
+                              syncFeed,
+                              journal,
+                              events[index],
+                              nowBeijing,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ],
+                  );
+                },
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
 
   Widget _buildEventTile(
     BuildContext context,
+    SyncStatusFeed syncFeed,
     JournalPalette journal,
     AssignmentChange event,
     DateTime nowBeijing,
   ) {
-    final meta = _meta(event, journal);
+    final meta = _meta(syncFeed, event, journal);
     final summary = switch (event.kind) {
       AssignmentChangeKind.published => event.after,
       AssignmentChangeKind.deadline =>

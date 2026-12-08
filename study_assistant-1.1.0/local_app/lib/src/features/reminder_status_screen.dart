@@ -4,8 +4,7 @@ import 'package:intl/intl.dart';
 
 import '../app/journal.dart';
 import 'package:journal_core/journal_core.dart';
-import '../services/assignment_store.dart';
-import '../services/permission_settings_service.dart';
+import '../domain/scope/journal_scope.dart';
 import 'reminder_history_screen.dart';
 import 'widgets/journal_buttons.dart';
 import 'widgets/journal_grouped_card.dart';
@@ -13,14 +12,14 @@ import 'widgets/journal_grouped_card.dart';
 class ReminderStatusScreen extends StatefulWidget {
   const ReminderStatusScreen({
     super.key,
-    required this.store,
+    this.reminders,
     required this.kind,
     required this.id,
     this.hasUnsavedEdits = false,
     this.permissionSettingsService = const PermissionSettingsService(),
   });
 
-  final AssignmentStore store;
+  final ReminderSettingsActions? reminders;
   final String kind;
   final String id;
   final bool hasUnsavedEdits;
@@ -44,30 +43,74 @@ class _ReminderStatusScreenState extends State<ReminderStatusScreen>
   int _nativeEpoch = 0;
   int _historyGeneration = 0;
 
+  ReminderSettingsActions? _boundReminders;
+  Listenable? _boundListenable;
+
+  ReminderSettingsActions get _reminders =>
+      _boundReminders ??
+      widget.reminders ??
+      JournalScope.readRemindersOf(context);
+
   (String?, int, int, int) _currentIdentity() => (
-    widget.store.accountHash,
-    widget.store.accountEpoch,
-    widget.store.nativeSessionEpoch,
-    widget.store.reminderHistoryGeneration,
+    _reminders.accountHash,
+    _reminders.accountEpoch,
+    _reminders.nativeSessionEpoch,
+    _reminders.reminderHistoryGeneration,
   );
+
+  void _bindReminders(ReminderSettingsActions next, {required bool initial}) {
+    if (identical(_boundReminders, next)) return;
+    _boundListenable?.removeListener(_handleStoreChanged);
+    _boundReminders = next;
+    _boundListenable = next.listenable;
+    if (initial) {
+      final id = _currentIdentity();
+      _accountHash = id.$1;
+      _accountEpoch = id.$2;
+      _nativeEpoch = id.$3;
+      _historyGeneration = id.$4;
+    }
+    _boundListenable!.addListener(_handleStoreChanged);
+    if (!initial) {
+      _handleStoreChanged();
+    }
+  }
 
   @override
   void initState() {
     super.initState();
-    final id = _currentIdentity();
-    _accountHash = id.$1;
-    _accountEpoch = id.$2;
-    _nativeEpoch = id.$3;
-    _historyGeneration = id.$4;
     WidgetsBinding.instance.addObserver(this);
-    widget.store.addListener(_handleStoreChanged);
+    _bindReminders(
+      widget.reminders ?? JournalScope.readRemindersOf(context),
+      initial: true,
+    );
     _load();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _bindReminders(
+      widget.reminders ?? JournalScope.remindersOf(context),
+      initial: false,
+    );
+  }
+
+  @override
+  void didUpdateWidget(covariant ReminderStatusScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.reminders, widget.reminders)) {
+      _bindReminders(
+        widget.reminders ?? JournalScope.readRemindersOf(context),
+        initial: false,
+      );
+    }
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
-    widget.store.removeListener(_handleStoreChanged);
+    _boundListenable?.removeListener(_handleStoreChanged);
     super.dispose();
   }
 
@@ -107,13 +150,13 @@ class _ReminderStatusScreenState extends State<ReminderStatusScreen>
       _error = null;
     });
     try {
-      final value = await widget.store.explainReminder(
+      final value = await _reminders.explainReminder(
         kind: widget.kind,
         id: widget.id,
       );
       ReminderHealth? health;
       try {
-        health = await widget.store.notificationService.inspectHealth();
+        health = await _reminders.inspectNotificationHealth();
       } catch (_) {}
       if (!mounted ||
           token != _requestToken ||
@@ -208,11 +251,11 @@ class _ReminderStatusScreenState extends State<ReminderStatusScreen>
       _message = null;
     });
     try {
-      await widget.store.retryReminderRecovery();
+      await _reminders.retryReminderRecovery();
       if (!mounted) return;
       final warnings = <String>{
-        if (widget.store.operationError != null) widget.store.operationError!,
-        ...widget.store.serviceWarnings,
+        if (_reminders.operationError != null) _reminders.operationError!,
+        ..._reminders.serviceWarnings,
       }.toList();
       setState(() {
         _message = warnings.isEmpty

@@ -148,9 +148,9 @@ void main() {
         try {
           await tester.pumpWidget(
             StudyAssistantApp(
-              assignmentStore: demo.assignmentStore,
+              scope: demo.scope,
               notificationService: demo.notificationService,
-              campusStore: demo.campusStore,
+              campusController: demo.campusController,
               updateController: demo.updateController,
               clock: () => demo.scenario.clockNow,
               permissionSettingsService: demo.permissionSettingsService,

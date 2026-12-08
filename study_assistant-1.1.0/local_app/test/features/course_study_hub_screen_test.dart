@@ -17,8 +17,6 @@ import 'package:study_assistant_mobile/src/features/widgets/journal_floating_nav
 import 'package:chaoxing_client/chaoxing_client.dart';
 import 'package:study_assistant_mobile/src/local/local_assignment_repository.dart';
 import 'package:journal_core/journal_core.dart';
-import 'package:study_assistant_mobile/src/services/assignment_store.dart';
-import 'package:study_assistant_mobile/src/services/background_reminder_gateway.dart';
 import 'package:study_assistant_mobile/src/services/local_notification_service.dart';
 import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
 import '../support/test_assembler.dart';
@@ -435,9 +433,9 @@ class _HubNetworkFixture {
     );
 }
 
-Future<AssignmentStore> _syncHub(ChaoxingLocalClient client) async {
+Future<JournalControllers> _syncHub(ChaoxingLocalClient client) async {
   TestStorageSeeder.autoSyncDisabled();
-  final store = JournalTestHarness.createStore(
+  final store = JournalTestHarness.createControllers(
     sessionStore: _TestSessionStore(),
     notificationService: _TestNotificationService(),
     widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -445,7 +443,7 @@ Future<AssignmentStore> _syncHub(ChaoxingLocalClient client) async {
   );
   addTearDown(store.dispose);
   await store.restoreSession();
-  await store.syncAssignments();
+  await store.sync.syncAssignments();
   return store;
 }
 
@@ -456,7 +454,7 @@ void main() {
     'notices default to linked courses and inbox exposes platform invitations',
     (tester) async {
       TestStorageSeeder.autoSyncDisabled();
-      final store = JournalTestHarness.createStore(
+      final store = JournalTestHarness.createControllers(
         sessionStore: _TestSessionStore(),
         notificationService: _TestNotificationService(),
         widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -464,11 +462,14 @@ void main() {
       );
       addTearDown(store.dispose);
       await store.restoreSession();
-      await store.syncAssignments();
-      expect(store.courseNotices.items, hasLength(3));
+      await store.sync.syncAssignments();
+      expect(store.courses.courseNotices.items, hasLength(3));
 
       await tester.pumpWidget(
-        MaterialApp(home: CourseStudyHubScreen(store: store)),
+        JournalScope(
+          data: store,
+          child: MaterialApp(home: CourseStudyHubScreen()),
+        ),
       );
       await tester.pumpAndSettle();
 
@@ -488,13 +489,13 @@ void main() {
       await tester.tap(find.text('全部标为已读'));
       await tester.pumpAndSettle();
       expect(
-        store.courseNotices.items
+        store.courses.courseNotices.items
             .where((n) => n.courseKey != null)
             .every((n) => n.localRead),
         isTrue,
       );
       expect(
-        store.courseNotices.items
+        store.courses.courseNotices.items
             .singleWhere((n) => n.courseKey == null)
             .localRead,
         isFalse,
@@ -517,7 +518,10 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('全部标为已读'));
       await tester.pumpAndSettle();
-      expect(store.courseNotices.items.every((n) => n.localRead), isTrue);
+      expect(
+        store.courses.courseNotices.items.every((n) => n.localRead),
+        isTrue,
+      );
     },
     timeout: const Timeout(Duration(seconds: 15)),
   );
@@ -527,7 +531,10 @@ void main() {
   ) async {
     final store = await _syncHub(_NoticeScopeHubClient());
     await tester.pumpWidget(
-      MaterialApp(home: CourseStudyHubScreen(store: store)),
+      JournalScope(
+        data: store,
+        child: MaterialApp(home: CourseStudyHubScreen()),
+      ),
     );
     await tester.pumpAndSettle();
 
@@ -558,7 +565,10 @@ void main() {
   ) async {
     final store = await _syncHub(_NoticeScopeHubClient());
     await tester.pumpWidget(
-      MaterialApp(home: CourseStudyHubScreen(store: store)),
+      JournalScope(
+        data: store,
+        child: MaterialApp(home: CourseStudyHubScreen()),
+      ),
     );
     await tester.pumpAndSettle();
 
@@ -590,7 +600,10 @@ void main() {
   ) async {
     final store = await _syncHub(_NoticeScopeHubClient());
     await tester.pumpWidget(
-      MaterialApp(home: CourseStudyHubScreen(store: store)),
+      JournalScope(
+        data: store,
+        child: MaterialApp(home: CourseStudyHubScreen()),
+      ),
     );
     await tester.pumpAndSettle();
 
@@ -606,9 +619,12 @@ void main() {
     tester,
   ) async {
     final store = await _syncHub(_LargeHubClient());
-    expect(store.courseNotices.items, hasLength(80));
+    expect(store.courses.courseNotices.items, hasLength(80));
     await tester.pumpWidget(
-      MaterialApp(home: CourseStudyHubScreen(store: store)),
+      JournalScope(
+        data: store,
+        child: MaterialApp(home: CourseStudyHubScreen()),
+      ),
     );
     await tester.pumpAndSettle();
 
@@ -632,11 +648,12 @@ void main() {
     tester,
   ) async {
     final store = await _syncHub(_LargeHubClient());
-    expect(store.courses, hasLength(40));
-    expect(await store.syncCourseChapters(courseKey: '10:20'), isTrue);
+    expect(store.courses.courses, hasLength(40));
+    expect(await store.sync.syncCourseChapters(courseKey: '10:20'), isTrue);
     await tester.pumpWidget(
-      MaterialApp(
-        home: CourseStudyHubScreen(store: store, initialTab: 'chapters'),
+      JournalScope(
+        data: store,
+        child: MaterialApp(home: CourseStudyHubScreen(initialTab: 'chapters')),
       ),
     );
     await tester.pumpAndSettle();
@@ -683,14 +700,14 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    expect(store.notebook.entries, isEmpty);
+    expect(store.notebook.notebook.entries, isEmpty);
 
     // Explicitly choosing '仅加入待办' creates todo without reminder.
     await tester.tap(addTodo);
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('chapter-todo-only')));
     await tester.pumpAndSettle();
-    expect(store.notebook.entries.single.title, '[章节任务点] 1.2 反向传播');
+    expect(store.notebook.notebook.entries.single.title, '[章节任务点] 1.2 反向传播');
     expect(find.text('已加待办'), findsOneWidget);
     expect(lastInitiallyBuilt, isFalse, reason: '首屏不应构建第 40 门课程');
   });
@@ -699,7 +716,7 @@ void main() {
     'empty course directory still offers the inbox scope',
     (tester) async {
       TestStorageSeeder.autoSyncDisabled();
-      final store = JournalTestHarness.createStore(
+      final store = JournalTestHarness.createControllers(
         sessionStore: _TestSessionStore(),
         notificationService: _TestNotificationService(),
         widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -707,11 +724,14 @@ void main() {
       );
       addTearDown(store.dispose);
       await store.restoreSession();
-      await store.syncAssignments();
-      expect(store.courseNotices.items, hasLength(1));
+      await store.sync.syncAssignments();
+      expect(store.courses.courseNotices.items, hasLength(1));
 
       await tester.pumpWidget(
-        MaterialApp(home: CourseStudyHubScreen(store: store)),
+        JournalScope(
+          data: store,
+          child: MaterialApp(home: CourseStudyHubScreen()),
+        ),
       );
       await tester.pumpAndSettle();
       expect(find.text('全部 (0)'), findsOneWidget);
@@ -737,7 +757,7 @@ void main() {
       TestStorageSeeder.autoSyncDisabled();
       final fixture = _HubNetworkFixture();
       final notifications = _TestNotificationService();
-      final store = JournalTestHarness.createStore(
+      final store = JournalTestHarness.createControllers(
         sessionStore: _TestSessionStore(),
         notificationService: notifications,
         widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -750,34 +770,38 @@ void main() {
       addTearDown(store.dispose);
 
       await store.restoreSession();
-      await store.saveBackgroundCheckEnabled(true);
+      await store.reminders.saveBackgroundCheckEnabled(true);
 
       // Background automatic check must skip courseNotice and taskEnginePlan.
       await store.runBackgroundAutomaticCheck(BackgroundSyncTrigger.daytime);
       expect(fixture.probeCalls, 0);
-      expect(store.courseNotices.items, isEmpty);
+      expect(store.courses.courseNotices.items, isEmpty);
       expect(
-        store.syncReport.sourceResults.any((s) => s.source == 'courseNotice'),
+        store.sync.syncReport.sourceResults.any(
+          (s) => s.source == 'courseNotice',
+        ),
         isFalse,
       );
 
       // Quick refresh collects notices without probing the task engine.
-      await store.syncAssignments();
+      await store.sync.syncAssignments();
       expect(fixture.probeCalls, 0);
-      expect(store.courseNotices.items, hasLength(1));
-      expect(store.unreadCourseNoticeCount, 1);
+      expect(store.courses.courseNotices.items, hasLength(1));
+      expect(store.courses.unreadCourseNoticeCount, 1);
       expect(
-        store.syncReport.sourceResults.any((s) => s.source == 'courseNotice'),
+        store.sync.syncReport.sourceResults.any(
+          (s) => s.source == 'courseNotice',
+        ),
         isTrue,
       );
 
-      await store.syncDeepCheck();
+      await store.sync.syncDeepCheck();
       expect(fixture.probeCalls, 1);
-      expect(store.courseNotices.items, hasLength(1));
+      expect(store.courses.courseNotices.items, hasLength(1));
 
       // Creating reminder from notice is idempotent and schedules local alarm.
-      final notice = store.courseNotices.items.single;
-      final firstEntry = await store.createReminderFromNotice(
+      final notice = store.courses.courseNotices.items.single;
+      final firstEntry = await store.courses.createReminderFromNotice(
         notice,
         remindAt: DateTime(2030, 6, 1, 19, 0),
       );
@@ -785,24 +809,24 @@ void main() {
       expect(firstEntry!.title, startsWith('[课程通知]'));
       expect(notifications.scheduledManualEntries, hasLength(1));
 
-      final updatedNotice = store.courseNotices.items.single;
+      final updatedNotice = store.courses.courseNotices.items.single;
       expect(updatedNotice.localRead, isTrue);
-      final duplicate = await store.createReminderFromNotice(
+      final duplicate = await store.courses.createReminderFromNotice(
         updatedNotice,
         remindAt: DateTime(2030, 6, 1, 19, 0),
       );
       expect(duplicate!.id, firstEntry.id);
-      expect(store.notebook.entries, hasLength(1));
+      expect(store.notebook.notebook.entries, hasLength(1));
 
       // Chapter sync & todo creation.
-      final ok = await store.syncCourseChapters();
+      final ok = await store.sync.syncCourseChapters();
       expect(ok, isTrue);
       expect(fixture.chapterCalls, 1);
-      final snapshot = store.courseChapters.byCourse['10:20']!;
+      final snapshot = store.courses.courseChapters.byCourse['10:20']!;
       final pendingNode = snapshot.nodes.singleWhere(
         (n) => n.state == ChapterTaskState.pendingPoints,
       );
-      final chapEntry = await store.createTodoFromChapterNode(
+      final chapEntry = await store.courses.createTodoFromChapterNode(
         snapshot,
         pendingNode,
         remindAt: DateTime(2030, 5, 21, 18, 0),
@@ -859,7 +883,7 @@ void main() {
     (tester) async {
       await initializeDateFormatting('zh_CN');
       TestStorageSeeder.autoSyncDisabled();
-      final store = JournalTestHarness.createStore(
+      final store = JournalTestHarness.createControllers(
         sessionStore: _TestSessionStore(),
         notificationService: _TestNotificationService(),
         widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -867,7 +891,7 @@ void main() {
       );
       addTearDown(store.dispose);
       await store.restoreSession();
-      await store.syncAssignments();
+      await store.sync.syncAssignments();
 
       String? copiedClipboard;
       tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
@@ -891,24 +915,16 @@ void main() {
         initialLocation: '/profile',
         routes: [
           ShellRoute(
-            builder: (_, __, child) =>
-                AppShell(assignmentStore: store, child: child),
+            builder: (_, __, child) => AppShell(scope: store, child: child),
             routes: [
-              GoRoute(
-                path: '/profile',
-                builder: (_, __) => ProfileScreen(store: store),
-              ),
+              GoRoute(path: '/profile', builder: (_, __) => ProfileScreen()),
               GoRoute(
                 path: '/course-hub',
                 builder: (_, state) => CourseStudyHubScreen(
-                  store: store,
                   initialTab: state.uri.queryParameters['tab'],
                 ),
               ),
-              GoRoute(
-                path: '/sync',
-                builder: (_, __) => SyncStatusScreen(store: store),
-              ),
+              GoRoute(path: '/sync', builder: (_, __) => SyncStatusScreen()),
               GoRoute(
                 path: '/agenda',
                 builder: (_, __) => const Scaffold(body: Text('agenda-stub')),
@@ -924,7 +940,12 @@ void main() {
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
 
-      await tester.pumpWidget(MaterialApp.router(routerConfig: router));
+      await tester.pumpWidget(
+        JournalScope(
+          data: store,
+          child: MaterialApp.router(routerConfig: router),
+        ),
+      );
       await tester.pumpAndSettle();
 
       await tester.scrollUntilVisible(
@@ -954,7 +975,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('《人工智能导论》实验提交说明'));
       await tester.pumpAndSettle();
-      expect(store.unreadCourseNoticeCount, 0);
+      expect(store.courses.unreadCourseNoticeCount, 0);
       await tester.tapAt(const Offset(10, 10));
       await tester.pumpAndSettle();
 
@@ -1020,7 +1041,7 @@ void main() {
   test('cancelling chapter sync preserves prior syncReport phase', () async {
     TestStorageSeeder.autoSyncDisabled();
     final fixture = _HubNetworkFixture();
-    final store = JournalTestHarness.createStore(
+    final store = JournalTestHarness.createControllers(
       sessionStore: _TestSessionStore(),
       notificationService: _TestNotificationService(),
       widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -1028,13 +1049,13 @@ void main() {
     );
     addTearDown(store.dispose);
     await store.restoreSession();
-    await store.syncAssignments();
-    expect(store.syncReport.phase, SyncPhase.success);
+    await store.sync.syncAssignments();
+    expect(store.sync.syncReport.phase, SyncPhase.success);
 
-    final ok = await store.syncCourseChapters();
+    final ok = await store.sync.syncCourseChapters();
     expect(ok, isTrue);
     store.cancelSynchronization();
-    expect(store.syncReport.phase, SyncPhase.success);
+    expect(store.sync.syncReport.phase, SyncPhase.success);
   });
 
   test('cleanNoticeSummary strips duplicate leading course-name prefixes', () {
@@ -1054,28 +1075,30 @@ void main() {
     (tester) async {
       await initializeDateFormatting('zh_CN');
       TestStorageSeeder.autoSyncDisabled();
-      final store = JournalTestHarness.createStore(
+      final store = JournalTestHarness.createControllers(
         sessionStore: _TestSessionStore(),
         notificationService: _TestNotificationService(),
         widgetSnapshotService: FakeWidgetSnapshotService(),
       );
       addTearDown(store.dispose);
-      await store.repository.activateAccount('13800000001');
-      await store.repository.saveCourses(const [
-        CourseRef(
-          courseId: '10',
-          clazzId: '100',
-          name: '大学英语',
-          teacherNames: ['Alice教师', 'Bob教师', 'Carol教师', 'Dave教师'],
-          folderName: '2026年秋',
-        ),
-        CourseRef(
-          courseId: '11',
-          clazzId: '101',
-          name: '大学英语',
-          teacherNames: ['Eve导师'],
-        ),
-      ], account: '13800000001');
+      await (store.accountSessionRepository as LocalAssignmentRepository)
+          .activateAccount('13800000001');
+      await (store.accountSessionRepository as LocalAssignmentRepository)
+          .saveCourses(const [
+            CourseRef(
+              courseId: '10',
+              clazzId: '100',
+              name: '大学英语',
+              teacherNames: ['Alice教师', 'Bob教师', 'Carol教师', 'Dave教师'],
+              folderName: '2026年秋',
+            ),
+            CourseRef(
+              courseId: '11',
+              clazzId: '101',
+              name: '大学英语',
+              teacherNames: ['Eve导师'],
+            ),
+          ], account: '13800000001');
       await store.restoreSession();
 
       tester.view.physicalSize = const Size(320, 760);
@@ -1083,18 +1106,21 @@ void main() {
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
 
-      Widget wrap(Widget child) => MaterialApp(
-        builder: (context, inner) => MediaQuery(
-          data: MediaQuery.of(
-            context,
-          ).copyWith(textScaler: const TextScaler.linear(2.0)),
-          child: inner!,
+      Widget wrap(Widget child) => JournalScope(
+        data: store,
+        child: MaterialApp(
+          builder: (context, inner) => MediaQuery(
+            data: MediaQuery.of(
+              context,
+            ).copyWith(textScaler: const TextScaler.linear(2.0)),
+            child: inner!,
+          ),
+          home: child,
         ),
-        home: child,
       );
 
       // 1. CourseListScreen displays class + teacher names, clips long lists, and filters by teacher.
-      await tester.pumpWidget(wrap(CourseListScreen(store: store)));
+      await tester.pumpWidget(wrap(CourseListScreen()));
       await tester.pumpAndSettle();
       expect(find.textContaining('班级 100 · Alice教师'), findsOneWidget);
       expect(find.textContaining('班级 101 · Eve导师'), findsOneWidget);
@@ -1120,7 +1146,7 @@ void main() {
       expect(tester.takeException(), isNull);
 
       // 2. CourseStudyHubScreen chapters show teacher names and notice picker searches by teacher.
-      await tester.pumpWidget(wrap(CourseStudyHubScreen(store: store)));
+      await tester.pumpWidget(wrap(CourseStudyHubScreen()));
       await tester.pumpAndSettle();
       await tester.tap(find.text('已关联课程'));
       await tester.pumpAndSettle();
@@ -1240,7 +1266,7 @@ void main() {
         '13800000001',
       );
 
-      final store = JournalTestHarness.createStore(
+      final store = JournalTestHarness.createControllers(
         repository: repo,
         sessionStore: _TestSessionStore(),
         notificationService: _TestNotificationService(),
@@ -1253,32 +1279,34 @@ void main() {
 
       // System reminder alone must not recall past course 1:11, and global badge excludes system reminders.
       expect(
-        store.termCatalog.entryFor('1:11')!.state,
+        store.home.termCatalog.entryFor('1:11')!.state,
         CourseCatalogState.archived,
       );
-      expect(store.unreadCourseNoticeCount, 2);
+      expect(store.courses.unreadCourseNoticeCount, 2);
 
       await tester.pumpWidget(
-        MaterialApp.router(
-          routerConfig: GoRouter(
-            initialLocation: '/course-hub',
-            routes: [
-              GoRoute(
-                path: '/course-hub',
-                builder: (_, state) => CourseStudyHubScreen(
-                  store: store,
-                  initialTab: state.uri.queryParameters['tab'],
-                  initialCourseKey: state.uri.queryParameters['courseKey'],
+        JournalScope(
+          data: store,
+          child: MaterialApp.router(
+            routerConfig: GoRouter(
+              initialLocation: '/course-hub',
+              routes: [
+                GoRoute(
+                  path: '/course-hub',
+                  builder: (_, state) => CourseStudyHubScreen(
+                    initialTab: state.uri.queryParameters['tab'],
+                    initialCourseKey: state.uri.queryParameters['courseKey'],
+                  ),
                 ),
-              ),
-              GoRoute(
-                path: '/assignments/:id',
-                builder: (_, state) => Scaffold(
-                  appBar: AppBar(),
-                  body: Text('detail:${state.pathParameters['id']}'),
+                GoRoute(
+                  path: '/assignments/:id',
+                  builder: (_, state) => Scaffold(
+                    appBar: AppBar(),
+                    body: Text('detail:${state.pathParameters['id']}'),
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       );
@@ -1306,14 +1334,14 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(find.text('作业：《线性代数》第七章提交提醒'), findsOneWidget);
-      expect(store.unreadCourseNoticeCount, 2);
+      expect(store.courses.unreadCourseNoticeCount, 2);
 
       await tester.tap(
         find.byKey(const ValueKey('notice-system-reminders-mark-read')),
       );
       await tester.pumpAndSettle();
-      expect(store.courseNotices.systemReminderUnreadCount, 0);
-      expect(store.unreadCourseNoticeCount, 2);
+      expect(store.courses.courseNotices.systemReminderUnreadCount, 0);
+      expect(store.courses.unreadCourseNoticeCount, 2);
 
       // Navigate to single-course slice for 1:10 and verify strict class isolation.
       final ctx = tester.element(find.byType(CourseStudyHubScreen));
@@ -1337,13 +1365,13 @@ void main() {
       await tester.pumpAndSettle();
 
       // Logout removes private single-course slice immediately.
-      await store.logout();
+      await store.session.logout();
       await tester.pumpAndSettle();
       expect(
         find.byKey(const ValueKey('course-hub-course-slice')),
         findsNothing,
       );
-      expect(store.courseNotices.items, isEmpty);
+      expect(store.courses.courseNotices.items, isEmpty);
     },
   );
 
@@ -1351,7 +1379,7 @@ void main() {
     'dark segmented tab bar uses segmentThumbBorder and subtle unselected text',
     (tester) async {
       TestStorageSeeder.empty();
-      final store = JournalTestHarness.createStore(
+      final store = JournalTestHarness.createControllers(
         sessionStore: _TestSessionStore(),
         notificationService: _TestNotificationService(),
         widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -1364,10 +1392,13 @@ void main() {
       ]) {
         final palette = theme.extension<JournalPalette>()!;
         await tester.pumpWidget(
-          MaterialApp(
-            theme: theme,
-            themeAnimationDuration: Duration.zero,
-            home: CourseStudyHubScreen(store: store),
+          JournalScope(
+            data: store,
+            child: MaterialApp(
+              theme: theme,
+              themeAnimationDuration: Duration.zero,
+              home: CourseStudyHubScreen(),
+            ),
           ),
         );
         await tester.pumpAndSettle();
@@ -1399,7 +1430,7 @@ void main() {
     (tester) async {
       TestStorageSeeder.empty();
       final now = DateTime.utc(2026, 11, 20, 4);
-      final store = JournalTestHarness.createStore(
+      final store = JournalTestHarness.createControllers(
         sessionStore: _TestSessionStore(),
         notificationService: _TestNotificationService(),
         widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -1425,17 +1456,18 @@ void main() {
         status: 'submitted',
         lastSyncedAt: now,
       );
-      await store.repository.mergeAndSave([
-        localDone,
-        onlineDone,
-      ], completeSync: true);
+      await (store.accountSessionRepository as LocalAssignmentRepository)
+          .mergeAndSave([localDone, onlineDone], completeSync: true);
       await store.restoreSession();
-      await store.setLocallyCompleted(localDone, true);
+      await store.home.setLocallyCompleted(localDone, true);
 
       await tester.pumpWidget(
-        MaterialApp(
-          theme: StudyAssistantTheme.light,
-          home: CourseStudyHubScreen(store: store, initialCourseKey: '1:10'),
+        JournalScope(
+          data: store,
+          child: MaterialApp(
+            theme: StudyAssistantTheme.light,
+            home: CourseStudyHubScreen(initialCourseKey: '1:10'),
+          ),
         ),
       );
       await tester.pumpAndSettle();

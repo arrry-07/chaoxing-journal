@@ -1,5 +1,9 @@
-import 'package:journal_core/journal_core.dart';
-import 'assignment_store.dart';
+import '../models/assignment.dart';
+import '../models/local_coursework_state.dart';
+import 'assignment_grouping.dart';
+import 'assignment_query.dart';
+import 'assignment_statistics.dart';
+import 'course_term_catalog.dart';
 
 enum StatsTimeRange {
   all,
@@ -238,6 +242,77 @@ class LocalRecordQueryResult {
   int get count => groups.isNotEmpty ? groups.length : otherSources.length;
 }
 
+/// Pure read-only data seam consumed by [LocalRecordQuery].
+abstract interface class LocalRecordQueryDataSource {
+  List<Assignment> get assignments;
+  List<CourseworkGroup> get hiddenCourseworkGroups;
+  List<CourseworkGroup> get localCourseTaskGroups;
+  List<CourseworkGroup> get localRecordGroups;
+  LocalCourseworkState get courseworkState;
+
+  List<Assignment> statsAssignmentsForScope(
+    CourseTermScope scope, {
+    DateTime? now,
+  });
+}
+
+/// Pure immutable snapshot implementing [LocalRecordQueryDataSource] for
+/// controller feeds and standalone tests.
+class LocalRecordQuerySnapshot implements LocalRecordQueryDataSource {
+  LocalRecordQuerySnapshot({
+    List<Assignment> assignments = const <Assignment>[],
+    List<CourseworkGroup> hiddenCourseworkGroups = const <CourseworkGroup>[],
+    List<CourseworkGroup> localCourseTaskGroups = const <CourseworkGroup>[],
+    List<CourseworkGroup> localRecordGroups = const <CourseworkGroup>[],
+    this.courseworkState = const LocalCourseworkState.empty(),
+    List<Assignment> Function(CourseTermScope scope, {DateTime? now})?
+    statsForScope,
+  }) : assignments = List<Assignment>.unmodifiable(assignments),
+       hiddenCourseworkGroups = List<CourseworkGroup>.unmodifiable(
+         hiddenCourseworkGroups,
+       ),
+       localCourseTaskGroups = List<CourseworkGroup>.unmodifiable(
+         localCourseTaskGroups,
+       ),
+       localRecordGroups = List<CourseworkGroup>.unmodifiable(
+         localRecordGroups,
+       ),
+       _statsForScope = statsForScope;
+
+  @override
+  final List<Assignment> assignments;
+
+  @override
+  final List<CourseworkGroup> hiddenCourseworkGroups;
+
+  @override
+  final List<CourseworkGroup> localCourseTaskGroups;
+
+  @override
+  final List<CourseworkGroup> localRecordGroups;
+
+  @override
+  final LocalCourseworkState courseworkState;
+
+  final List<Assignment> Function(CourseTermScope scope, {DateTime? now})?
+  _statsForScope;
+
+  @override
+  List<Assignment> statsAssignmentsForScope(
+    CourseTermScope scope, {
+    DateTime? now,
+  }) {
+    final resolver = _statsForScope;
+    if (resolver != null) {
+      return resolver(scope, now: now);
+    }
+    return <Assignment>[
+      for (final group in localRecordGroups)
+        if (!group.hidden) group.primary,
+    ];
+  }
+}
+
 class LocalRecordQuery {
   const LocalRecordQuery._();
 
@@ -318,14 +393,14 @@ class LocalRecordQuery {
   }
 
   static LocalRecordQueryResult query(
-    AssignmentStore store,
+    LocalRecordQueryDataSource source,
     LocalRecordFilterSpec spec,
     DateTime now,
   ) {
     final needle = spec.query.trim().toLowerCase();
 
     if (spec.category == LocalRecordCategory.otherSources) {
-      final filtered = store.assignments.where((a) {
+      final filtered = source.assignments.where((a) {
         if (a.hasCourseTaskIdentity) return false;
         if (needle.isEmpty) return true;
         return a.title.toLowerCase().contains(needle) ||
@@ -337,7 +412,7 @@ class LocalRecordQuery {
     }
 
     if (spec.category == LocalRecordCategory.hidden) {
-      final filtered = store.hiddenCourseworkGroups.where((group) {
+      final filtered = source.hiddenCourseworkGroups.where((group) {
         if (needle.isEmpty) return true;
         return group.primary.title.toLowerCase().contains(needle) ||
             group.primary.courseName.toLowerCase().contains(needle) ||
@@ -353,8 +428,8 @@ class LocalRecordQuery {
         spec.scope != LocalRecordScopeFilter.allLocal ||
         spec.termScope != CourseTermScope.allTerms;
     final baseGroups = statsScoped
-        ? _statsScopedGroups(store, spec, now)
-        : store.localCourseTaskGroups;
+        ? _statsScopedGroups(source, spec, now)
+        : source.localCourseTaskGroups;
 
     final courseOptions = _buildCourseOptions(
       baseGroups,
@@ -381,7 +456,7 @@ class LocalRecordQuery {
         primary,
         spec.status,
         now,
-        coursework: store.courseworkState,
+        coursework: source.courseworkState,
       )) {
         return false;
       }
@@ -401,19 +476,19 @@ class LocalRecordQuery {
   }
 
   static List<CourseworkGroup> _statsScopedGroups(
-    AssignmentStore store,
+    LocalRecordQueryDataSource source,
     LocalRecordFilterSpec spec,
     DateTime now,
   ) {
     final allowed = {
-      for (final assignment in store.statsAssignmentsForScope(
+      for (final assignment in source.statsAssignmentsForScope(
         spec.termScope,
         now: now,
       ))
         assignment.id,
     };
     return [
-      for (final group in store.localRecordGroups)
+      for (final group in source.localRecordGroups)
         if (!group.hidden && allowed.contains(group.primary.id)) group,
     ];
   }

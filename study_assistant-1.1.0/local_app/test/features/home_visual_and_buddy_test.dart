@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:study_assistant_mobile/src/local/local_assignment_repository.dart';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -16,12 +17,11 @@ import 'package:study_assistant_mobile/src/features/widgets/journal_pixel_buddy.
 import 'package:study_assistant_mobile/src/features/widgets/journal_sliver_header.dart';
 import 'package:study_assistant_mobile/src/features/widgets/manual_home_card.dart';
 import 'package:journal_core/journal_core.dart';
-import 'package:study_assistant_mobile/src/services/assignment_store.dart';
 import '../support/test_assembler.dart';
 
-class _ControllableStore extends AssignmentStore {
+class _ControllableStore extends TestJournalScope {
   _ControllableStore({super.clock})
-    : super(
+    : super.create(
         sessionStore: FakeSecureSessionStore(
           account: 'student-v1903',
           password: 'secret',
@@ -29,24 +29,38 @@ class _ControllableStore extends AssignmentStore {
         ),
         notificationService: FakeNotificationService(),
         widgetSnapshotService: FakeWidgetSnapshotService(),
-      );
+      ) {
+    bindOverrides(
+      home: _ControllableHomeView(controllers!.home, this),
+      sync: _ControllableSyncView(controllers!.sync, this),
+    );
+  }
 
   Completer<void>? syncGate;
   SyncReport nextReport = const SyncReport(phase: SyncPhase.success);
   AssignmentSyncProgress? mockProgress;
+}
+
+class _ControllableHomeView extends DelegatingHomeCourseworkFeed {
+  _ControllableHomeView(super.base, this._owner) : super(pulse: _owner.pulse);
+  final _ControllableStore _owner;
 
   @override
   AssignmentSyncProgress? get homeSyncProgress =>
-      mockProgress ?? super.homeSyncProgress;
+      _owner.mockProgress ?? base.homeSyncProgress;
+}
+
+class _ControllableSyncView extends DelegatingSyncStatusFeed {
+  _ControllableSyncView(super.base, this._owner) : super(pulse: _owner.pulse);
+  final _ControllableStore _owner;
 
   @override
   Future<void> syncAssignments() async {
-    final gate = syncGate;
+    final gate = _owner.syncGate;
     if (gate != null) {
       await gate.future;
     }
-    syncReport = nextReport;
-    notifyListeners();
+    _owner.replaceSyncReportForTest(_owner.nextReport);
   }
 }
 
@@ -90,25 +104,26 @@ Future<_ControllableStore> _createStore({
   final store = _ControllableStore(clock: clock);
   await store.restoreSession();
   if (assignments.isNotEmpty) {
-    await store.repository.mergeAndSave(assignments);
+    await (store.accountSessionRepository as LocalAssignmentRepository)
+        .mergeAndSave(assignments);
     await store.restoreSession();
   }
   if (entries.isNotEmpty) {
-    await store.saveNotebook(
+    await store.notebook.saveNotebook(
       (_) => StudyNotebook(entries: entries),
-      store.accountEpoch,
+      store.session.accountEpoch,
     );
   }
   if (initialReport != null) {
-    store.syncReport = initialReport;
-    store.notifyListeners();
+    store.replaceSyncReportForTest(initialReport);
+    store.publishForTest();
   }
   return store;
 }
 
 Future<void> _pumpHome(
   WidgetTester tester,
-  AssignmentStore store, {
+  _ControllableStore store, {
   required DateTime now,
   ThemeData? theme,
   double textScale = 1.0,
@@ -120,9 +135,8 @@ Future<void> _pumpHome(
     routes: [
       GoRoute(
         path: '/assignments',
-        builder: (_, __) => Scaffold(
-          body: AssignmentListScreen(store: store, clock: () => now),
-        ),
+        builder: (_, __) =>
+            Scaffold(body: AssignmentListScreen(clock: () => now)),
       ),
       GoRoute(
         path: '/sync',
@@ -137,25 +151,28 @@ Future<void> _pumpHome(
   addTearDown(router.dispose);
 
   await tester.pumpWidget(
-    MaterialApp.router(
-      theme: theme ?? StudyAssistantTheme.light,
-      routerConfig: router,
-      builder: (context, child) {
-        final wrapped = MediaQuery(
-          data: MediaQuery.of(context).copyWith(
-            textScaler: TextScaler.linear(textScale),
-            disableAnimations: disableAnimations,
-          ),
-          child: child!,
-        );
-        if (tickerEnabled == null) return wrapped;
-        return ValueListenableBuilder<bool>(
-          valueListenable: tickerEnabled,
-          builder: (_, enabled, inner) =>
-              TickerMode(enabled: enabled, child: inner!),
-          child: wrapped,
-        );
-      },
+    JournalScope(
+      data: store,
+      child: MaterialApp.router(
+        theme: theme ?? StudyAssistantTheme.light,
+        routerConfig: router,
+        builder: (context, child) {
+          final wrapped = MediaQuery(
+            data: MediaQuery.of(context).copyWith(
+              textScaler: TextScaler.linear(textScale),
+              disableAnimations: disableAnimations,
+            ),
+            child: child!,
+          );
+          if (tickerEnabled == null) return wrapped;
+          return ValueListenableBuilder<bool>(
+            valueListenable: tickerEnabled,
+            builder: (_, enabled, inner) =>
+                TickerMode(enabled: enabled, child: inner!),
+            child: wrapped,
+          );
+        },
+      ),
     ),
   );
   await tester.pumpAndSettle();
@@ -253,7 +270,7 @@ void main() {
           ),
         );
         addTearDown(store.dispose);
-        await store.togglePin(pinnedWork);
+        await store.home.togglePin(pinnedWork);
 
         await _pumpHome(tester, store, now: now);
 
@@ -490,12 +507,16 @@ void main() {
         expect(sliverBuddy.mood, JournalPixelBuddyMood.dueToday);
 
         // Toggling showPixelBuddy hides/shows both instances immediately.
-        await store.saveDisplay(store.display.copyWith(showPixelBuddy: false));
+        await store.display.saveDisplay(
+          store.display.display.copyWith(showPixelBuddy: false),
+        );
         await tester.pumpAndSettle();
         expect(titleBuddyFinder, findsNothing);
         expect(sliverBuddyFinder, findsNothing);
 
-        await store.saveDisplay(store.display.copyWith(showPixelBuddy: true));
+        await store.display.saveDisplay(
+          store.display.display.copyWith(showPixelBuddy: true),
+        );
         await tester.pumpAndSettle();
         expect(titleBuddyFinder, findsOneWidget);
         expect(sliverBuddyFinder, findsOneWidget);
@@ -509,7 +530,7 @@ void main() {
             syncedAt: now,
           ),
         ]);
-        store.notifyListeners();
+        store.publishForTest();
         await tester.pumpAndSettle();
         expect(
           tester.widget<JournalPixelBuddy>(titleBuddyFinder).mood,
@@ -526,7 +547,7 @@ void main() {
             syncedAt: now,
           ),
         ]);
-        store.notifyListeners();
+        store.publishForTest();
         await tester.pumpAndSettle();
         expect(
           tester.widget<JournalPixelBuddy>(titleBuddyFinder).mood,
@@ -835,9 +856,8 @@ void main() {
         expect(bubbleFinder, findsNothing);
 
         // Foreground disableAnimations: true still displays 2.5s bubble and auto-dismisses.
-        store.syncReport = SyncReport(
-          phase: SyncPhase.success,
-          lastDataSuccessAt: now,
+        store.replaceSyncReportForTest(
+          SyncReport(phase: SyncPhase.success, lastDataSuccessAt: now),
         );
         await _pumpHome(tester, store, now: now, disableAnimations: true);
         await tester.tap(find.byKey(const ValueKey('home-pixel-buddy')));
@@ -1130,11 +1150,13 @@ void main() {
         expect(find.text(combo2Whisper), findsOneWidget);
 
         // Transition into syncErrorOrPending (authExpired -> failed) -> allowTapCombo:false and combo cleared.
-        store.syncReport = const SyncReport(
-          phase: SyncPhase.failed,
-          issues: [SyncIssue(SyncIssueKind.authExpired, 'expired')],
+        store.replaceSyncReportForTest(
+          const SyncReport(
+            phase: SyncPhase.failed,
+            issues: [SyncIssue(SyncIssueKind.authExpired, 'expired')],
+          ),
         );
-        store.notifyListeners();
+        store.publishForTest();
         await tester.pumpAndSettle();
         expect(
           tester.widget<JournalPixelBuddy>(titleBuddyFinder).allowTapCombo,
@@ -1166,11 +1188,10 @@ void main() {
         );
 
         // Recover to SyncPhase.success -> allowTapCombo returns to true and first tap emits combo 1 phrase.
-        store.syncReport = SyncReport(
-          phase: SyncPhase.success,
-          lastDataSuccessAt: now,
+        store.replaceSyncReportForTest(
+          SyncReport(phase: SyncPhase.success, lastDataSuccessAt: now),
         );
-        store.notifyListeners();
+        store.publishForTest();
         await tester.pumpAndSettle();
         expect(
           tester.widget<JournalPixelBuddy>(sliverBuddyFinder).allowTapCombo,
@@ -1458,7 +1479,7 @@ void main() {
           await tester.pump();
           await tester.pump(const Duration(milliseconds: 48));
           expect(find.byKey(const ValueKey('manual-m-pin')), findsOneWidget);
-          expect(store.notebook.entries.single.done, isTrue);
+          expect(store.notebook.notebook.entries.single.done, isTrue);
           final completeBounceTransform = tester.widget<Transform>(
             find
                 .descendant(
@@ -1473,7 +1494,7 @@ void main() {
           );
           await tester.pumpAndSettle();
           expect(find.byKey(const ValueKey('manual-m-pin')), findsNothing);
-          expect(store.notebook.entries.single.done, isTrue);
+          expect(store.notebook.notebook.entries.single.done, isTrue);
           expect(tester.takeException(), isNull);
 
           // Reduced motion: completing manual entry exits immediately without lingering.
@@ -1482,9 +1503,9 @@ void main() {
             title: '减弱完成待办',
             at: now.add(const Duration(hours: 7)),
           );
-          await store.saveNotebook(
+          await store.notebook.saveNotebook(
             (n) => n.withEntries([...n.entries, manualReduced]),
-            store.accountEpoch,
+            store.session.accountEpoch,
           );
           await _pumpHome(tester, store, now: now, disableAnimations: true);
           await tester.tap(
@@ -1505,7 +1526,8 @@ void main() {
             due: now.add(const Duration(days: 3)),
             syncedAt: now,
           );
-          await store.repository.mergeAndSave([assignment2]);
+          await (store.accountSessionRepository as LocalAssignmentRepository)
+              .mergeAndSave([assignment2]);
           await store.restoreSession();
           await _pumpHome(tester, store, now: now, disableAnimations: true);
           await tester.longPress(find.text('减弱动态作业'));
@@ -1572,10 +1594,10 @@ void main() {
           await tester.pump(const Duration(milliseconds: 48));
 
           final bounceKeyA = ValueKey(
-            'home-micro-bounce-${AssignmentStore.pinKeyOf(assignmentA)}',
+            'home-micro-bounce-${HomeCourseworkFeed.pinKeyOf(assignmentA)}',
           );
           final bounceKeyB = ValueKey(
-            'home-micro-bounce-${AssignmentStore.pinKeyOf(assignmentB)}',
+            'home-micro-bounce-${HomeCourseworkFeed.pinKeyOf(assignmentB)}',
           );
 
           final scaleA = tester
@@ -1639,7 +1661,7 @@ void main() {
             clock: () => now,
           );
           addTearDown(store.dispose);
-          await store.toggleManualPin(pinnedManual);
+          await store.home.toggleManualPin(pinnedManual);
 
           await _pumpHome(tester, store, now: now);
 
@@ -1770,10 +1792,10 @@ void main() {
             clock: () => now,
           );
           addTearDown(store.dispose);
-          await store.toggleManualPin(m1);
-          await store.toggleManualPin(m2);
-          await store.togglePin(a1);
-          await store.togglePin(a2);
+          await store.home.toggleManualPin(m1);
+          await store.home.toggleManualPin(m2);
+          await store.home.togglePin(a1);
+          await store.home.togglePin(a2);
 
           await _pumpHome(tester, store, now: now);
 
@@ -1792,26 +1814,26 @@ void main() {
           // Invoke onReorderItem swapping a1 (index 2) and a2 (index 3) while m1 placeholder is at index 0.
           reorderable.onReorderItem!(2, 3);
           await tester.pump();
-          expect(store.pinnedAssignments.keys, [
+          expect(store.home.pinnedAssignments.keys, [
             m2.pinKey,
-            AssignmentStore.pinKeyOf(a2),
-            AssignmentStore.pinKeyOf(a1),
+            HomeCourseworkFeed.pinKeyOf(a2),
+            HomeCourseworkFeed.pinKeyOf(a1),
           ]);
           await tester.pumpAndSettle();
 
           // Now test 2-item pinned section rapid completion: unpin a1 & a2, pin m3 alongside m2, then complete both rapidly.
-          await store.togglePin(a1);
-          await store.togglePin(a2);
+          await store.home.togglePin(a1);
+          await store.home.togglePin(a2);
           final m3 = _manual(
             'm-pin-3',
             title: '置顶待办三',
             at: now.add(const Duration(hours: 5)),
           );
-          await store.saveNotebook(
+          await store.notebook.saveNotebook(
             (n) => n.withEntries([...n.entries, m3]),
-            store.accountEpoch,
+            store.session.accountEpoch,
           );
-          await store.toggleManualPin(m3);
+          await store.home.toggleManualPin(m3);
           await tester.pumpAndSettle();
 
           await tester.tap(

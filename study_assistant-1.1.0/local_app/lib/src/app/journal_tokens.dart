@@ -54,3 +54,19 @@ abstract final class JournalDurations {
   static const Duration sheetEnter = Duration(milliseconds: 280);
   static const Duration slow = Duration(milliseconds: 360);
 }
+
+/// Canonical timing tokens for pixel companion poses, combo windows, and speech bubbles.
+abstract final class ClawdCompanionDurations {
+  static const Duration syncFrameInterval = JournalDurations.normal;
+  static const Duration poseLanding = JournalDurations.sheetEnter;
+  static const Duration poseWave = Duration(milliseconds: 420);
+  static const Duration poseCheer = Duration(milliseconds: 440);
+  static const Duration poseDoubleStar = Duration(milliseconds: 460);
+  static const Duration poseTsundere = Duration(milliseconds: 520);
+  static const Duration poseGrabbed = Duration(milliseconds: 560);
+  static const Duration posePetting = Duration(milliseconds: 620);
+  static const Duration comboWindow = Duration(milliseconds: 1200);
+  static const Duration landingBubble = Duration(milliseconds: 1800);
+  static const Duration defaultBubble = Duration(milliseconds: 2500);
+  static const Duration proactiveDelay = Duration(milliseconds: 3200);
+}

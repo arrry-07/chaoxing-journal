@@ -5,7 +5,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:journal_core/journal_core.dart';
 import 'package:journal_data/journal_data.dart';
 import 'package:study_assistant_mobile/src/domain/personal/personal_controller.dart';
-import 'package:study_assistant_mobile/src/domain/reminders/reminder_error.dart';
 import 'package:study_assistant_mobile/src/domain/serial_operation_queue.dart';
 import 'package:study_assistant_mobile/src/domain/session/session_controller.dart';
 import 'package:study_assistant_mobile/src/local/local_assignment_repository.dart';
@@ -482,7 +481,7 @@ void main() {
         await repo.activateAccount('student-a');
         final homework = _homework('11', title: '体系结构实验');
         await repo.mergeAndSave(<Assignment>[homework]);
-        final store = JournalTestHarness.createStore(
+        final store = JournalTestHarness.createControllers(
           sessionStore: FakeSecureSessionStore(
             account: 'student-a',
             password: 'pw',
@@ -498,16 +497,16 @@ void main() {
         await store.restoreSession();
 
         // 1. Cold-start notice (source == 1) survives PersonalController.resetAccountMemoryState() and successful saveHomeFilters!
-        expect(store.operationError, missingCopy);
+        expect(store.home.operationError, missingCopy);
         expect(
-          await store.saveHomeFilters(
+          await store.home.saveHomeFilters(
             HomeFilters(query: '体系结构'),
-            store.accountEpoch,
+            store.session.accountEpoch,
           ),
           isTrue,
         );
         expect(
-          store.operationError,
+          store.home.operationError,
           missingCopy,
           reason:
               'Successful saveHomeFilters clears source == 4 only and must not wipe cold-start source == 1 notice',
@@ -515,41 +514,47 @@ void main() {
 
         // 2. Pin save error populates pinSaveError without erasing source == 1; personal filter save failure switches facade to source == 4 while keeping pinSaveError.
         repo.failPinSaves = true;
-        expect(await store.togglePin(homework), isFalse);
-        expect(store.pinSaveError, '置顶更改未保存，请稍后重试');
-        expect(store.operationError, missingCopy);
+        expect(await store.home.togglePin(homework), isFalse);
+        expect(store.home.pinSaveError, '置顶更改未保存，请稍后重试');
+        expect(store.home.operationError, missingCopy);
 
         repo.failFilterSaves = true;
         expect(
-          await store.saveHomeFilters(const HomeFilters(), store.accountEpoch),
+          await store.home.saveHomeFilters(
+            const HomeFilters(),
+            store.session.accountEpoch,
+          ),
           isFalse,
         );
-        expect(store.operationError, '筛选设置保存失败');
-        expect(store.pinSaveError, '置顶更改未保存，请稍后重试');
+        expect(store.home.operationError, '筛选设置保存失败');
+        expect(store.home.pinSaveError, '置顶更改未保存，请稍后重试');
 
         // 3. Bidirectional isolation: resetting reminder/sync does NOT clear source == 4, and resetting personal does NOT clear source == 3!
         store.reminderController.resetAccountMemoryState();
         store.syncController.resetAccountMemoryState();
-        expect(store.operationError, '筛选设置保存失败');
+        expect(store.home.operationError, '筛选设置保存失败');
 
-        expect(await store.saveDeadlineChannelId('invalid_ch'), isFalse);
+        expect(
+          await store.reminders.saveDeadlineChannelId('invalid_ch'),
+          isFalse,
+        );
         expect(
           store.reminderController.error,
           const ReminderUnknownDeadlineChannelError(),
         );
-        expect(store.operationError, '未知的截止提醒通知渠道');
+        expect(store.home.operationError, '未知的截止提醒通知渠道');
         store.personalController.clearError();
         expect(
-          store.operationError,
+          store.home.operationError,
           '未知的截止提醒通知渠道',
           reason:
               'Clearing personal error (source == 4) must not wipe active reminder error (source == 3)',
         );
 
         // 4. Logout clears personal error, reminder error, and pinSaveError.
-        await store.logout();
-        expect(store.operationError, isNull);
-        expect(store.pinSaveError, isNull);
+        await store.session.logout();
+        expect(store.home.operationError, isNull);
+        expect(store.home.pinSaveError, isNull);
         expect(store.personalController.error, isNull);
         expect(store.personalController.pinSaveError, isNull);
       },
@@ -610,26 +615,26 @@ void main() {
     );
 
     test(
-      'synchronous AssignmentStore ChangeNotifier listener calling saveDisplay(dark) during saveDisplay(light) persists dark on disk and in memory',
+      'synchronous JournalControllers display.displayListenable listener calling saveDisplay(dark) during saveDisplay(light) persists dark on disk and in memory',
       () async {
         TestStorageSeeder.empty();
-        final store = JournalTestHarness.createStore(
+        final store = JournalTestHarness.createControllers(
           sessionStore: FakeSecureSessionStore(),
           clock: () => DateTime(2026, 12, 8, 12),
         );
         addTearDown(store.dispose);
 
         Future<String?>? innerSave;
-        store.addListener(() {
+        store.display.displayListenable.addListener(() {
           if (innerSave == null &&
-              store.display.themeMode == JournalThemeMode.light) {
-            innerSave = store.saveDisplay(
+              store.display.display.themeMode == JournalThemeMode.light) {
+            innerSave = store.display.saveDisplay(
               const DisplayPreferences(themeMode: JournalThemeMode.dark),
             );
           }
         });
 
-        final outerError = await store.saveDisplay(
+        final outerError = await store.display.saveDisplay(
           const DisplayPreferences(themeMode: JournalThemeMode.light),
         );
         expect(innerSave, isNotNull);
@@ -637,8 +642,9 @@ void main() {
 
         expect(outerError, isNull);
         expect(innerError, isNull);
-        expect(store.display.themeMode, JournalThemeMode.dark);
-        final reloaded = await store.deviceSettings.loadDisplayPreferences();
+        expect(store.display.display.themeMode, JournalThemeMode.dark);
+        final reloaded = await store.display.deviceSettings
+            .loadDisplayPreferences();
         expect(reloaded.themeMode, JournalThemeMode.dark);
       },
     );

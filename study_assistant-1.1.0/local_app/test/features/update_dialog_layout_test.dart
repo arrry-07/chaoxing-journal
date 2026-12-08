@@ -9,8 +9,7 @@ import 'package:study_assistant_mobile/src/app/journal.dart';
 import 'package:study_assistant_mobile/src/features/widgets/update_dialog.dart';
 import 'package:study_assistant_mobile/src/features/widgets/readable_update_notes.dart';
 import 'package:study_assistant_mobile/src/features/widgets/update_scope.dart';
-import 'package:study_assistant_mobile/src/services/app_update_controller.dart';
-import 'package:study_assistant_mobile/src/services/app_update_service.dart';
+import '../support/test_assembler.dart';
 
 const candidate = AppUpdateInfo(
   versionName: '1.6.7',
@@ -57,7 +56,7 @@ void main() {
   testWidgets('historical notes render as readable headings and bullets', (
     t,
   ) async {
-    final task = AppUpdateController()
+    final task = createLocalAppUpdateController()
       ..phase = UpdatePhase.available
       ..result = const UpdateCheckResult(
         UpdateCheckStatus.available,
@@ -114,7 +113,7 @@ void main() {
             UpdatePhase.cancelled,
             UpdatePhase.installing,
           ]) {
-            final task = AppUpdateController()
+            final task = createLocalAppUpdateController()
               ..result = const UpdateCheckResult(
                 UpdateCheckStatus.available,
                 update: candidate,
@@ -210,7 +209,7 @@ void main() {
   );
 
   testWidgets('unknown package size and progress remain clear', (t) async {
-    final task = AppUpdateController()
+    final task = createLocalAppUpdateController()
       ..phase = UpdatePhase.downloading
       ..result = const UpdateCheckResult(
         UpdateCheckStatus.available,
@@ -249,7 +248,7 @@ void main() {
     t.view.physicalSize = const Size(360, 420);
     addTearDown(t.view.resetDevicePixelRatio);
     addTearDown(t.view.resetPhysicalSize);
-    final task = AppUpdateController()
+    final task = createLocalAppUpdateController()
       ..phase = UpdatePhase.available
       ..result = UpdateCheckResult(
         UpdateCheckStatus.available,
@@ -293,7 +292,7 @@ void main() {
       t.view.physicalSize = const Size(320, 640);
       addTearDown(t.view.resetDevicePixelRatio);
       addTearDown(t.view.resetPhysicalSize);
-      final task = AppUpdateController()
+      final task = createLocalAppUpdateController()
         ..phase = UpdatePhase.downloading
         ..result = const UpdateCheckResult(
           UpdateCheckStatus.available,

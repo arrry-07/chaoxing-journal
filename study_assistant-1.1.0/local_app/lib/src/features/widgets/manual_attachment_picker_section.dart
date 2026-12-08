@@ -5,7 +5,7 @@ import 'package:flutter/material.dart';
 import '../../app/journal.dart';
 import '../../app/transient_feedback.dart';
 import 'package:journal_core/journal_core.dart';
-import '../../services/manual_attachment_service.dart';
+import '../../domain/scope/journal_scope.dart';
 import 'journal_grouped_card.dart';
 import 'manual_attachment_gallery.dart';
 

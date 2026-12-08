@@ -11,7 +11,6 @@ import 'package:campus_client/campus_client.dart';
 import 'package:study_assistant_mobile/src/local/shared_prefs_campus_cache_repository.dart';
 import 'package:study_assistant_mobile/src/platform/campus_credential_store.dart';
 import 'package:journal_core/journal_core.dart';
-import 'package:study_assistant_mobile/src/services/campus_store.dart';
 import '../support/test_assembler.dart';
 
 const _storage = 'csust_campus_local_v1';
@@ -97,7 +96,7 @@ void main() {
           },
         ),
       );
-      final store = CampusStore(credentials: credentials);
+      final store = createLocalCampusController(credentials: credentials);
       addTearDown(store.dispose);
       await store.restore();
       expect(store.nextClass(DateTime.utc(2026, 9, 5, 23))?.$1.title, '周日课');
@@ -166,7 +165,7 @@ void main() {
           },
         ),
       );
-      final store = CampusStore(
+      final store = createLocalCampusController(
         credentials: credentials,
         createHttp: () => throw StateError('Cache should not open the network'),
       );
@@ -238,7 +237,7 @@ void main() {
           },
         ),
       );
-      final first = CampusStore(
+      final first = createLocalCampusController(
         credentials: credentials,
         writeNotifications: (_, {required clearVisible}) async =>
             throw StateError('fixture cancellation failed'),
@@ -250,7 +249,7 @@ void main() {
       expect(first.unbindingPending, isTrue);
       first.dispose();
       final observed = Completer<void>();
-      final restarted = CampusStore(
+      final restarted = createLocalCampusController(
         credentials: credentials,
         writeNotifications: (events, {required clearVisible}) async {
           expect(events, isEmpty);
@@ -367,7 +366,7 @@ void main() {
         }
         throw StateError('unexpected request: ${request.uri}');
       });
-      final store = CampusStore(
+      final store = createLocalCampusController(
         credentials: credentials,
         createHttp: () => CampusHttp(dio: Dio()..httpClientAdapter = adapter),
       );
@@ -492,7 +491,7 @@ void main() {
         }
         return ResponseBody.fromString('ok', 200);
       });
-      final store = CampusStore(
+      final store = createLocalCampusController(
         credentials: credentials,
         createHttp: () => CampusHttp(dio: Dio()..httpClientAdapter = adapter),
       );
@@ -541,7 +540,7 @@ void main() {
         }
         return ResponseBody.fromString('ok', 200);
       });
-      final store = CampusStore(
+      final store = createLocalCampusController(
         credentials: credentials,
         createHttp: () => CampusHttp(dio: Dio()..httpClientAdapter = adapter),
       );
@@ -577,7 +576,7 @@ void main() {
           },
         ),
       );
-      final reopened = CampusStore(
+      final reopened = createLocalCampusController(
         credentials: credentials,
         createHttp: () => CampusHttp(dio: Dio()..httpClientAdapter = adapter),
       );
@@ -632,7 +631,7 @@ void main() {
         }
         return ResponseBody.fromString('ok', 200);
       });
-      final store = CampusStore(
+      final store = createLocalCampusController(
         credentials: credentials,
         createHttp: () => CampusHttp(dio: Dio()..httpClientAdapter = adapter),
       );
@@ -716,7 +715,7 @@ void main() {
           }
           return ResponseBody.fromString('ok', 200);
         });
-        final store = CampusStore(
+        final store = createLocalCampusController(
           credentials: credentials,
           createHttp: () => CampusHttp(dio: Dio()..httpClientAdapter = adapter),
         );
@@ -733,7 +732,7 @@ void main() {
     tester,
   ) async {
     TestStorageSeeder.empty();
-    final campus = CampusStore(credentials: _Credentials(null));
+    final campus = createLocalCampusController(credentials: _Credentials(null));
     addTearDown(campus.dispose);
     await campus.restore();
     await tester.binding.setSurfaceSize(const Size(320, 640));
@@ -749,7 +748,7 @@ void main() {
               ).copyWith(textScaler: TextScaler.linear(1.8)),
               child: child!,
             ),
-            home: CampusScreen(store: campus, source: source),
+            home: CampusScreen(controller: campus, source: source),
           ),
         );
         await tester.pumpAndSettle();
@@ -816,7 +815,7 @@ void main() {
           },
         ),
       );
-      final campus = CampusStore(
+      final campus = createLocalCampusController(
         credentials: _Credentials(
           const CampusCredentials(studentId: _student, password: 'fixture'),
         ),
@@ -831,7 +830,7 @@ void main() {
       await tester.pumpWidget(
         MaterialApp(
           theme: StudyAssistantTheme.light,
-          home: CampusScreen(store: campus),
+          home: CampusScreen(controller: campus),
         ),
       );
       await tester.pumpAndSettle();
@@ -848,7 +847,7 @@ void main() {
         MaterialApp(
           theme: StudyAssistantTheme.light,
           home: CampusScreen(
-            store: campus,
+            controller: campus,
             source: CampusSource.schedule,
             clock: () =>
                 DateTime.utc(2026, 12, 8, 2), // Week 14 Tuesday Beijing
@@ -944,7 +943,7 @@ void main() {
           },
         ),
       );
-      final campus = CampusStore(
+      final campus = createLocalCampusController(
         credentials: _Credentials(
           const CampusCredentials(studentId: _student, password: 'fixture'),
         ),
@@ -958,7 +957,7 @@ void main() {
         MaterialApp(
           theme: StudyAssistantTheme.light,
           home: CampusScreen(
-            store: campus,
+            controller: campus,
             source: CampusSource.schedule,
             clock: () => DateTime.utc(2026, 12, 8, 2),
           ),
@@ -1006,7 +1005,7 @@ void main() {
           type: DioExceptionType.connectionError,
         );
       });
-      final campus = CampusStore(
+      final campus = createLocalCampusController(
         credentials: _Credentials(
           const CampusCredentials(studentId: _student, password: 'fixture'),
         ),
@@ -1022,7 +1021,7 @@ void main() {
       await tester.pumpWidget(
         MaterialApp(
           theme: StudyAssistantTheme.light,
-          home: CampusScreen(store: campus),
+          home: CampusScreen(controller: campus),
         ),
       );
       await tester.pumpAndSettle();
@@ -1104,7 +1103,7 @@ void main() {
           },
         ),
       );
-      final campus = CampusStore(
+      final campus = createLocalCampusController(
         credentials: _Credentials(
           const CampusCredentials(studentId: _student, password: 'fixture'),
         ),
@@ -1118,7 +1117,7 @@ void main() {
         MaterialApp(
           theme: StudyAssistantTheme.light,
           home: CampusScreen(
-            store: campus,
+            controller: campus,
             source: CampusSource.schedule,
             clock: () => DateTime.utc(2026, 12, 8, 2),
           ),
@@ -1184,7 +1183,7 @@ void main() {
           },
         }),
       });
-      final campus = CampusStore(
+      final campus = createLocalCampusController(
         credentials: _Credentials(
           const CampusCredentials(studentId: _student, password: 'fixture'),
         ),
@@ -1218,7 +1217,7 @@ void main() {
         MaterialApp(
           theme: StudyAssistantTheme.light,
           home: CampusScreen(
-            store: campus,
+            controller: campus,
             source: CampusSource.schedule,
             // 2026-12-07 00:26 Beijing (Monday, Week 14)
             clock: () => DateTime.utc(2026, 12, 6, 16, 26),
@@ -1286,7 +1285,7 @@ void main() {
       final creds = _PausedCredentials(
         const CampusCredentials(studentId: 'syntheticA', password: 'fixture'),
       );
-      final store = CampusStore(credentials: creds);
+      final store = createLocalCampusController(credentials: creds);
       addTearDown(store.dispose);
 
       final restoration = store.restore();

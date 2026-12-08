@@ -4,6 +4,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:journal_core/journal_core.dart';
 import 'package:journal_data/journal_data.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:study_assistant_mobile/src/bootstrap/journal_bootstrap.dart';
 import 'package:study_assistant_mobile/src/domain/campus/campus_controller.dart';
 import 'package:study_assistant_mobile/src/domain/cloud_sync/cloud_sync_controller.dart';
 import 'package:study_assistant_mobile/src/domain/personal/personal_controller.dart';
@@ -21,15 +22,15 @@ import 'package:study_assistant_mobile/src/local/shared_prefs_personal_state_dir
 import 'package:study_assistant_mobile/src/local/shared_prefs_reminder_settings_direct_writes_repository.dart';
 import 'package:study_assistant_mobile/src/local/shared_prefs_sync_metadata_repository.dart';
 import 'package:study_assistant_mobile/src/platform/campus_credential_store.dart';
-import 'package:study_assistant_mobile/src/services/app_update_service.dart';
-import 'package:study_assistant_mobile/src/services/external_link_service.dart';
-import 'package:study_assistant_mobile/src/services/personal_file_service.dart';
 import 'package:study_assistant_mobile/src/services/app_log_recorder.dart';
-import 'package:study_assistant_mobile/src/services/assignment_store.dart';
+import 'package:study_assistant_mobile/src/services/app_update_service.dart';
 import 'package:study_assistant_mobile/src/services/background_reminder_gateway.dart';
+import 'package:study_assistant_mobile/src/services/backup_service.dart';
 import 'package:study_assistant_mobile/src/services/cloud_sync_transport.dart';
+import 'package:study_assistant_mobile/src/services/external_link_service.dart';
 import 'package:study_assistant_mobile/src/services/local_notification_service.dart';
 import 'package:study_assistant_mobile/src/services/manual_attachment_service.dart';
+import 'package:study_assistant_mobile/src/services/personal_file_service.dart';
 import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
 import 'package:study_assistant_mobile/src/services/widget_snapshot_service.dart';
 
@@ -37,6 +38,20 @@ import 'fakes/test_fakes.dart';
 
 export 'package:journal_data/journal_data.dart'
     show CampusLocalSnapshot, NotificationScheduleJournal;
+export 'package:study_assistant_mobile/src/bootstrap/journal_bootstrap.dart'
+    show
+        JournalControllers,
+        LocalJournalAssembly,
+        assembleLocalJournalControllers,
+        createLocalAppUpdateController,
+        createLocalCampusController,
+        createLocalJournalControllers;
+export 'package:study_assistant_mobile/src/domain/campus/campus_controller.dart';
+export 'package:study_assistant_mobile/src/domain/scope/journal_scope.dart';
+export 'package:study_assistant_mobile/src/domain/update/app_update_controller.dart';
+export 'package:study_assistant_mobile/src/services/app_log_recorder.dart';
+export 'package:study_assistant_mobile/src/services/app_update_service.dart';
+export 'fake_journal_scope.dart';
 export 'fakes/test_fakes.dart';
 
 /// Centralized storage seeder for business and UI tests.
@@ -274,8 +289,8 @@ abstract final class TestStorageSeeder {
   }
 }
 
-/// Shared test harness assembling [AssignmentStore] with configurable fakes
-/// while preserving exact caller-supplied constructor arguments.
+/// Shared test harness assembling [JournalControllers] with configurable fakes
+/// while preserving exact caller-supplied constructor arguments (`C3.5`).
 class JournalTestHarness {
   JournalTestHarness({
     FakeSecureSessionStore? sessionStore,
@@ -316,15 +331,18 @@ class JournalTestHarness {
   final FakeChaoxingClient chaoxingClient;
   final FakeBackgroundReminderGateway backgroundReminderGateway;
 
-  /// Builds an [AssignmentStore] bound to this harness's fakes (with optional
-  /// per-call overrides).
-  AssignmentStore buildStore({
+  LocalAssignmentRepository? lastRepository;
+
+  /// Builds a [LocalJournalAssembly] (`controllers` + `repository`) bound to
+  /// this harness's fakes (with optional per-call overrides).
+  LocalJournalAssembly buildAssembly({
     SecureSessionStore? sessionStore,
     LocalNotificationService? notificationService,
     Future<void> Function()? cancelCampusDetails,
     WidgetSnapshotService? widgetSnapshotService,
     PersonalFileService personalFileService = const PersonalFileService(),
     ManualAttachmentService? manualAttachmentService,
+    BackupService? backupService,
     LocalAssignmentRepository? repository,
     ChaoxingLocalClient? chaoxingClient,
     BackgroundReminderGateway? backgroundReminderGateway,
@@ -344,17 +362,84 @@ class JournalTestHarness {
     int? appVersionCode,
     CloudSyncTransport? cloudSyncTransport,
     CloudSyncTransport? cloudSettingsTransport,
-  }) => createStore(
-    sessionStore: sessionStore ?? this.sessionStore,
-    notificationService: notificationService ?? this.notificationService,
+    SerialOperationQueue? operationQueue,
+  }) {
+    final assembly = assembleControllers(
+      sessionStore: sessionStore ?? this.sessionStore,
+      notificationService: notificationService ?? this.notificationService,
+      cancelCampusDetails: cancelCampusDetails,
+      widgetSnapshotService:
+          widgetSnapshotService ?? this.widgetSnapshotService,
+      personalFileService: personalFileService,
+      manualAttachmentService: manualAttachmentService,
+      backupService: backupService,
+      repository: repository,
+      chaoxingClient: chaoxingClient ?? this.chaoxingClient,
+      backgroundReminderGateway:
+          backgroundReminderGateway ?? this.backgroundReminderGateway,
+      nativeSharedPrefs: nativeSharedPrefs,
+      personalStateDirectWrites: personalStateDirectWrites,
+      reminderSettingsDirectWrites: reminderSettingsDirectWrites,
+      syncMetadata: syncMetadata,
+      deviceSettings: deviceSettings,
+      manageBackgroundSchedule: manageBackgroundSchedule,
+      nativeLeaseOwner: nativeLeaseOwner,
+      notificationRemoteStart: notificationRemoteStart,
+      backgroundSignalVersion: backgroundSignalVersion,
+      reminderHistoryEnabled: reminderHistoryEnabled,
+      nativeReminderDeliveryEnabled: nativeReminderDeliveryEnabled,
+      logRecorder: logRecorder,
+      clock: clock,
+      appVersionCode: appVersionCode,
+      cloudSyncTransport: cloudSyncTransport,
+      cloudSettingsTransport: cloudSettingsTransport,
+      operationQueue: operationQueue,
+    );
+    lastRepository = assembly.repository;
+    return assembly;
+  }
+
+  /// Builds [JournalControllers] bound to this harness's fakes (with optional
+  /// per-call overrides).
+  JournalControllers buildControllers({
+    SecureSessionStore? sessionStore,
+    LocalNotificationService? notificationService,
+    Future<void> Function()? cancelCampusDetails,
+    WidgetSnapshotService? widgetSnapshotService,
+    PersonalFileService personalFileService = const PersonalFileService(),
+    ManualAttachmentService? manualAttachmentService,
+    BackupService? backupService,
+    LocalAssignmentRepository? repository,
+    ChaoxingLocalClient? chaoxingClient,
+    BackgroundReminderGateway? backgroundReminderGateway,
+    NativeSharedPrefsPort nativeSharedPrefs = const NativeSharedPrefsAdapter(),
+    PersonalStateDirectWritesRepository? personalStateDirectWrites,
+    ReminderSettingsDirectWritesRepository? reminderSettingsDirectWrites,
+    SyncMetadataRepository? syncMetadata,
+    DeviceSettingsAndFenceRepository? deviceSettings,
+    bool manageBackgroundSchedule = true,
+    String? nativeLeaseOwner,
+    NotificationRemoteStartContext? notificationRemoteStart,
+    int? backgroundSignalVersion,
+    bool reminderHistoryEnabled = false,
+    bool nativeReminderDeliveryEnabled = false,
+    AppLogRecorder? logRecorder,
+    DateTime Function()? clock,
+    int? appVersionCode,
+    CloudSyncTransport? cloudSyncTransport,
+    CloudSyncTransport? cloudSettingsTransport,
+    SerialOperationQueue? operationQueue,
+  }) => buildAssembly(
+    sessionStore: sessionStore,
+    notificationService: notificationService,
     cancelCampusDetails: cancelCampusDetails,
-    widgetSnapshotService: widgetSnapshotService ?? this.widgetSnapshotService,
+    widgetSnapshotService: widgetSnapshotService,
     personalFileService: personalFileService,
     manualAttachmentService: manualAttachmentService,
+    backupService: backupService,
     repository: repository,
-    chaoxingClient: chaoxingClient ?? this.chaoxingClient,
-    backgroundReminderGateway:
-        backgroundReminderGateway ?? this.backgroundReminderGateway,
+    chaoxingClient: chaoxingClient,
+    backgroundReminderGateway: backgroundReminderGateway,
     nativeSharedPrefs: nativeSharedPrefs,
     personalStateDirectWrites: personalStateDirectWrites,
     reminderSettingsDirectWrites: reminderSettingsDirectWrites,
@@ -371,18 +456,19 @@ class JournalTestHarness {
     appVersionCode: appVersionCode,
     cloudSyncTransport: cloudSyncTransport,
     cloudSettingsTransport: cloudSettingsTransport,
-  );
+    operationQueue: operationQueue,
+  ).controllers;
 
-  /// Factory for constructing [AssignmentStore] with exact pass-through of all
-  /// caller-supplied arguments. Unspecified required dependencies default to
-  /// standard in-memory fakes from `test/support/fakes/`.
-  static AssignmentStore createStore({
+  /// Factory assembling [JournalControllers] together with the resolved
+  /// [LocalAssignmentRepository] outside `src/domain/`.
+  static LocalJournalAssembly assembleControllers({
     SecureSessionStore? sessionStore,
     LocalNotificationService? notificationService,
     Future<void> Function()? cancelCampusDetails,
     WidgetSnapshotService? widgetSnapshotService,
     PersonalFileService personalFileService = const PersonalFileService(),
     ManualAttachmentService? manualAttachmentService,
+    BackupService? backupService,
     LocalAssignmentRepository? repository,
     ChaoxingLocalClient? chaoxingClient,
     BackgroundReminderGateway backgroundReminderGateway =
@@ -403,13 +489,15 @@ class JournalTestHarness {
     int? appVersionCode,
     CloudSyncTransport? cloudSyncTransport,
     CloudSyncTransport? cloudSettingsTransport,
-  }) => AssignmentStore(
+    SerialOperationQueue? operationQueue,
+  }) => assembleLocalJournalControllers(
     sessionStore: sessionStore ?? FakeSecureSessionStore(),
     notificationService: notificationService ?? FakeNotificationService(),
     cancelCampusDetails: cancelCampusDetails,
     widgetSnapshotService: widgetSnapshotService ?? FakeWidgetSnapshotService(),
     personalFileService: personalFileService,
     manualAttachmentService: manualAttachmentService,
+    backupService: backupService,
     repository: repository,
     chaoxingClient: chaoxingClient,
     backgroundReminderGateway: backgroundReminderGateway,
@@ -429,7 +517,70 @@ class JournalTestHarness {
     appVersionCode: appVersionCode,
     cloudSyncTransport: cloudSyncTransport,
     cloudSettingsTransport: cloudSettingsTransport,
+    operationQueue: operationQueue,
   );
+
+  /// Factory for constructing [JournalControllers] with exact pass-through of
+  /// all caller-supplied arguments. Unspecified required dependencies default
+  /// to standard in-memory fakes from `test/support/fakes/`.
+  static JournalControllers createControllers({
+    SecureSessionStore? sessionStore,
+    LocalNotificationService? notificationService,
+    Future<void> Function()? cancelCampusDetails,
+    WidgetSnapshotService? widgetSnapshotService,
+    PersonalFileService personalFileService = const PersonalFileService(),
+    ManualAttachmentService? manualAttachmentService,
+    BackupService? backupService,
+    LocalAssignmentRepository? repository,
+    ChaoxingLocalClient? chaoxingClient,
+    BackgroundReminderGateway backgroundReminderGateway =
+        const BackgroundReminderGateway(),
+    NativeSharedPrefsPort nativeSharedPrefs = const NativeSharedPrefsAdapter(),
+    PersonalStateDirectWritesRepository? personalStateDirectWrites,
+    ReminderSettingsDirectWritesRepository? reminderSettingsDirectWrites,
+    SyncMetadataRepository? syncMetadata,
+    DeviceSettingsAndFenceRepository? deviceSettings,
+    bool manageBackgroundSchedule = true,
+    String? nativeLeaseOwner,
+    NotificationRemoteStartContext? notificationRemoteStart,
+    int? backgroundSignalVersion,
+    bool reminderHistoryEnabled = false,
+    bool nativeReminderDeliveryEnabled = false,
+    AppLogRecorder? logRecorder,
+    DateTime Function()? clock,
+    int? appVersionCode,
+    CloudSyncTransport? cloudSyncTransport,
+    CloudSyncTransport? cloudSettingsTransport,
+    SerialOperationQueue? operationQueue,
+  }) => assembleControllers(
+    sessionStore: sessionStore,
+    notificationService: notificationService,
+    cancelCampusDetails: cancelCampusDetails,
+    widgetSnapshotService: widgetSnapshotService,
+    personalFileService: personalFileService,
+    manualAttachmentService: manualAttachmentService,
+    backupService: backupService,
+    repository: repository,
+    chaoxingClient: chaoxingClient,
+    backgroundReminderGateway: backgroundReminderGateway,
+    nativeSharedPrefs: nativeSharedPrefs,
+    personalStateDirectWrites: personalStateDirectWrites,
+    reminderSettingsDirectWrites: reminderSettingsDirectWrites,
+    syncMetadata: syncMetadata,
+    deviceSettings: deviceSettings,
+    manageBackgroundSchedule: manageBackgroundSchedule,
+    nativeLeaseOwner: nativeLeaseOwner,
+    notificationRemoteStart: notificationRemoteStart,
+    backgroundSignalVersion: backgroundSignalVersion,
+    reminderHistoryEnabled: reminderHistoryEnabled,
+    nativeReminderDeliveryEnabled: nativeReminderDeliveryEnabled,
+    logRecorder: logRecorder,
+    clock: clock,
+    appVersionCode: appVersionCode,
+    cloudSyncTransport: cloudSyncTransport,
+    cloudSettingsTransport: cloudSettingsTransport,
+    operationQueue: operationQueue,
+  ).controllers;
 
   /// Factory for constructing a standalone [SessionController] in domain unit
   /// tests without instantiating `AssignmentStore` or unrelated domains.

@@ -9,6 +9,9 @@ import 'package:journal_core/journal_core.dart';
 import '../services/interaction_feedback_service.dart';
 import 'journal_tokens.dart';
 
+export '../services/interaction_feedback_service.dart'
+    show InteractionFeedback, InteractionSoundKind;
+
 class JournalMotion {
   const JournalMotion._();
 

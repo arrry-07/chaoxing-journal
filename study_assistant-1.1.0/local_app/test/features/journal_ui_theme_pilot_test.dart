@@ -10,7 +10,6 @@ import 'package:study_assistant_mobile/src/features/widgets/coursework_status_pi
 import 'package:study_assistant_mobile/src/features/widgets/home_timeline_list.dart';
 import 'package:study_assistant_mobile/src/features/widgets/journal_floating_nav_bar.dart';
 import 'package:journal_core/journal_core.dart';
-import 'package:study_assistant_mobile/src/services/assignment_store.dart';
 import 'package:study_assistant_mobile/src/services/local_notification_service.dart';
 import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
 import 'package:study_assistant_mobile/src/services/widget_snapshot_service.dart';
@@ -76,9 +75,12 @@ void main() {
       addTearDown(store.dispose);
 
       await tester.pumpWidget(
-        MaterialApp(
-          theme: StudyAssistantTheme.light,
-          home: Scaffold(body: AssignmentListScreen(store: store)),
+        JournalScope(
+          data: store,
+          child: MaterialApp(
+            theme: StudyAssistantTheme.light,
+            home: Scaffold(body: AssignmentListScreen()),
+          ),
         ),
       );
       await tester.pumpAndSettle();
@@ -127,19 +129,22 @@ void main() {
           ),
         ]);
       addTearDown(store.dispose);
-      await store.saveHomeFilters(
+      await store.home.saveHomeFilters(
         const HomeFilters(
           type: AssignmentTypeFilter.exam,
           deadline: AssignmentDeadlineFilter.next7Days,
           sortOrder: HomeSortOrder.deadlineDesc,
         ),
-        store.accountEpoch,
+        store.session.accountEpoch,
       );
 
       await tester.pumpWidget(
-        MaterialApp(
-          theme: StudyAssistantTheme.light,
-          home: Scaffold(body: AssignmentListScreen(store: store)),
+        JournalScope(
+          data: store,
+          child: MaterialApp(
+            theme: StudyAssistantTheme.light,
+            home: Scaffold(body: AssignmentListScreen()),
+          ),
         ),
       );
       await tester.pumpAndSettle();
@@ -152,9 +157,12 @@ void main() {
       await tester.tap(find.text('类型：考试'));
       await tester.pumpAndSettle();
 
-      expect(store.homeFilters.type, AssignmentTypeFilter.all);
-      expect(store.homeFilters.deadline, AssignmentDeadlineFilter.next7Days);
-      expect(store.homeFilters.sortOrder, HomeSortOrder.deadlineDesc);
+      expect(store.home.homeFilters.type, AssignmentTypeFilter.all);
+      expect(
+        store.home.homeFilters.deadline,
+        AssignmentDeadlineFilter.next7Days,
+      );
+      expect(store.home.homeFilters.sortOrder, HomeSortOrder.deadlineDesc);
       expect(find.text('数字逻辑综合实验报告'), findsOneWidget);
     },
   );
@@ -178,13 +186,16 @@ void main() {
       addTearDown(store.dispose);
 
       await tester.pumpWidget(
-        MaterialApp(
-          theme: StudyAssistantTheme.light,
-          builder: (context, child) => MediaQuery(
-            data: MediaQuery.of(context).copyWith(disableAnimations: true),
-            child: child!,
+        JournalScope(
+          data: store,
+          child: MaterialApp(
+            theme: StudyAssistantTheme.light,
+            builder: (context, child) => MediaQuery(
+              data: MediaQuery.of(context).copyWith(disableAnimations: true),
+              child: child!,
+            ),
+            home: Scaffold(body: AssignmentListScreen()),
           ),
-          home: Scaffold(body: AssignmentListScreen(store: store)),
         ),
       );
       await tester.pump();
@@ -218,17 +229,15 @@ void main() {
         initialLocation: '/assignments',
         routes: [
           ShellRoute(
-            builder: (_, __, child) =>
-                AppShell(assignmentStore: store, child: child),
+            builder: (_, __, child) => AppShell(scope: store, child: child),
             routes: [
               GoRoute(
                 path: '/assignments',
-                builder: (_, __) => AssignmentListScreen(store: store),
+                builder: (_, __) => AssignmentListScreen(),
               ),
               GoRoute(
                 path: '/assignments/:id',
                 builder: (_, state) => AssignmentDetailScreen(
-                  store: store,
                   assignmentId: state.pathParameters['id']!,
                 ),
               ),
@@ -239,9 +248,12 @@ void main() {
       addTearDown(router.dispose);
 
       await tester.pumpWidget(
-        MaterialApp.router(
-          theme: StudyAssistantTheme.light,
-          routerConfig: router,
+        JournalScope(
+          data: store,
+          child: MaterialApp.router(
+            theme: StudyAssistantTheme.light,
+            routerConfig: router,
+          ),
         ),
       );
       await tester.pumpAndSettle();
@@ -298,15 +310,18 @@ void main() {
       addTearDown(store.dispose);
 
       await tester.pumpWidget(
-        MaterialApp(
-          theme: StudyAssistantTheme.light,
-          builder: (context, child) => MediaQuery(
-            data: MediaQuery.of(
-              context,
-            ).copyWith(textScaler: const TextScaler.linear(2.0)),
-            child: child!,
+        JournalScope(
+          data: store,
+          child: MaterialApp(
+            theme: StudyAssistantTheme.light,
+            builder: (context, child) => MediaQuery(
+              data: MediaQuery.of(
+                context,
+              ).copyWith(textScaler: const TextScaler.linear(2.0)),
+              child: child!,
+            ),
+            home: Scaffold(body: AssignmentListScreen()),
           ),
-          home: Scaffold(body: AssignmentListScreen(store: store)),
         ),
       );
       await tester.pumpAndSettle();
@@ -328,27 +343,48 @@ void main() {
   );
 }
 
-class _PilotStore extends AssignmentStore {
+class _PilotStore extends TestJournalScope {
   _PilotStore()
-    : super(
+    : super.create(
         sessionStore: SecureSessionStore(),
         notificationService: LocalNotificationService(),
         widgetSnapshotService: WidgetSnapshotService(),
-      );
+      ) {
+    bindOverrides(
+      session: _PilotSessionView(controllers!.session, this),
+      sync: _PilotSyncView(controllers!.sync, this),
+      home: _PilotHomeView(controllers!.home, this),
+    );
+  }
 
   bool syncing = false;
   SyncReport customReport = const SyncReport();
+}
 
+class _PilotSessionView extends DelegatingSessionAuthActions {
+  _PilotSessionView(super.base, this._owner) : super(pulse: _owner.pulse);
+  final _PilotStore _owner;
   @override
-  SyncReport get syncReport => customReport;
+  bool get isLoading => _owner.syncing || base.isLoading;
+}
 
+class _PilotSyncView extends DelegatingSyncStatusFeed {
+  _PilotSyncView(super.base, this._owner) : super(pulse: _owner.pulse);
+  final _PilotStore _owner;
   @override
-  bool get isLoading => syncing || super.isLoading;
+  SyncReport get syncReport => _owner.customReport;
+  @override
+  bool get isLoading => _owner.syncing || base.isLoading;
+}
 
+class _PilotHomeView extends DelegatingHomeCourseworkFeed {
+  _PilotHomeView(super.base, this._owner) : super(pulse: _owner.pulse);
+  final _PilotStore _owner;
+  @override
+  bool get isLoading => _owner.syncing || base.isLoading;
   @override
   Future<bool> saveHomeFilters(HomeFilters next, int expectedEpoch) async {
-    homeFilters = next;
-    notifyListeners();
+    _owner.replaceHomeFiltersForTest(next);
     return true;
   }
 }

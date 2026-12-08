@@ -10,7 +10,6 @@ import 'package:study_assistant_mobile/src/features/assignment_list_screen.dart'
 import 'package:study_assistant_mobile/src/features/widgets/assignment_card.dart';
 import 'package:study_assistant_mobile/src/features/widgets/home_action_bar.dart';
 import 'package:journal_core/journal_core.dart';
-import 'package:study_assistant_mobile/src/services/assignment_store.dart';
 import 'package:study_assistant_mobile/src/services/local_notification_service.dart';
 import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
 import 'package:study_assistant_mobile/src/services/widget_snapshot_service.dart';
@@ -237,30 +236,43 @@ Set<String> _ids(
   now: _now,
 ).map((assignment) => assignment.id).toSet();
 
-class _ScreenStore extends AssignmentStore {
+class _ScreenStore extends TestJournalScope {
   _ScreenStore()
-    : super(
+    : super.create(
         sessionStore: SecureSessionStore(),
         notificationService: LocalNotificationService(),
         widgetSnapshotService: WidgetSnapshotService(),
-      );
-  int syncCalls = 0;
-  @override
-  Future<void> syncAssignments() async {
-    syncCalls++;
+      ) {
+    bindOverrides(
+      home: _ScopeSortHomeView(controllers!.home, this),
+      sync: _ScopeSortSyncView(controllers!.sync, this),
+    );
   }
+  int syncCalls = 0;
+}
 
+class _ScopeSortHomeView extends DelegatingHomeCourseworkFeed {
+  _ScopeSortHomeView(super.base, this._owner) : super(pulse: _owner.pulse);
+  final _ScreenStore _owner;
   @override
   Future<bool> saveHomeFilters(HomeFilters next, int expectedEpoch) async {
-    homeFilters = next;
-    notifyListeners();
+    _owner.replaceHomeFiltersForTest(next);
     return true;
+  }
+}
+
+class _ScopeSortSyncView extends DelegatingSyncStatusFeed {
+  _ScopeSortSyncView(super.base, this._owner) : super(pulse: _owner.pulse);
+  final _ScreenStore _owner;
+  @override
+  Future<void> syncAssignments() async {
+    _owner.syncCalls++;
   }
 }
 
 Future<void> _pumpScreen(
   WidgetTester tester,
-  AssignmentStore store, {
+  JournalScopeData store, {
   Size size = const Size(900, 2600),
   double scale = 1,
   ThemeData? theme,
@@ -271,12 +283,13 @@ Future<void> _pumpScreen(
   addTearDown(tester.view.resetPhysicalSize);
   addTearDown(tester.view.resetDevicePixelRatio);
   await tester.pumpWidget(
-    MaterialApp(
-      theme: theme ?? StudyAssistantTheme.light,
-      home: MediaQuery(
-        data: MediaQueryData(textScaler: TextScaler.linear(scale)),
-        child: Scaffold(
-          body: AssignmentListScreen(store: store, clock: clock),
+    JournalScope(
+      data: store,
+      child: MaterialApp(
+        theme: theme ?? StudyAssistantTheme.light,
+        home: MediaQuery(
+          data: MediaQueryData(textScaler: TextScaler.linear(scale)),
+          child: Scaffold(body: AssignmentListScreen(clock: clock)),
         ),
       ),
     ),
@@ -302,9 +315,11 @@ void main() {
     tester,
   ) async {
     final store = _ScreenStore()
-      ..syncReport = const SyncReport(
-        phase: SyncPhase.partial,
-        issues: [SyncIssue(SyncIssueKind.verificationRequired, '需要验证')],
+      ..replaceSyncReportForTest(
+        const SyncReport(
+          phase: SyncPhase.partial,
+          issues: [SyncIssue(SyncIssueKind.verificationRequired, '需要验证')],
+        ),
       );
     addTearDown(store.dispose);
     await _pumpScreen(tester, store);
@@ -1045,23 +1060,25 @@ void main() {
         final all = _cardIds(tester).toSet();
         expect(all, {'cx:work:1:2:pending', 'cx:exam:4:5:future'});
 
-        store.homeFilters = const HomeFilters(
-          type: AssignmentTypeFilter.homework,
+        store.replaceHomeFiltersForTest(
+          const HomeFilters(type: AssignmentTypeFilter.homework),
         );
-        store.notifyListeners();
+        store.publishForTest();
         await tester.pumpAndSettle();
         final homework = _cardIds(tester).toSet();
         expect(homework, {'cx:work:1:2:pending'});
 
-        store.homeFilters = const HomeFilters(type: AssignmentTypeFilter.exam);
-        store.notifyListeners();
+        store.replaceHomeFiltersForTest(
+          const HomeFilters(type: AssignmentTypeFilter.exam),
+        );
+        store.publishForTest();
         await tester.pumpAndSettle();
         final exam = _cardIds(tester).toSet();
         expect(exam, {'cx:exam:4:5:future'});
         expect(all, homework.union(exam));
 
-        store.homeFilters = const HomeFilters();
-        store.notifyListeners();
+        store.replaceHomeFiltersForTest(const HomeFilters());
+        store.publishForTest();
         await tester.pumpAndSettle();
         expect(_cardIds(tester).toSet(), all);
         expect(store.syncCalls, 0);
@@ -1098,7 +1115,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('取消'));
       await tester.pumpAndSettle();
-      expect(store.homeFilters.sortOrder, HomeSortOrder.deadlineAsc);
+      expect(store.home.homeFilters.sortOrder, HomeSortOrder.deadlineAsc);
       expect(find.text('时间近到远'), findsOneWidget);
 
       await tester.tap(find.text('搜索与筛选'));
@@ -1107,7 +1124,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('应用'));
       await tester.pumpAndSettle();
-      expect(store.homeFilters.sortOrder, HomeSortOrder.deadlineDesc);
+      expect(store.home.homeFilters.sortOrder, HomeSortOrder.deadlineDesc);
       expect(find.text('时间远到近'), findsOneWidget);
       expect(store.syncCalls, 0);
     });
@@ -1118,10 +1135,12 @@ void main() {
         final semantics = tester.ensureSemantics();
         try {
           final store = _ScreenStore()
-            ..homeFilters = const HomeFilters(
-              query: '数学',
-              type: AssignmentTypeFilter.homework,
-              deadline: AssignmentDeadlineFilter.notExpired,
+            ..replaceHomeFiltersForTest(
+              const HomeFilters(
+                query: '数学',
+                type: AssignmentTypeFilter.homework,
+                deadline: AssignmentDeadlineFilter.notExpired,
+              ),
             )
             ..replaceAssignmentsForTest([
               _work(
@@ -1157,11 +1176,11 @@ void main() {
 
           await tester.tap(find.text('时间：远到近'));
           await tester.pumpAndSettle();
-          expect(store.homeFilters.sortOrder, HomeSortOrder.deadlineDesc);
-          expect(store.homeFilters.query, '数学');
-          expect(store.homeFilters.type, AssignmentTypeFilter.homework);
+          expect(store.home.homeFilters.sortOrder, HomeSortOrder.deadlineDesc);
+          expect(store.home.homeFilters.query, '数学');
+          expect(store.home.homeFilters.type, AssignmentTypeFilter.homework);
           expect(
-            store.homeFilters.deadline,
+            store.home.homeFilters.deadline,
             AssignmentDeadlineFilter.notExpired,
           );
           expect(find.text('时间远到近'), findsOneWidget);
@@ -1175,7 +1194,7 @@ void main() {
           );
           await tester.tap(find.text('按课程'));
           await tester.pumpAndSettle();
-          expect(store.homeFilters.sortOrder, HomeSortOrder.courseName);
+          expect(store.home.homeFilters.sortOrder, HomeSortOrder.courseName);
           expect(find.text('按课程'), findsOneWidget);
           expect(store.syncCalls, 0);
         } finally {
@@ -1188,9 +1207,13 @@ void main() {
       tester,
     ) async {
       final store = _ScreenStore()
-        ..syncReport = const SyncReport(
-          phase: SyncPhase.partial,
-          issues: [SyncIssue(SyncIssueKind.network, '课程读取失败', stage: 'course')],
+        ..replaceSyncReportForTest(
+          const SyncReport(
+            phase: SyncPhase.partial,
+            issues: [
+              SyncIssue(SyncIssueKind.network, '课程读取失败', stage: 'course'),
+            ],
+          ),
         )
         ..replaceAssignmentsForTest([
           _work(
@@ -1251,7 +1274,7 @@ void main() {
       'narrow width and large text stack actions without truncating status',
       (tester) async {
         final store = _ScreenStore()
-          ..syncReport = const SyncReport(phase: SyncPhase.failed)
+          ..replaceSyncReportForTest(const SyncReport(phase: SyncPhase.failed))
           ..replaceAssignmentsForTest([
             _work(
               'w',
@@ -1338,11 +1361,16 @@ void main() {
         routes: [
           GoRoute(
             path: '/assignments',
-            builder: (context, state) => AssignmentListScreen(store: store),
+            builder: (context, state) => AssignmentListScreen(),
           ),
         ],
       );
-      await tester.pumpWidget(MaterialApp.router(routerConfig: router));
+      await tester.pumpWidget(
+        JournalScope(
+          data: store,
+          child: MaterialApp.router(routerConfig: router),
+        ),
+      );
       await tester.pumpAndSettle();
 
       expect(
@@ -1355,7 +1383,7 @@ void main() {
       expect(find.text('已筛选'), findsNothing);
       expect(find.text('时间近到远'), findsNothing);
       expect(find.text('尚未读取作业'), findsOneWidget);
-      expect(store.homeFilters, const HomeFilters());
+      expect(store.home.homeFilters, const HomeFilters());
     });
 
     testWidgets(
@@ -1378,7 +1406,7 @@ void main() {
           ]);
         addTearDown(store.dispose);
         await _pumpScreen(tester, store);
-        final index = store.homeDisplayIndex;
+        final index = store.home.homeDisplayIndex;
 
         await tester.tap(find.text('搜索与筛选'));
         await tester.pumpAndSettle();
@@ -1389,9 +1417,9 @@ void main() {
         await tester.tap(find.text('应用'));
         await tester.pumpAndSettle();
 
-        expect(store.homeFilters.type, AssignmentTypeFilter.exam);
-        expect(store.homeFilters.sortOrder, HomeSortOrder.deadlineDesc);
-        expect(identical(store.homeDisplayIndex, index), isTrue);
+        expect(store.home.homeFilters.type, AssignmentTypeFilter.exam);
+        expect(store.home.homeFilters.sortOrder, HomeSortOrder.deadlineDesc);
+        expect(identical(store.home.homeDisplayIndex, index), isTrue);
         expect(store.syncCalls, 0);
         expect(_cardIds(tester), ['cx:exam:4:5:e']);
       },
@@ -1412,14 +1440,14 @@ void main() {
         ]);
       addTearDown(store.dispose);
       await _pumpScreen(tester, store);
-      final index = store.homeDisplayIndex;
+      final index = store.home.homeDisplayIndex;
       final reads = AssignmentQuery.debugNoticeRangeReadCount;
       final indexReads = index.noticeRangeReadCount;
 
       await tester.pump(const Duration(minutes: 1));
       await tester.pumpAndSettle();
 
-      expect(identical(store.homeDisplayIndex, index), isTrue);
+      expect(identical(store.home.homeDisplayIndex, index), isTrue);
       expect(AssignmentQuery.debugNoticeRangeReadCount, reads);
       expect(index.noticeRangeReadCount, indexReads);
       expect(find.text('无年份考试通知'), findsOneWidget);
@@ -1480,9 +1508,11 @@ void main() {
         )..addFont(rootBundle.load('fonts/MaterialIcons-Regular.otf'))).load();
         final now = DateTime.utc(2026, 11, 16, 2); // Beijing 10:00
         final store = _ScreenStore()
-          ..syncReport = SyncReport(
-            phase: SyncPhase.success,
-            lastDataSuccessAt: now.subtract(const Duration(hours: 26)),
+          ..replaceSyncReportForTest(
+            SyncReport(
+              phase: SyncPhase.success,
+              lastDataSuccessAt: now.subtract(const Duration(hours: 26)),
+            ),
           )
           ..replaceAssignmentsForTest([
             _work(
@@ -1556,20 +1586,25 @@ void main() {
         );
         await tester.tap(find.byKey(const ValueKey('home-due-summary')));
         await tester.pumpAndSettle();
-        expect(store.homeFilters.deadline, AssignmentDeadlineFilter.next7Days);
+        expect(
+          store.home.homeFilters.deadline,
+          AssignmentDeadlineFilter.next7Days,
+        );
         expect(find.text('期限：7天内'), findsOneWidget);
 
         await tester.tap(find.byKey(const ValueKey('home-due-summary')));
         await tester.pumpAndSettle();
-        expect(store.homeFilters.deadline, AssignmentDeadlineFilter.all);
+        expect(store.home.homeFilters.deadline, AssignmentDeadlineFilter.all);
         expect(find.text('期限：7天内'), findsNothing);
 
         // Pure cached network error -> gentle retry directly calls syncAssignments.
-        store.syncReport = const SyncReport(
-          phase: SyncPhase.failed,
-          issues: [SyncIssue(SyncIssueKind.network, 'timeout')],
+        store.replaceSyncReportForTest(
+          const SyncReport(
+            phase: SyncPhase.failed,
+            issues: [SyncIssue(SyncIssueKind.network, 'timeout')],
+          ),
         );
-        store.notifyListeners();
+        store.publishForTest();
         await tester.pumpAndSettle();
         expect(find.text('网络暂不可用 · 重试'), findsOneWidget);
         await tester.tap(find.byKey(const ValueKey('home-sync-status')));
@@ -1582,8 +1617,7 @@ void main() {
           routes: [
             GoRoute(
               path: '/assignments',
-              builder: (_, __) =>
-                  AssignmentListScreen(store: store, clock: () => now),
+              builder: (_, __) => AssignmentListScreen(clock: () => now),
             ),
             GoRoute(
               path: '/sync',
@@ -1592,11 +1626,18 @@ void main() {
           ],
         );
         addTearDown(router.dispose);
-        store.syncReport = const SyncReport(
-          phase: SyncPhase.failed,
-          issues: [SyncIssue(SyncIssueKind.authExpired, 'expired')],
+        store.replaceSyncReportForTest(
+          const SyncReport(
+            phase: SyncPhase.failed,
+            issues: [SyncIssue(SyncIssueKind.authExpired, 'expired')],
+          ),
         );
-        await tester.pumpWidget(MaterialApp.router(routerConfig: router));
+        await tester.pumpWidget(
+          JournalScope(
+            data: store,
+            child: MaterialApp.router(routerConfig: router),
+          ),
+        );
         await tester.pumpAndSettle();
         await tester.tap(find.byKey(const ValueKey('home-sync-status')));
         await tester.pumpAndSettle();

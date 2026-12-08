@@ -7,8 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:chaoxing_client/chaoxing_client.dart';
 import 'package:study_assistant_mobile/src/local/local_assignment_repository.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
-import 'package:study_assistant_mobile/src/services/background_reminder_gateway.dart';
-import 'package:study_assistant_mobile/src/services/assignment_store.dart';
+import 'package:flutter/widgets.dart' show Listenable;
 import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
 import '../support/test_assembler.dart';
 
@@ -22,7 +21,7 @@ void main() {
     'login keeps a specific platform refusal and leaves credentials unsaved',
     () async {
       final session = _MemorySessionStore();
-      final store = JournalTestHarness.createStore(
+      final store = JournalTestHarness.createControllers(
         sessionStore: session,
         notificationService: FakeNotificationService(),
         widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -30,13 +29,13 @@ void main() {
         manageBackgroundSchedule: false,
       );
       addTearDown(store.dispose);
-      await store.loginChaoxing(
+      await store.session.loginChaoxing(
         account: 'synthetic',
         password: 'synthetic',
         agreementAccepted: true,
       );
-      expect(store.isAuthenticated, isFalse);
-      expect(store.error, '登录失败，请完成安全验证');
+      expect(store.session.isAuthenticated, isFalse);
+      expect(store.session.error, '登录失败，请完成安全验证');
       expect(session.account, isNull);
       expect(session.password, isNull);
     },
@@ -60,7 +59,7 @@ void main() {
       final session = _FailingCredentialWrite();
       const secure = FlutterSecureStorage();
       await secure.write(key: unrelatedSlot, value: base64Encode(unrelatedKey));
-      final store = JournalTestHarness.createStore(
+      final store = JournalTestHarness.createControllers(
         sessionStore: session,
         repository: repositoryRollbackFails ? _FailingLoginRollback() : null,
         notificationService: FakeNotificationService(),
@@ -69,14 +68,14 @@ void main() {
         manageBackgroundSchedule: false,
       );
       addTearDown(store.dispose);
-      await store.loginChaoxing(
+      await store.session.loginChaoxing(
         account: 'synthetic',
         password: 'fixture',
         agreementAccepted: true,
       );
-      expect(store.isAuthenticated, isFalse);
-      expect(store.account, isNull);
-      expect(store.error, contains('合成凭据写入失败'));
+      expect(store.session.isAuthenticated, isFalse);
+      expect(store.session.account, isNull);
+      expect(store.session.error, contains('合成凭据写入失败'));
       expect(await session.readChaoxingAccount(), isNull);
       expect(await session.readChaoxingPassword(), isNull);
       expect(await session.readChaoxingDisplayName(), isNull);
@@ -91,23 +90,23 @@ void main() {
 
   test('authentication returns while homework remains blocked', () async {
     final client = _BlockedClient();
-    final store = JournalTestHarness.createStore(
+    final store = JournalTestHarness.createControllers(
       sessionStore: _MemorySessionStore(),
       notificationService: FakeNotificationService(),
       widgetSnapshotService: FakeWidgetSnapshotService(),
       chaoxingClient: client,
     );
     addTearDown(store.dispose);
-    await store
+    await store.session
         .loginChaoxing(
           account: 'student',
           password: 'p',
           agreementAccepted: true,
         )
         .timeout(const Duration(milliseconds: 500));
-    expect(store.isAuthenticated, isTrue, reason: store.error);
+    expect(store.session.isAuthenticated, isTrue, reason: store.session.error);
     client.gate.complete([]);
-    await store.syncAssignments();
+    await store.sync.syncAssignments();
   });
   test(
     'foreground sync publishes an in-memory preview until persistence ends',
@@ -116,7 +115,7 @@ void main() {
       final session = _MemorySessionStore()
         ..account = 'student'
         ..password = 'p';
-      final store = JournalTestHarness.createStore(
+      final store = JournalTestHarness.createControllers(
         sessionStore: session,
         notificationService: FakeNotificationService(),
         widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -126,18 +125,18 @@ void main() {
       addTearDown(store.dispose);
       await store.restoreSession();
 
-      final syncing = store.syncAssignments();
+      final syncing = store.sync.syncAssignments();
       await client.rowsPublished.future;
-      expect(store.assignments, isEmpty);
-      expect(store.homeDisplayAssignments, hasLength(2));
-      expect(store.isHomeAssignmentPreviewOnly('cx:work:1:2:1'), isTrue);
-      expect(store.isHomeDeadlinePending('cx:work:1:2:1'), isFalse);
+      expect(store.home.assignments, isEmpty);
+      expect(store.home.homeDisplayAssignments, hasLength(2));
+      expect(store.home.isHomeAssignmentPreviewOnly('cx:work:1:2:1'), isTrue);
+      expect(store.home.isHomeDeadlinePending('cx:work:1:2:1'), isFalse);
 
       client.firstDetailPublished.complete();
       await Future<void>.delayed(const Duration(milliseconds: 120));
-      expect(store.isHomeDeadlinePending('cx:work:1:2:2'), isTrue);
+      expect(store.home.isHomeDeadlinePending('cx:work:1:2:2'), isTrue);
       expect(
-        store.homeDisplayAssignments
+        store.home.homeDisplayAssignments
             .singleWhere((item) => item.id == 'cx:work:1:2:1')
             .deadlineAt,
         isNotNull,
@@ -145,10 +144,10 @@ void main() {
 
       client.finishFetch.complete();
       await syncing;
-      expect(store.homeSyncProgress, isNull);
-      expect(store.isHomeAssignmentPreviewOnly('cx:work:1:2:1'), isFalse);
-      expect(store.isHomeDeadlinePending('cx:work:1:2:2'), isFalse);
-      expect(store.assignments, hasLength(2));
+      expect(store.home.homeSyncProgress, isNull);
+      expect(store.home.isHomeAssignmentPreviewOnly('cx:work:1:2:1'), isFalse);
+      expect(store.home.isHomeDeadlinePending('cx:work:1:2:2'), isFalse);
+      expect(store.home.assignments, hasLength(2));
     },
   );
   test('preview catalog keeps completed history and the type union', () async {
@@ -156,13 +155,14 @@ void main() {
     final session = _MemorySessionStore()
       ..account = 'student'
       ..password = 'p';
-    final store = JournalTestHarness.createStore(
+    final assembly = JournalTestHarness.assembleControllers(
       sessionStore: session,
       notificationService: FakeNotificationService(),
       widgetSnapshotService: FakeWidgetSnapshotService(),
       chaoxingClient: client,
       manageBackgroundSchedule: false,
     );
+    final store = assembly.controllers;
     addTearDown(store.dispose);
     await store.restoreSession();
     final submitted = Assignment(
@@ -175,24 +175,24 @@ void main() {
       completedAt: DateTime.now().subtract(const Duration(days: 30)),
       lastSyncedAt: DateTime.now(),
     );
-    await store.repository.mergeAndSave([submitted], completeSync: false);
+    await assembly.repository.mergeAndSave([submitted], completeSync: false);
     await store.refreshAssignments();
     expect(
-      store.homeCatalogAssignments.map((row) => row.id),
+      store.home.homeCatalogAssignments.map((row) => row.id),
       contains(submitted.id),
     );
 
     Set<String> ids(AssignmentTypeFilter type) => AssignmentQuery.filterHome(
-      store.homeCatalogAssignments,
+      store.home.homeCatalogAssignments,
       type: type,
       includeHistorical: true,
       now: DateTime.now(),
     ).map((row) => row.id).toSet();
 
-    final syncing = store.syncAssignments();
+    final syncing = store.sync.syncAssignments();
     await client.rowsPublished.future;
     expect(
-      store.homeDisplayAssignments.any((row) => row.id == submitted.id),
+      store.home.homeDisplayAssignments.any((row) => row.id == submitted.id),
       isFalse,
     );
     var all = ids(AssignmentTypeFilter.all);
@@ -219,7 +219,7 @@ void main() {
       all,
       ids(AssignmentTypeFilter.homework).union(ids(AssignmentTypeFilter.exam)),
     );
-    expect(store.assignments, hasLength(3));
+    expect(store.home.assignments, hasLength(3));
   });
   test(
     'failed journal save removes the preview and keeps old persisted data',
@@ -228,7 +228,7 @@ void main() {
       final session = _MemorySessionStore()
         ..account = 'student'
         ..password = 'p';
-      final store = JournalTestHarness.createStore(
+      final store = JournalTestHarness.createControllers(
         sessionStore: session,
         notificationService: FakeNotificationService(),
         widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -239,18 +239,18 @@ void main() {
       addTearDown(store.dispose);
       await store.restoreSession();
 
-      final syncing = store.syncAssignments();
+      final syncing = store.sync.syncAssignments();
       await client.rowsPublished.future;
-      expect(store.homeDisplayAssignments, hasLength(2));
+      expect(store.home.homeDisplayAssignments, hasLength(2));
       client.firstDetailPublished.complete();
       client.finishFetch.complete();
       await syncing;
 
-      expect(store.homeSyncProgress, isNull);
-      expect(store.homeDisplayAssignments, isEmpty);
-      expect(store.assignments, isEmpty);
-      expect(store.error, contains('disk full'));
-      expect(store.syncReport.phase, SyncPhase.failed);
+      expect(store.home.homeSyncProgress, isNull);
+      expect(store.home.homeDisplayAssignments, isEmpty);
+      expect(store.home.assignments, isEmpty);
+      expect(store.session.error, contains('disk full'));
+      expect(store.sync.syncReport.phase, SyncPhase.failed);
     },
   );
   test(
@@ -263,7 +263,7 @@ void main() {
       final session = _MemorySessionStore()
         ..account = 'student'
         ..password = 'p';
-      final store = JournalTestHarness.createStore(
+      final store = JournalTestHarness.createControllers(
         sessionStore: session,
         notificationService: FakeNotificationService(),
         widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -273,9 +273,9 @@ void main() {
       addTearDown(store.dispose);
       await store.restoreSession();
 
-      final syncing = store.syncAssignments();
+      final syncing = store.sync.syncAssignments();
       await client.rowsPublished.future;
-      expect(store.homeDisplayAssignments, isEmpty);
+      expect(store.home.homeDisplayAssignments, isEmpty);
       client.firstDetailPublished.complete();
       client.finishFetch.complete();
       await syncing;
@@ -287,15 +287,16 @@ void main() {
       final session = _MemorySessionStore()
         ..account = 'student'
         ..password = 'p';
-      final store = JournalTestHarness.createStore(
+      final assembly = JournalTestHarness.assembleControllers(
         sessionStore: session,
         notificationService: FakeNotificationService(),
         widgetSnapshotService: FakeWidgetSnapshotService(),
         manageBackgroundSchedule: false,
       );
+      final store = assembly.controllers;
       addTearDown(store.dispose);
       await store.restoreSession();
-      await store.repository.mergeAndSave([
+      await assembly.repository.mergeAndSave([
         Assignment(
           id: 'cx:work:1:2:1',
           courseName: '高等数学',
@@ -308,11 +309,11 @@ void main() {
         ),
       ], completeSync: false);
       await store.refreshAssignments();
-      expect(await store.hideAssignment('cx:work:1:2:1'), isTrue);
-      expect(store.homeDisplayAssignments, isEmpty);
+      expect(await store.home.hideAssignment('cx:work:1:2:1'), isTrue);
+      expect(store.home.homeDisplayAssignments, isEmpty);
 
       final client = _PreviewSyncClient(firstStatus: 'returned');
-      final previewStore = JournalTestHarness.createStore(
+      final previewStore = JournalTestHarness.createControllers(
         sessionStore: session,
         notificationService: FakeNotificationService(),
         widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -321,10 +322,10 @@ void main() {
       );
       addTearDown(previewStore.dispose);
       await previewStore.restoreSession();
-      final syncing = previewStore.syncAssignments();
+      final syncing = previewStore.sync.syncAssignments();
       await client.rowsPublished.future;
       expect(
-        previewStore.homeDisplayAssignments.any(
+        previewStore.home.homeDisplayAssignments.any(
           (item) => item.id == 'cx:work:1:2:1',
         ),
         isFalse,
@@ -333,7 +334,7 @@ void main() {
       client.finishFetch.complete();
       await syncing;
       expect(
-        previewStore.homeDisplayAssignments.any(
+        previewStore.home.homeDisplayAssignments.any(
           (item) => item.id == 'cx:work:1:2:1',
         ),
         isFalse,
@@ -343,31 +344,39 @@ void main() {
   test(
     'login marks session authenticated even when first assignment sync fails',
     () async {
-      final store = JournalTestHarness.createStore(
-        sessionStore: _MemorySessionStore(),
+      final sessionStore = _MemorySessionStore();
+      final store = JournalTestHarness.createControllers(
+        sessionStore: sessionStore,
         notificationService: FakeNotificationService(),
         widgetSnapshotService: FakeWidgetSnapshotService(),
         chaoxingClient: _LoginOnlyChaoxingClient(),
       );
       addTearDown(store.dispose);
 
-      await store.loginChaoxing(
+      await store.session.loginChaoxing(
         account: 'student',
         password: 'password',
         agreementAccepted: true,
       );
 
-      expect(store.isAuthenticated, isTrue, reason: store.error);
-      expect(store.account, 'student');
-      expect(store.profileDisplayName, '李雷');
-      expect(store.profileAvatarUrl, 'https://photo.chaoxing.com/p/998877_160');
-      expect(await store.sessionStore.readChaoxingDisplayName(), '李雷');
       expect(
-        await store.sessionStore.readChaoxingAvatarUrl(),
+        store.session.isAuthenticated,
+        isTrue,
+        reason: store.session.error,
+      );
+      expect(store.session.account, 'student');
+      expect(store.session.profileDisplayName, '李雷');
+      expect(
+        store.session.profileAvatarUrl,
         'https://photo.chaoxing.com/p/998877_160',
       );
-      await store.syncAssignments();
-      expect(store.error, contains('同步'));
+      expect(await sessionStore.readChaoxingDisplayName(), '李雷');
+      expect(
+        await sessionStore.readChaoxingAvatarUrl(),
+        'https://photo.chaoxing.com/p/998877_160',
+      );
+      await store.sync.syncAssignments();
+      expect(store.session.error, contains('同步'));
     },
   );
 
@@ -388,7 +397,7 @@ void main() {
       'restores account after upgrade from ${credentials.keys.join(",")}',
       () async {
         TestStorageSeeder.seedSecureStorage({...credentials});
-        final store = JournalTestHarness.createStore(
+        final store = JournalTestHarness.createControllers(
           sessionStore: SecureSessionStore(),
           notificationService: FakeNotificationService(),
           widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -396,13 +405,13 @@ void main() {
         addTearDown(store.dispose);
         await store.restoreSession();
         expect(
-          store.isAuthenticated,
+          store.session.isAuthenticated,
           credentials.containsKey('chaoxingAccount'),
         );
-        expect(store.account, credentials['chaoxingAccount']);
+        expect(store.session.account, credentials['chaoxingAccount']);
         expect(await const FlutterSecureStorage().readAll(), {
-          if (store.isAuthenticated) 'chaoxingAccount': 'student',
-          if (store.isAuthenticated) 'chaoxingPassword': 'p',
+          if (store.session.isAuthenticated) 'chaoxingAccount': 'student',
+          if (store.session.isAuthenticated) 'chaoxingPassword': 'p',
         });
       },
     );
@@ -412,7 +421,7 @@ void main() {
     final sessionStore = _MemorySessionStore()
       ..account = 'student'
       ..password = 'password';
-    final store = JournalTestHarness.createStore(
+    final store = JournalTestHarness.createControllers(
       sessionStore: sessionStore,
       notificationService: FakeNotificationService(),
       widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -421,9 +430,9 @@ void main() {
     addTearDown(store.dispose);
     await store.restoreSession();
 
-    await store.syncAssignments();
+    await store.sync.syncAssignments();
 
-    expect(store.profileDisplayName, '郜小展');
+    expect(store.session.profileDisplayName, '郜小展');
     expect(await sessionStore.readChaoxingDisplayName(), '郜小展');
     expect(
       await sessionStore.readChaoxingAvatarUrl(),
@@ -432,7 +441,8 @@ void main() {
   });
 
   group('post-login sync', () {
-    late AssignmentStore store;
+    late LocalJournalAssembly assembly;
+    late JournalControllers store;
     late _MemorySessionStore session;
     late List<String> courseReads;
     late List<String> detailReads;
@@ -456,7 +466,7 @@ void main() {
                 case '/v11/loginregister':
                   body = {'status': true};
                 case '/mycourse/backclazzdata':
-                  restoredIds = store.assignments
+                  restoredIds = store.home.assignments
                       .map((assignment) => assignment.id)
                       .toSet();
                   body = {
@@ -519,7 +529,7 @@ void main() {
             },
           ),
         );
-      store = JournalTestHarness.createStore(
+      assembly = JournalTestHarness.assembleControllers(
         sessionStore: session,
         notificationService: FakeNotificationService(),
         widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -532,6 +542,7 @@ void main() {
         clock: () => now,
         manageBackgroundSchedule: false,
       );
+      store = assembly.controllers;
       addTearDown(store.dispose);
     });
 
@@ -540,36 +551,49 @@ void main() {
       detailReads.clear();
       final synced = Completer<void>();
       var sawRunning = false;
+      final merged = Listenable.merge(<Listenable>[
+        store.sync.listenable,
+        store.session.isBusyListenable,
+      ]);
       void watchSync() {
-        sawRunning = sawRunning || store.syncReport.phase == SyncPhase.running;
-        if (sawRunning && !store.isLoading) {
-          store.removeListener(watchSync);
+        sawRunning =
+            sawRunning || store.sync.syncReport.phase == SyncPhase.running;
+        if (sawRunning && !store.session.isLoading) {
+          merged.removeListener(watchSync);
           synced.complete();
         }
       }
 
-      store.addListener(watchSync);
-      await store.loginChaoxing(
+      merged.addListener(watchSync);
+      await store.session.loginChaoxing(
         account: account,
         password: 'synthetic',
         agreementAccepted: true,
       );
-      expect(store.isAuthenticated, isTrue, reason: store.error);
-      expect(store.account, account);
+      expect(
+        store.session.isAuthenticated,
+        isTrue,
+        reason: store.session.error,
+      );
+      expect(store.session.account, account);
       await synced.future;
-      expect(store.syncReport.phase, SyncPhase.success, reason: store.error);
+      expect(
+        store.sync.syncReport.phase,
+        SyncPhase.success,
+        reason: store.session.error,
+      );
     }
 
     Future<void> expectFullSync(
       String currentWorkId,
       String archivedWorkId,
     ) async {
-      expect(store.syncReport.syncScope, AssignmentSyncScope.all);
+      expect(store.sync.syncReport.syncScope, AssignmentSyncScope.all);
       expect(courseReads, unorderedEquals(['1', '3']));
       expect(detailReads, unorderedEquals([currentWorkId, archivedWorkId]));
-      expect(store.syncReport.reusedWorkDetails, 0);
+      expect(store.sync.syncReport.reusedWorkDetails, 0);
       expect(
-        (await store.repository.loadJournal()).map((item) => item.id),
+        (await assembly.repository.loadJournal()).map((item) => item.id),
         unorderedEquals([
           'cx:work:1:2:$currentWorkId',
           'cx:work:3:4:$archivedWorkId',
@@ -583,14 +607,14 @@ void main() {
         await login('synthetic-b');
         await expectFullSync('19', '20');
         expect(
-          (await store.repository.loadSyncWatermarks(
+          (await assembly.repository.loadSyncWatermarks(
             'synthetic-b',
           )).courses.keys,
           unorderedEquals(['1:2', '3:4']),
         );
 
-        await store.logout();
-        expect(store.isAuthenticated, isFalse);
+        await store.session.logout();
+        expect(store.session.isAuthenticated, isFalse);
         await login('synthetic-b');
         await expectFullSync('19', '20');
       },
@@ -602,8 +626,8 @@ void main() {
         session.account = 'synthetic-a';
         session.password = 'synthetic';
         await store.restoreSession();
-        expect(store.account, 'synthetic-a');
-        expect(store.assignments, isEmpty);
+        expect(store.session.account, 'synthetic-a');
+        expect(store.home.assignments, isEmpty);
 
         await login('synthetic-a');
         await expectFullSync('9', '10');
@@ -629,37 +653,37 @@ void main() {
         await login('synthetic-a');
         now = now.add(const Duration(minutes: 15));
         await login('synthetic-a');
-        expect(store.syncReport.syncScope, AssignmentSyncScope.current);
+        expect(store.sync.syncReport.syncScope, AssignmentSyncScope.current);
         expect(courseReads, everyElement('1'));
         expect(detailReads, isEmpty);
-        expect(store.syncReport.reusedWorkDetails, 1);
+        expect(store.sync.syncReport.reusedWorkDetails, 1);
 
-        await store.syncAssignmentsForTrigger(
+        await store.syncController.syncAssignmentsForTrigger(
           BackgroundSyncTrigger.foregroundDue,
         );
         expect(detailReads, isEmpty);
-        expect(store.syncReport.reusedWorkDetails, 1);
+        expect(store.sync.syncReport.reusedWorkDetails, 1);
 
-        await store.syncAssignments();
-        expect(store.syncReport.syncScope, AssignmentSyncScope.current);
+        await store.sync.syncAssignments();
+        expect(store.sync.syncReport.syncScope, AssignmentSyncScope.current);
         expect(courseReads, everyElement('1'));
         expect(detailReads, isEmpty);
-        expect(store.syncReport.reusedWorkDetails, 1);
+        expect(store.sync.syncReport.reusedWorkDetails, 1);
 
-        await store.syncDeepCheck();
+        await store.sync.syncDeepCheck();
         expect(detailReads, ['9']);
-        expect(store.syncReport.reusedWorkDetails, 0);
+        expect(store.sync.syncReport.reusedWorkDetails, 0);
 
-        final savedIds = (await store.repository.loadJournal())
+        final savedIds = (await assembly.repository.loadJournal())
             .map((item) => item.id)
             .toList();
         directoryStatus = 302;
-        await store.syncDeepCheck();
-        expect(store.syncReport.phase, SyncPhase.failed);
-        expect(store.syncReport.issues.single.httpStatus, 302);
-        expect(store.syncReport.courseListShape?.isRedirect, isTrue);
+        await store.sync.syncDeepCheck();
+        expect(store.sync.syncReport.phase, SyncPhase.failed);
+        expect(store.sync.syncReport.issues.single.httpStatus, 302);
+        expect(store.sync.syncReport.courseListShape?.isRedirect, isTrue);
         expect(
-          (await store.repository.loadJournal()).map((item) => item.id),
+          (await assembly.repository.loadJournal()).map((item) => item.id),
           savedIds,
         );
       },
@@ -670,7 +694,7 @@ void main() {
     'login and quick refresh skip task-engine probing while deep check keeps it',
     () async {
       final client = _LoginProbeClient();
-      final store = JournalTestHarness.createStore(
+      final store = JournalTestHarness.createControllers(
         sessionStore: _MemorySessionStore(),
         notificationService: FakeNotificationService(),
         widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -678,7 +702,7 @@ void main() {
       );
       addTearDown(store.dispose);
 
-      await store.loginChaoxing(
+      await store.session.loginChaoxing(
         account: 'student',
         password: 'password',
         agreementAccepted: true,
@@ -686,10 +710,10 @@ void main() {
       await pumpEventQueue();
       expect(client.lastEnableTaskEngineProbe, isFalse);
 
-      await store.syncAssignments();
+      await store.sync.syncAssignments();
       expect(client.lastEnableTaskEngineProbe, isFalse);
 
-      await store.syncDeepCheck();
+      await store.sync.syncDeepCheck();
       expect(client.lastEnableTaskEngineProbe, isTrue);
     },
   );

@@ -30,16 +30,19 @@ void main() {
   testWidgets('home restores journal heading without losing sync actions', (
     t,
   ) async {
-    final s = JournalTestHarness.createStore(
+    final s = JournalTestHarness.createControllers(
       sessionStore: SecureSessionStore(),
       notificationService: LocalNotificationService(),
       widgetSnapshotService: WidgetSnapshotService(),
     );
     addTearDown(s.dispose);
     await t.pumpWidget(
-      MaterialApp(
-        theme: StudyAssistantTheme.light,
-        home: Scaffold(body: AssignmentListScreen(store: s)),
+      JournalScope(
+        data: s,
+        child: MaterialApp(
+          theme: StudyAssistantTheme.light,
+          home: Scaffold(body: AssignmentListScreen()),
+        ),
       ),
     );
     expect(find.text('课业手记'), findsOneWidget);

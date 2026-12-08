@@ -6,12 +6,11 @@ import 'package:study_assistant_mobile/src/app/app_shell.dart';
 import 'package:study_assistant_mobile/src/features/assignment_list_screen.dart';
 import 'package:study_assistant_mobile/src/local/local_assignment_repository.dart';
 import 'package:journal_core/journal_core.dart';
-import 'package:study_assistant_mobile/src/services/assignment_store.dart';
 import '../support/test_assembler.dart';
 
-class _Store extends AssignmentStore {
+class _Store extends TestJournalScope {
   _Store()
-    : super(
+    : super.create(
         sessionStore: FakeSecureSessionStore(account: 'A', displayName: '测试姓名'),
         notificationService: FakeNotificationService(),
         widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -254,18 +253,18 @@ void main() {
         await store.restoreSession();
 
         // Inject 2B manual deadlines: manualOnly stays manual, takeover & takeover-none get reconciled.
-        await store.setManualDeadline(
+        await store.home.setManualDeadline(
           manualOnlyWork,
           DateTime.utc(2026, 12, 28, 12, 0), // 2026-12-28 20:00 BJT
         );
-        await store.setManualDeadline(
+        await store.home.setManualDeadline(
           officialTakeover.copyWith(
             deadlineTrusted: false,
             clearDeadlineAt: true,
           ),
           DateTime.utc(2026, 12, 29, 8, 0),
         );
-        await store.setManualDeadline(
+        await store.home.setManualDeadline(
           officialNoDeadline.copyWith(deadlineTrusted: false),
           DateTime.utc(2026, 12, 29, 8, 0),
         );
@@ -298,11 +297,11 @@ void main() {
         ];
 
         final result = TodoCopyFormatter.formatNext7Days(
-          store.homeCatalogAssignments,
+          store.home.homeCatalogAssignments,
           manualEntries: manualEntries,
           now: now,
-          index: store.homeDisplayIndex,
-          coursework: store.courseworkState,
+          index: store.home.homeDisplayIndex,
+          coursework: store.home.courseworkState,
         );
 
         expect(result.isEmpty, isFalse);
@@ -419,9 +418,8 @@ void main() {
           routes: [
             GoRoute(
               path: '/assignments',
-              builder: (_, __) => Scaffold(
-                body: AssignmentListScreen(store: store, clock: () => now),
-              ),
+              builder: (_, __) =>
+                  Scaffold(body: AssignmentListScreen(clock: () => now)),
             ),
             GoRoute(
               path: '/sync',
@@ -432,9 +430,12 @@ void main() {
         addTearDown(router.dispose);
 
         await tester.pumpWidget(
-          MaterialApp.router(
-            theme: StudyAssistantTheme.light,
-            routerConfig: router,
+          JournalScope(
+            data: store,
+            child: MaterialApp.router(
+              theme: StudyAssistantTheme.light,
+              routerConfig: router,
+            ),
           ),
         );
         await tester.pumpAndSettle();
@@ -463,9 +464,12 @@ void main() {
           ),
         ]);
         await tester.pumpWidget(
-          MaterialApp.router(
-            theme: StudyAssistantTheme.light,
-            routerConfig: router,
+          JournalScope(
+            data: store,
+            child: MaterialApp.router(
+              theme: StudyAssistantTheme.light,
+              routerConfig: router,
+            ),
           ),
         );
         await tester.pumpAndSettle();

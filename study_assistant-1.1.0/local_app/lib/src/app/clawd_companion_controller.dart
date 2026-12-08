@@ -3,8 +3,11 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 
 import 'package:journal_core/journal_core.dart';
-import 'assignment_store.dart';
-import 'interaction_feedback_service.dart';
+import '../domain/scope/sync_status_feed.dart' show ClawdSyncNoticeSource;
+import '../services/interaction_feedback_service.dart';
+import 'journal_tokens.dart';
+
+export '../domain/scope/sync_status_feed.dart' show ClawdSyncNoticeSource;
 
 enum JournalPixelBuddyMood { idle, syncing, dueToday, allClear }
 
@@ -232,15 +235,17 @@ class ClawdCompanionController extends ChangeNotifier {
     this.onAction,
   }) : _clock = clock ?? DateTime.now;
 
-  static const Duration comboWindow = Duration(milliseconds: 1200);
-  static const Duration defaultBubbleDuration = Duration(milliseconds: 2500);
+  static const Duration comboWindow = ClawdCompanionDurations.comboWindow;
+  static const Duration defaultBubbleDuration =
+      ClawdCompanionDurations.defaultBubble;
   static const Duration proactiveCooldown = Duration(minutes: 15);
-  static const Duration syncFrameInterval = Duration(milliseconds: 180);
+  static const Duration syncFrameInterval =
+      ClawdCompanionDurations.syncFrameInterval;
 
   /// Single source of truth for whether store sync/warning state should block
   /// interactive Clawd combos/bubbles across AppShell and primary tabs.
   static bool resolveHasBlockingSyncNotice(
-    AssignmentStore store, {
+    ClawdSyncNoticeSource store, {
     bool localBusy = false,
   }) {
     final isSyncing =
@@ -316,13 +321,13 @@ class ClawdCompanionController extends ChangeNotifier {
   static Duration durationForTransientPose(ClawdTransientPose pose) =>
       switch (pose) {
         ClawdTransientPose.none => Duration.zero,
-        ClawdTransientPose.wave => const Duration(milliseconds: 420),
-        ClawdTransientPose.doubleStar => const Duration(milliseconds: 460),
-        ClawdTransientPose.tsundere => const Duration(milliseconds: 520),
-        ClawdTransientPose.petting => const Duration(milliseconds: 620),
-        ClawdTransientPose.grabbed => const Duration(milliseconds: 560),
-        ClawdTransientPose.landing => const Duration(milliseconds: 280),
-        ClawdTransientPose.cheer => const Duration(milliseconds: 440),
+        ClawdTransientPose.wave => ClawdCompanionDurations.poseWave,
+        ClawdTransientPose.doubleStar => ClawdCompanionDurations.poseDoubleStar,
+        ClawdTransientPose.tsundere => ClawdCompanionDurations.poseTsundere,
+        ClawdTransientPose.petting => ClawdCompanionDurations.posePetting,
+        ClawdTransientPose.grabbed => ClawdCompanionDurations.poseGrabbed,
+        ClawdTransientPose.landing => ClawdCompanionDurations.poseLanding,
+        ClawdTransientPose.cheer => ClawdCompanionDurations.poseCheer,
       };
 
   final ValueNotifier<int> syncTick = ValueNotifier<int>(0);
@@ -562,7 +567,7 @@ class ClawdCompanionController extends ChangeNotifier {
       _proactiveDelayTimer = null;
       return;
     }
-    _proactiveDelayTimer ??= Timer(const Duration(milliseconds: 3200), () {
+    _proactiveDelayTimer ??= Timer(ClawdCompanionDurations.proactiveDelay, () {
       _proactiveDelayTimer = null;
       maybeEmitProactiveBubble();
     });
@@ -760,7 +765,7 @@ class ClawdCompanionController extends ChangeNotifier {
       text: _pickLine(const ['噗咚，安全着陆！', '脚碰到纸面啦', '站稳了，把爪子收好', '一小跳，回到手记边上']),
       tab: (_latestSnapshot?.tab) ?? _lastVisitedTab,
       isTsundere: false,
-      duration: const Duration(milliseconds: 1800),
+      duration: ClawdCompanionDurations.landingBubble,
     );
   }
 

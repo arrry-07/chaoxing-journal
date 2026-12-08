@@ -22,28 +22,34 @@ import '../app/journal.dart';
 import '../app/journal_motion.dart';
 import '../app/transient_feedback.dart';
 import 'package:journal_core/journal_core.dart';
-import '../services/app_update_service.dart';
-import '../services/assignment_store.dart';
-import '../services/campus_store.dart';
-import '../services/clawd_companion_controller.dart';
-import '../services/external_link_service.dart';
-import '../services/interaction_feedback_service.dart';
+import '../app/clawd_companion_controller.dart';
+import '../domain/scope/journal_scope.dart';
 
 class ProfileScreen extends StatefulWidget {
   const ProfileScreen({
     super.key,
-    required this.store,
+    this.session,
+    this.display,
+    this.sync,
+    this.cloudSync,
+    this.courses,
+    this.notebook,
+    this.campusController,
     this.updateService,
     this.externalLinkService,
-    this.campusStore,
   });
 
   static const _githubUrl = AppUpdateService.repositoryUrl;
 
-  final AssignmentStore store;
+  final SessionAuthActions? session;
+  final DisplayPreferencesActions? display;
+  final SyncStatusFeed? sync;
+  final CloudSyncActions? cloudSync;
+  final CourseCatalogActions? courses;
+  final ManualNotebookActions? notebook;
+  final CampusController? campusController;
   final AppUpdateService? updateService;
   final ExternalLinkService? externalLinkService;
-  final CampusStore? campusStore;
 
   @override
   State<ProfileScreen> createState() => _ProfileScreenState();
@@ -51,6 +57,13 @@ class ProfileScreen extends StatefulWidget {
 
 class _ProfileScreenState extends State<ProfileScreen>
     with WidgetsBindingObserver {
+  SessionAuthActions? _sessionRef;
+  DisplayPreferencesActions? _displayRef;
+  SyncStatusFeed? _syncRef;
+  CloudSyncActions? _cloudSyncRef;
+  CourseCatalogActions? _coursesRef;
+  ManualNotebookActions? _notebookRef;
+  Listenable? _boundListenable;
   ClawdCompanionController? _clawdController;
   ClawdCompanionController? _localClawdController;
   final GlobalKey _cameoKey = GlobalKey();
@@ -65,8 +78,82 @@ class _ProfileScreenState extends State<ProfileScreen>
   bool _tickerEnabled = true;
   bool _isCurrentRoute = true;
   bool _reducedMotion = false;
-  late int _lastAccountEpoch;
+  int _lastAccountEpoch = 0;
   String? _lastAccount;
+
+  SessionAuthActions get _session =>
+      _sessionRef ?? widget.session ?? JournalScope.readSessionOf(context);
+  DisplayPreferencesActions get _display =>
+      _displayRef ?? widget.display ?? JournalScope.readDisplayOf(context);
+  SyncStatusFeed get _sync =>
+      _syncRef ?? widget.sync ?? JournalScope.readSyncOf(context);
+  CloudSyncActions get _cloudSync =>
+      _cloudSyncRef ??
+      widget.cloudSync ??
+      JournalScope.readCloudSyncOf(context);
+  CourseCatalogActions get _courses =>
+      _coursesRef ?? widget.courses ?? JournalScope.readCoursesOf(context);
+  ManualNotebookActions get _notebook =>
+      _notebookRef ?? widget.notebook ?? JournalScope.readNotebookOf(context);
+
+  bool _bindDependencies({required bool subscribeContext}) {
+    final nextSession =
+        widget.session ??
+        (subscribeContext
+            ? JournalScope.sessionOf(context)
+            : JournalScope.readSessionOf(context));
+    final nextDisplay =
+        widget.display ??
+        (subscribeContext
+            ? JournalScope.displayOf(context)
+            : JournalScope.readDisplayOf(context));
+    final nextSync =
+        widget.sync ??
+        (subscribeContext
+            ? JournalScope.syncOf(context)
+            : JournalScope.readSyncOf(context));
+    final nextCloudSync =
+        widget.cloudSync ??
+        (subscribeContext
+            ? JournalScope.cloudSyncOf(context)
+            : JournalScope.readCloudSyncOf(context));
+    final nextCourses =
+        widget.courses ??
+        (subscribeContext
+            ? JournalScope.coursesOf(context)
+            : JournalScope.readCoursesOf(context));
+    final nextNotebook =
+        widget.notebook ??
+        (subscribeContext
+            ? JournalScope.notebookOf(context)
+            : JournalScope.readNotebookOf(context));
+    final changed =
+        _boundListenable == null ||
+        !identical(_sessionRef, nextSession) ||
+        !identical(_displayRef, nextDisplay) ||
+        !identical(_syncRef, nextSync) ||
+        !identical(_cloudSyncRef, nextCloudSync) ||
+        !identical(_coursesRef, nextCourses) ||
+        !identical(_notebookRef, nextNotebook);
+    if (!changed) return false;
+    _boundListenable?.removeListener(_onStoreChanged);
+    _sessionRef = nextSession;
+    _displayRef = nextDisplay;
+    _syncRef = nextSync;
+    _cloudSyncRef = nextCloudSync;
+    _coursesRef = nextCourses;
+    _notebookRef = nextNotebook;
+    _boundListenable = Listenable.merge(<Listenable>[
+      nextSession.contextListenable,
+      nextSession.isBusyListenable,
+      nextDisplay.displayListenable,
+      nextSync.listenable,
+      nextCloudSync.listenable,
+      nextCourses.listenable,
+      nextNotebook.listenable,
+    ])..addListener(_onStoreChanged);
+    return true;
+  }
 
   ClawdCompanionController _ensureClawdController() {
     if (_clawdController != null) return _clawdController!;
@@ -137,21 +224,21 @@ class _ProfileScreenState extends State<ProfileScreen>
   }
 
   void _onStoreChanged() {
-    if (_lastAccountEpoch != widget.store.accountEpoch ||
-        _lastAccount != widget.store.account) {
-      _lastAccountEpoch = widget.store.accountEpoch;
-      _lastAccount = widget.store.account;
+    if (_lastAccountEpoch != _session.accountEpoch ||
+        _lastAccount != _session.account) {
+      _lastAccountEpoch = _session.accountEpoch;
+      _lastAccount = _session.account;
       _localClawdController?.resetForAccountChange();
     }
     _syncClawdEnvironment();
   }
 
   ClawdPageContextSnapshot _buildProfileSnapshot() {
-    final activeAgendaCount = store.notebook.entries
+    final activeAgendaCount = _notebook.notebook.entries
         .where((e) => !e.done)
         .length;
-    final followedCourses = store.courses
-        .where((c) => store.follows(c.key))
+    final followedCourses = _courses.courses
+        .where((c) => _courses.follows(c.key))
         .length;
     return ClawdPageContextSnapshot(
       tab: ClawdPrimaryTab.profile,
@@ -166,13 +253,14 @@ class _ProfileScreenState extends State<ProfileScreen>
     final isSharedController = !identical(controller, _localClawdController);
     if (isSharedController && !_isCurrentRoute) return;
     final busy =
-        widget.store.isLoading ||
-        widget.store.syncReport.phase == SyncPhase.running;
+        _session.isLoading ||
+        _sync.isLoading ||
+        _sync.syncReport.phase == SyncPhase.running;
     final hasError = ClawdCompanionController.resolveHasBlockingSyncNotice(
-      widget.store,
+      _sync,
     );
     controller.updateEnvironment(
-      displayPrefs: widget.store.display,
+      displayPrefs: _display.display,
       appResumed: _appResumed,
       tickerEnabled: isSharedController ? null : _tickerEnabled,
       reducedMotion: _reducedMotion,
@@ -189,9 +277,9 @@ class _ProfileScreenState extends State<ProfileScreen>
     _appResumed =
         (WidgetsBinding.instance.lifecycleState ?? AppLifecycleState.resumed) ==
         AppLifecycleState.resumed;
-    _lastAccountEpoch = widget.store.accountEpoch;
-    _lastAccount = widget.store.account;
-    widget.store.addListener(_onStoreChanged);
+    _bindDependencies(subscribeContext: false);
+    _lastAccountEpoch = _session.accountEpoch;
+    _lastAccount = _session.account;
     _scrollController.addListener(_onScroll);
     WidgetsBinding.instance.addObserver(this);
   }
@@ -199,6 +287,14 @@ class _ProfileScreenState extends State<ProfileScreen>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    final rebound = _bindDependencies(subscribeContext: true);
+    if (rebound &&
+        (_lastAccountEpoch != _session.accountEpoch ||
+            _lastAccount != _session.account)) {
+      _lastAccountEpoch = _session.accountEpoch;
+      _lastAccount = _session.account;
+      _localClawdController?.resetForAccountChange();
+    }
     _isCurrentRoute = ModalRoute.of(context)?.isCurrent ?? true;
     _tickerEnabled = TickerMode.valuesOf(context).enabled;
     _reducedMotion = JournalMotion.isReducedMotion(context);
@@ -211,11 +307,9 @@ class _ProfileScreenState extends State<ProfileScreen>
   @override
   void didUpdateWidget(covariant ProfileScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.store != widget.store) {
-      oldWidget.store.removeListener(_onStoreChanged);
-      _lastAccountEpoch = widget.store.accountEpoch;
-      _lastAccount = widget.store.account;
-      widget.store.addListener(_onStoreChanged);
+    if (_bindDependencies(subscribeContext: false)) {
+      _lastAccountEpoch = _session.accountEpoch;
+      _lastAccount = _session.account;
       _localClawdController?.resetForAccountChange();
       _syncClawdEnvironment();
     }
@@ -233,7 +327,8 @@ class _ProfileScreenState extends State<ProfileScreen>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
-    widget.store.removeListener(_onStoreChanged);
+    _boundListenable?.removeListener(_onStoreChanged);
+    _boundListenable = null;
     _scrollController.removeListener(_onScroll);
     _scrollController.dispose();
     _scrollOffset.dispose();
@@ -242,27 +337,28 @@ class _ProfileScreenState extends State<ProfileScreen>
     super.dispose();
   }
 
-  AssignmentStore get store => widget.store;
   AppUpdateService? get updateService => widget.updateService;
   ExternalLinkService? get externalLinkService => widget.externalLinkService;
   static const _githubUrl = ProfileScreen._githubUrl;
 
   @override
   Widget build(BuildContext context) {
+    final campusController =
+        widget.campusController ?? JournalScope.maybeCampusOf(context);
     return AnimatedBuilder(
-      animation: store,
+      animation: _boundListenable!,
       builder: (context, _) {
         final journal = Journal.of(context);
-        final activeAgendaCount = store.notebook.entries
+        final activeAgendaCount = _notebook.notebook.entries
             .where((e) => !e.done)
             .length;
         final doneAgendaCount =
-            store.notebook.entries.length - activeAgendaCount;
-        final followedCourses = store.courses
-            .where((c) => store.follows(c.key))
+            _notebook.notebook.entries.length - activeAgendaCount;
+        final followedCourses = _courses.courses
+            .where((c) => _courses.follows(c.key))
             .length;
         final controller = _ensureClawdController();
-        final showCameo = store.display.showClawdOnSecondaryTabs;
+        final showCameo = _display.display.showClawdOnSecondaryTabs;
         final profileSnapshot = ClawdPageContextSnapshot(
           tab: ClawdPrimaryTab.profile,
           followedCourseCount: followedCourses,
@@ -294,9 +390,9 @@ class _ProfileScreenState extends State<ProfileScreen>
                 padding: EdgeInsets.zero,
                 children: [
                   _ProfileHeader(
-                    displayName: store.profileDisplayName,
-                    avatarUrl: store.profileAvatarUrl,
-                    accountLabel: _maskAccount(store.account),
+                    displayName: _session.profileDisplayName,
+                    avatarUrl: _session.profileAvatarUrl,
+                    accountLabel: _maskAccount(_session.account),
                     titleRowKey: _titleRowKey,
                     titleTrailing: showCameo
                         ? ValueListenableBuilder<double>(
@@ -335,15 +431,15 @@ class _ProfileScreenState extends State<ProfileScreen>
                                 JournalGroupTile(
                                   icon: Icons.school_rounded,
                                   title: '我的课程',
-                                  subtitle: store.courses.isEmpty
+                                  subtitle: _courses.courses.isEmpty
                                       ? '暂无课程，前往查看与同步'
-                                      : '已同步 ${store.courses.length} 门课程',
+                                      : '已同步 ${_courses.courses.length} 门课程',
                                   onTap: () => context.push('/courses'),
                                 ),
                               ],
                             ),
                             const SizedBox(height: JournalSpacing.md),
-                            if (widget.campusStore case final campus?)
+                            if (campusController case final campus?)
                               ListenableBuilder(
                                 listenable: campus,
                                 builder: (context, _) => JournalFeatureCard(
@@ -373,7 +469,7 @@ class _ProfileScreenState extends State<ProfileScreen>
                               ),
                             const SizedBox(height: JournalSpacing.md),
                             AppearanceControls(
-                              store: store,
+                              display: _display,
                               onMore: () {
                                 final router = GoRouter.maybeOf(context);
                                 if (router != null) {
@@ -384,8 +480,9 @@ class _ProfileScreenState extends State<ProfileScreen>
                                     rootNavigator: true,
                                   ).push(
                                     MaterialPageRoute<void>(
-                                      builder: (_) =>
-                                          DisplaySettingsScreen(store: store),
+                                      builder: (_) => DisplaySettingsScreen(
+                                        display: _display,
+                                      ),
                                     ),
                                   );
                                 }
@@ -401,16 +498,19 @@ class _ProfileScreenState extends State<ProfileScreen>
                                   icon: Icons.library_books_rounded,
                                   title: '课程通知与章节',
                                   subtitle:
-                                      store.courseNotices.items.isEmpty &&
-                                          store.courseChapters.byCourse.isEmpty
+                                      _courses.courseNotices.items.isEmpty &&
+                                          _courses
+                                              .courseChapters
+                                              .byCourse
+                                              .isEmpty
                                       ? '手动查看课程通知与章节任务点进度'
-                                      : '未读通知 ${store.unreadCourseNoticeCount} 条 · 待完成小节 ${store.pendingChapterSectionCount} 处',
+                                      : '未读通知 ${_courses.unreadCourseNoticeCount} 条 · 待完成小节 ${_courses.pendingChapterSectionCount} 处',
                                   onTap: () => context.push('/course-hub'),
                                 ),
                                 JournalGroupTile(
                                   icon: Icons.event_note_rounded,
                                   title: '个人待办与考试',
-                                  subtitle: store.notebook.entries.isEmpty
+                                  subtitle: _notebook.notebook.entries.isEmpty
                                       ? '手动记录待办与考试'
                                       : '进行中 $activeAgendaCount 项 · 已完成 $doneAgendaCount 项',
                                   onTap: () => context.push('/agenda'),
@@ -447,7 +547,7 @@ class _ProfileScreenState extends State<ProfileScreen>
                                   icon: Icons.inventory_2_rounded,
                                   title: '学习记录',
                                   subtitle:
-                                      '${store.localRecordGroups.length} 项课业 · ${store.changes.length} 条变化',
+                                      '${_courses.localRecordGroups.length} 项课业 · ${_sync.changes.length} 条变化',
                                   onTap: () => context.push('/profile/records'),
                                 ),
                                 JournalGroupTile(
@@ -460,7 +560,7 @@ class _ProfileScreenState extends State<ProfileScreen>
                                   icon: Icons.cloud_sync_rounded,
                                   title: '待办云同步',
                                   subtitle: cloudSyncEntrySummary(
-                                    store.cloudSyncState,
+                                    _cloudSync.cloudSyncState,
                                   ),
                                   onTap: () =>
                                       context.push('/settings/cloud-sync'),
@@ -530,7 +630,7 @@ class _ProfileScreenState extends State<ProfileScreen>
                                           tooltip: '复制仓库链接',
                                           onPressed: () {
                                             InteractionFeedback.trigger(
-                                              store.display,
+                                              _display.display,
                                             );
                                             unawaited(_copyGithubUrl(context));
                                           },
@@ -558,10 +658,10 @@ class _ProfileScreenState extends State<ProfileScreen>
                             SizedBox(
                               width: double.infinity,
                               child: JournalPressableScale(
-                                enabled: !store.isLoading,
+                                enabled: !_session.isLoading,
                                 pressScale: 0.97,
                                 child: OutlinedButton(
-                                  onPressed: store.isLoading
+                                  onPressed: _session.isLoading
                                       ? null
                                       : () => _confirmLogout(context),
                                   style: OutlinedButton.styleFrom(
@@ -639,8 +739,8 @@ class _ProfileScreenState extends State<ProfileScreen>
   }
 
   Future<void> _confirmLogout(BuildContext context) async {
-    final epoch = store.accountEpoch;
-    final pending = store.hasUnsyncedCloudChanges;
+    final epoch = _session.accountEpoch;
+    final pending = _cloudSync.hasUnsyncedCloudChanges;
     final action = pending
         ? await showDialog<String>(
             context: context,
@@ -718,38 +818,38 @@ class _ProfileScreenState extends State<ProfileScreen>
               );
             },
           );
-    if (!context.mounted || store.accountEpoch != epoch) return;
+    if (!context.mounted || _session.accountEpoch != epoch) return;
     if (action == 'backup') {
       await context.push('/backup');
       return;
     }
     if (action != 'logout' && action != 'sync') return;
-    if (action == 'logout' && !pending && store.hasUnsyncedCloudChanges) {
+    if (action == 'logout' && !pending && _cloudSync.hasUnsyncedCloudChanges) {
       await _confirmLogout(context);
       return;
     }
     if (action == 'sync') {
       try {
-        final result = store.cloudSyncState.enabled
-            ? await store.syncManualEntriesNow()
-            : await store.resumeCloudSync();
-        if (!context.mounted || store.accountEpoch != epoch) return;
+        final result = _cloudSync.cloudSyncState.enabled
+            ? await _cloudSync.syncManualEntriesNow()
+            : await _cloudSync.resumeCloudSync();
+        if (!context.mounted || _session.accountEpoch != epoch) return;
         if (result.status != CloudSyncStatus.synced ||
-            store.hasUnsyncedCloudChanges) {
+            _cloudSync.hasUnsyncedCloudChanges) {
           showJournalMessage(context, '仍有修改待同步，已保留登录和本机记录');
           return;
         }
       } on CloudSyncStorageException {
-        if (context.mounted && store.accountEpoch == epoch) {
+        if (context.mounted && _session.accountEpoch == epoch) {
           showJournalMessage(context, '云同步暂未完成，已保留登录和本机记录');
         }
         return;
       }
     }
     try {
-      await store.logout();
+      await _session.logout();
       if (!context.mounted) return;
-      if (store.error != null || store.isAuthenticated) {
+      if (_session.error != null || _session.isAuthenticated) {
         _showLogoutFailure(context);
       }
     } catch (_) {
@@ -880,7 +980,7 @@ class _ProfileScreenState extends State<ProfileScreen>
         controller: controller,
         service: updateService ?? AppUpdateService(),
         links: externalLinkService,
-        deviceSettingsRepository: store.deviceSettings,
+        deviceSettingsRepository: _display.deviceSettings,
       ),
     );
   }

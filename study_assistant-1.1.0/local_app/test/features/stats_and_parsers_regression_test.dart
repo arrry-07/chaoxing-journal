@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:study_assistant_mobile/src/local/local_assignment_repository.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:study_assistant_mobile/src/app/app_shell.dart';
 import 'package:study_assistant_mobile/src/features/local_records_screen.dart';
@@ -7,7 +8,6 @@ import 'package:chaoxing_client/chaoxing_client.dart';
 import 'package:journal_core/journal_core.dart';
 import 'package:study_assistant_mobile/src/services/background_reminder_gateway.dart';
 import 'package:study_assistant_mobile/src/services/local_notification_service.dart';
-import 'package:study_assistant_mobile/src/services/local_record_query.dart';
 import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
 import 'package:study_assistant_mobile/src/services/widget_snapshot_service.dart';
 
@@ -283,7 +283,7 @@ void main() {
     testWidgets(
       'StatsScreen excludes ended competition & noticeOnly account exam from pending courses and labels active unknown as 待核对',
       (tester) async {
-        final store = JournalTestHarness.createStore(
+        final store = JournalTestHarness.createControllers(
           sessionStore: SecureSessionStore(),
           notificationService: LocalNotificationService(),
           widgetSnapshotService: WidgetSnapshotService(),
@@ -324,10 +324,11 @@ void main() {
         ]);
 
         await tester.pumpWidget(
-          MaterialApp(
-            theme: StudyAssistantTheme.light,
-            home: Scaffold(
-              body: StatsScreen(store: store, clock: () => now),
+          JournalScope(
+            data: store,
+            child: MaterialApp(
+              theme: StudyAssistantTheme.light,
+              home: Scaffold(body: StatsScreen(clock: () => now)),
             ),
           ),
         );
@@ -344,7 +345,7 @@ void main() {
     testWidgets(
       'LocalRecordsScreen renders AssignmentCard.examStateLabel for ended and cancelled exams',
       (tester) async {
-        final store = JournalTestHarness.createStore(
+        final store = JournalTestHarness.createControllers(
           sessionStore: SecureSessionStore(),
           notificationService: LocalNotificationService(),
           widgetSnapshotService: WidgetSnapshotService(),
@@ -374,14 +375,16 @@ void main() {
         store.replaceAssignmentsForTest([endedExam, cancelledExam]);
 
         await tester.pumpWidget(
-          MaterialApp(
-            theme: StudyAssistantTheme.light,
-            home: LocalRecordsScreen(
-              store: store,
-              initialFilter: const LocalRecordFilterSpec(
-                scope: LocalRecordScopeFilter.allLocal,
+          JournalScope(
+            data: store,
+            child: MaterialApp(
+              theme: StudyAssistantTheme.light,
+              home: LocalRecordsScreen(
+                initialFilter: const LocalRecordFilterSpec(
+                  scope: LocalRecordScopeFilter.allLocal,
+                ),
+                clock: () => now,
               ),
-              clock: () => now,
             ),
           ),
         );
@@ -400,7 +403,7 @@ void main() {
       'long-press course row offers unfollow with undo and restores on undo',
       (tester) async {
         TestStorageSeeder.autoSyncDisabled();
-        final store = f.makeStore(f.Session());
+        final store = f.makeControllers(f.Session());
         addTearDown(store.dispose);
         await store.restoreSession();
         final overdueWork = Assignment(
@@ -412,21 +415,23 @@ void main() {
           status: 'pending',
           lastSyncedAt: now,
         );
-        await store.repository.mergeAndSave([overdueWork]);
+        await (store.accountSessionRepository as LocalAssignmentRepository)
+            .mergeAndSave([overdueWork]);
         await store.refreshAssignments();
 
         await tester.pumpWidget(
-          MaterialApp(
-            theme: StudyAssistantTheme.light,
-            home: Scaffold(
-              body: StatsScreen(store: store, clock: () => now),
+          JournalScope(
+            data: store,
+            child: MaterialApp(
+              theme: StudyAssistantTheme.light,
+              home: Scaffold(body: StatsScreen(clock: () => now)),
             ),
           ),
         );
         await tester.pumpAndSettle();
 
         expect(find.text('线性代数'), findsOneWidget);
-        expect(store.follows('55:66'), isTrue);
+        expect(store.home.follows('55:66'), isTrue);
 
         await tester.longPress(
           find.byKey(const ValueKey('stats-course-55:66')),
@@ -439,14 +444,14 @@ void main() {
         await tester.tap(find.text('取消关注（移出统计）'));
         await tester.pumpAndSettle();
 
-        expect(store.follows('55:66'), isFalse);
+        expect(store.home.follows('55:66'), isFalse);
         expect(find.text('线性代数'), findsNothing);
         expect(find.text('撤销'), findsOneWidget);
 
         await tester.tap(find.text('撤销'));
         await tester.pumpAndSettle();
 
-        expect(store.follows('55:66'), isTrue);
+        expect(store.home.follows('55:66'), isTrue);
         expect(find.text('线性代数'), findsOneWidget);
       },
     );
@@ -455,7 +460,7 @@ void main() {
       tester,
     ) async {
       TestStorageSeeder.autoSyncDisabled();
-      final store = f.makeStore(f.Session());
+      final store = f.makeControllers(f.Session());
       addTearDown(store.dispose);
       await store.restoreSession();
       final overdueWork = Assignment(
@@ -467,14 +472,16 @@ void main() {
         status: 'pending',
         lastSyncedAt: now,
       );
-      await store.repository.mergeAndSave([overdueWork]);
+      await (store.accountSessionRepository as LocalAssignmentRepository)
+          .mergeAndSave([overdueWork]);
       await store.refreshAssignments();
 
       await tester.pumpWidget(
-        MaterialApp(
-          theme: StudyAssistantTheme.light,
-          home: Scaffold(
-            body: StatsScreen(store: store, clock: () => now),
+        JournalScope(
+          data: store,
+          child: MaterialApp(
+            theme: StudyAssistantTheme.light,
+            home: Scaffold(body: StatsScreen(clock: () => now)),
           ),
         ),
       );
@@ -487,7 +494,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(store.follows('55:66'), isFalse);
+      expect(store.home.follows('55:66'), isFalse);
       expect(find.text('中国近现代史纲要'), findsNothing);
       expect(find.text('撤销'), findsOneWidget);
     });
@@ -496,7 +503,7 @@ void main() {
       'long-press active account exam row offers local hide with undo',
       (tester) async {
         TestStorageSeeder.autoSyncDisabled();
-        final store = f.makeStore(f.Session());
+        final store = f.makeControllers(f.Session());
         addTearDown(store.dispose);
         await store.restoreSession();
         final accExam = makeExam(
@@ -508,14 +515,16 @@ void main() {
           startAt: now.add(const Duration(days: 3)),
           startTrusted: true,
         );
-        await store.repository.mergeAndSave([accExam]);
+        await (store.accountSessionRepository as LocalAssignmentRepository)
+            .mergeAndSave([accExam]);
         await store.refreshAssignments();
 
         await tester.pumpWidget(
-          MaterialApp(
-            theme: StudyAssistantTheme.light,
-            home: Scaffold(
-              body: StatsScreen(store: store, clock: () => now),
+          JournalScope(
+            data: store,
+            child: MaterialApp(
+              theme: StudyAssistantTheme.light,
+              home: Scaffold(body: StatsScreen(clock: () => now)),
             ),
           ),
         );
@@ -557,7 +566,7 @@ void main() {
       () async {
         TestStorageSeeder.autoSyncDisabled();
         final gateway = _CapturingGateway();
-        final store = JournalTestHarness.createStore(
+        final store = JournalTestHarness.createControllers(
           sessionStore: f.Session(),
           notificationService: _MigratedNotifications(),
           widgetSnapshotService: f.WidgetService(),
@@ -593,14 +602,15 @@ void main() {
           startTrusted: true,
         );
 
-        await store.repository.mergeAndSave([formalExam, siblingNotice]);
+        await (store.accountSessionRepository as LocalAssignmentRepository)
+            .mergeAndSave([formalExam, siblingNotice]);
         await store.refreshAssignments();
         // Hide ONLY the formal exam ID (simulating sibling notice remaining
         // unhidden individually while belonging to the same hidden group).
-        await store.hideAssignment(formalExam.id);
+        await store.home.hideAssignment(formalExam.id);
 
-        expect(store.hiddenCourseworkGroups, hasLength(1));
-        expect(store.hiddenCourseworkGroups.single.sources, hasLength(2));
+        expect(store.home.hiddenCourseworkGroups, hasLength(1));
+        expect(store.home.hiddenCourseworkGroups.single.sources, hasLength(2));
 
         expect(gateway.appliedPlans, isNotEmpty);
         final lastSnapshots = gateway.appliedPlans.last.snapshots;

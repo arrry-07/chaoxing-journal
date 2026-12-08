@@ -352,6 +352,26 @@ class PersonalController extends ChangeNotifier {
 
   CourseTermPreferences get courseTermPreferences => _courseTermPreferences;
 
+  void replaceCourseTermPreferencesForTest(CourseTermPreferences next) {
+    _courseTermPreferences = next;
+    clearDerivedCaches();
+    syncNotifiersOnly();
+  }
+
+  void replacePinnedAssignmentsForTest(PinnedAssignments next) {
+    _pinned = next;
+    clearDerivedCaches();
+    syncNotifiersOnly();
+  }
+
+  void replaceUnfollowedCoursesForTest(Set<String> next) {
+    _unfollowed
+      ..clear()
+      ..addAll(next);
+    clearDerivedCaches();
+    syncNotifiersOnly();
+  }
+
   PersonalError? get error => _error;
 
   String? get errorMessage =>

@@ -1,12 +1,8 @@
 import 'package:flutter/material.dart';
-import 'package:journal_data/journal_data.dart';
 import '../../app/app_version.dart';
 import '../../app/journal.dart';
 import '../../app/transient_feedback.dart';
-import '../../domain/update/app_update_controller.dart';
-import '../../services/app_update_controller.dart' as legacy;
-import '../../services/app_update_service.dart';
-import '../../services/external_link_service.dart';
+import '../../domain/scope/journal_scope.dart';
 import 'journal_buttons.dart';
 import 'journal_expansion_tile.dart';
 import 'journal_grouped_card.dart';
@@ -70,10 +66,13 @@ class _UpdateDialogState extends State<UpdateDialog> {
     super.initState();
     task =
         widget.controller ??
-        legacy.AppUpdateController(
+        AppUpdateController(
           service: widget.service,
           links: widget.links,
-          deviceSettingsRepository: widget.deviceSettingsRepository,
+          deviceSettingsRepository:
+              widget.deviceSettingsRepository ??
+              JournalScope.maybeReadOf(context)?.display.deviceSettings ??
+              InMemoryDeviceSettingsRepository(),
         );
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted &&

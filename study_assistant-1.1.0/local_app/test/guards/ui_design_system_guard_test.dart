@@ -48,7 +48,8 @@ import 'package:study_assistant_mobile/src/features/widgets/journal_modal_sheet.
 import 'package:study_assistant_mobile/src/features/widgets/journal_segmented_control.dart';
 import 'package:study_assistant_mobile/src/features/widgets/journal_subpage_scaffold.dart';
 import 'package:journal_core/journal_core.dart';
-import 'package:study_assistant_mobile/src/services/assignment_store.dart';
+import 'package:study_assistant_mobile/src/bootstrap/journal_bootstrap.dart';
+import 'package:study_assistant_mobile/src/domain/scope/journal_scope.dart';
 import 'package:study_assistant_mobile/src/services/local_notification_service.dart';
 import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
 import 'package:study_assistant_mobile/src/services/widget_snapshot_service.dart';
@@ -83,16 +84,16 @@ class _Session extends SecureSessionStore {
   Future<String?> readChaoxingAvatarUrl() async => null;
 }
 
-Future<AssignmentStore> _seededStore(DateTime now) async {
+Future<JournalControllers> _seededStore(DateTime now) async {
   SharedPreferences.setMockInitialValues({'auto_sync_interval_minutes': 0});
   FlutterSecureStorage.setMockInitialValues({});
-  final store = AssignmentStore(
+  final (:controllers, :repository) = assembleLocalJournalControllers(
     sessionStore: _Session(),
     notificationService: _Notifications(),
     widgetSnapshotService: _Snapshot(),
   );
-  await store.restoreSession();
-  await store.repository.mergeAndSave([
+  await controllers.restoreSession();
+  await repository.mergeAndSave([
     Assignment(
       id: 'cx:work:1:2:due-today',
       courseName: '数据结构',
@@ -124,8 +125,8 @@ Future<AssignmentStore> _seededStore(DateTime now) async {
       lastSyncedAt: now,
     ),
   ]);
-  await store.restoreSession();
-  return store;
+  await controllers.restoreSession();
+  return controllers;
 }
 
 Directory _resolveLibDir() {
@@ -722,26 +723,20 @@ JournalGroupedCard(
           final expectedJournal = mode.theme.extension<JournalPalette>()!;
 
           final pages = <({String title, Widget child})>[
-            (
-              title: '课业手记',
-              child: AssignmentListScreen(store: store, clock: () => fixedNow),
-            ),
-            (
-              title: '课业日历',
-              child: CalendarScreen(store: store, clock: () => fixedNow),
-            ),
-            (
-              title: '课业统计',
-              child: StatsScreen(store: store, clock: () => fixedNow),
-            ),
-            (title: '我的手记', child: ProfileScreen(store: store)),
+            (title: '课业手记', child: AssignmentListScreen(clock: () => fixedNow)),
+            (title: '课业日历', child: CalendarScreen(clock: () => fixedNow)),
+            (title: '课业统计', child: StatsScreen(clock: () => fixedNow)),
+            (title: '我的手记', child: const ProfileScreen()),
           ];
 
           for (final page in pages) {
             await tester.pumpWidget(
-              MaterialApp(
-                theme: mode.theme,
-                home: Scaffold(body: page.child),
+              JournalScope(
+                data: store,
+                child: MaterialApp(
+                  theme: mode.theme,
+                  home: Scaffold(body: page.child),
+                ),
               ),
             );
             await tester.pumpAndSettle();
@@ -767,15 +762,12 @@ JournalGroupedCard(
             initialLocation: '/assignments',
             routes: [
               ShellRoute(
-                builder: (_, __, child) =>
-                    AppShell(assignmentStore: store, child: child),
+                builder: (_, __, child) => AppShell(scope: store, child: child),
                 routes: [
                   GoRoute(
                     path: '/assignments',
-                    builder: (_, __) => AssignmentListScreen(
-                      store: store,
-                      clock: () => fixedNow,
-                    ),
+                    builder: (_, __) =>
+                        AssignmentListScreen(clock: () => fixedNow),
                   ),
                 ],
               ),
@@ -784,7 +776,13 @@ JournalGroupedCard(
           addTearDown(router.dispose);
 
           await tester.pumpWidget(
-            MaterialApp.router(theme: mode.theme, routerConfig: router),
+            JournalScope(
+              data: store,
+              child: MaterialApp.router(
+                theme: mode.theme,
+                routerConfig: router,
+              ),
+            ),
           );
           await tester.pumpAndSettle();
           expect(
@@ -1214,7 +1212,7 @@ JournalGroupedCard(
         final sections = buildHomeTimelineSections(
           list: merged,
           now: now,
-          store: store,
+          home: store.home,
           recovery: false,
           coursework: const LocalCourseworkState.empty(),
           examSources: const [],
@@ -1450,13 +1448,13 @@ JournalGroupedCard(
         });
         FlutterSecureStorage.setMockInitialValues({});
         final now = DateTime.utc(2026, 11, 20, 4);
-        final store = AssignmentStore(
+        final (:controllers, :repository) = assembleLocalJournalControllers(
           sessionStore: _Session(),
           notificationService: _Notifications(),
           widgetSnapshotService: _Snapshot(),
         );
-        addTearDown(store.dispose);
-        await store.restoreSession();
+        addTearDown(controllers.dispose);
+        await controllers.restoreSession();
         final sixty = [
           for (var i = 0; i < 60; i++)
             Assignment(
@@ -1470,8 +1468,8 @@ JournalGroupedCard(
               lastSyncedAt: now,
             ),
         ];
-        await store.repository.mergeAndSave(sixty);
-        await store.restoreSession();
+        await repository.mergeAndSave(sixty);
+        await controllers.restoreSession();
 
         tester.view.physicalSize = const Size(412, 800);
         tester.view.devicePixelRatio = 1.0;
@@ -1479,9 +1477,12 @@ JournalGroupedCard(
         addTearDown(tester.view.resetDevicePixelRatio);
 
         await tester.pumpWidget(
-          MaterialApp(
-            theme: StudyAssistantTheme.light,
-            home: AssignmentListScreen(store: store, clock: () => now),
+          JournalScope(
+            data: controllers,
+            child: MaterialApp(
+              theme: StudyAssistantTheme.light,
+              home: AssignmentListScreen(clock: () => now),
+            ),
           ),
         );
         await tester.pumpAndSettle();

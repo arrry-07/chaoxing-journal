@@ -12,7 +12,6 @@ import 'package:study_assistant_mobile/src/features/widgets/journal_picker_sheet
 import 'package:study_assistant_mobile/src/features/widgets/journal_swipe_tile.dart';
 import 'package:study_assistant_mobile/src/features/widgets/manual_home_card.dart';
 import 'package:journal_core/journal_core.dart';
-import 'package:study_assistant_mobile/src/services/interaction_feedback_service.dart';
 import '../support/test_assembler.dart';
 
 void main() {
@@ -304,7 +303,7 @@ void main() {
 
         TestStorageSeeder.autoSyncDisabled();
         final now = DateTime.utc(2026, 11, 20, 4);
-        final store = JournalTestHarness.createStore(
+        final store = JournalTestHarness.createControllers(
           sessionStore: FakeSecureSessionStore(
             account: 'student-spring',
             password: 'pw',
@@ -316,15 +315,18 @@ void main() {
         addTearDown(store.dispose);
 
         await tester.pumpWidget(
-          MaterialApp(
-            theme: StudyAssistantTheme.light,
-            builder: (context, child) => MediaQuery(
-              data: MediaQuery.of(
-                context,
-              ).copyWith(textScaler: const TextScaler.linear(2.0)),
-              child: child!,
+          JournalScope(
+            data: store,
+            child: MaterialApp(
+              theme: StudyAssistantTheme.light,
+              builder: (context, child) => MediaQuery(
+                data: MediaQuery.of(
+                  context,
+                ).copyWith(textScaler: const TextScaler.linear(2.0)),
+                child: child!,
+              ),
+              home: StatsScreen(clock: () => now),
             ),
-            home: StatsScreen(store: store, clock: () => now),
           ),
         );
         await tester.pumpAndSettle();

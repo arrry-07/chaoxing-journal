@@ -167,7 +167,7 @@ void main() {
           stubCancelCampusDetails: false,
           stubRemoveLegacyAssignmentSchedules: false,
         );
-        final store = JournalTestHarness.createStore(
+        final store = JournalTestHarness.createControllers(
           sessionStore: f.Session(),
           notificationService: service,
           widgetSnapshotService: f.WidgetService(),
@@ -188,12 +188,12 @@ void main() {
         var ended = false;
         final transition =
             (switching
-                    ? store.loginChaoxing(
+                    ? store.session.loginChaoxing(
                         account: 'B',
                         password: 'dummy',
                         agreementAccepted: true,
                       )
-                    : store.logout())
+                    : store.session.logout())
                 .then((_) {
                   ended = true;
                   events.add('identity-done');
@@ -209,7 +209,7 @@ void main() {
           events.indexOf('show-done'),
           lessThan(events.indexOf('identity-done')),
         );
-        expect(store.account, switching ? 'B' : null);
+        expect(store.session.account, switching ? 'B' : null);
         if (switching) {
           showing = release = null;
           expect(await service.showTestNotification(), true);

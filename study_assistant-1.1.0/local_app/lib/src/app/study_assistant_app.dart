@@ -6,18 +6,10 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:go_router/go_router.dart';
 import 'package:journal_core/journal_core.dart';
 
-import '../domain/update/app_update_controller.dart';
+import '../domain/scope/journal_scope.dart';
 import '../features/widgets/update_dialog.dart';
 import '../features/widgets/update_scope.dart';
-import '../services/app_log_recorder.dart';
-import '../services/app_update_service.dart';
-import '../services/assignment_store.dart';
-import '../services/backup_service.dart';
-import '../services/campus_store.dart';
-import '../services/external_link_service.dart';
-import '../services/feedback_submission_service.dart';
 import '../services/local_notification_service.dart';
-import '../services/permission_settings_service.dart';
 import 'app_back_navigation_policy.dart';
 import 'app_deep_links.dart';
 import 'app_shell.dart';
@@ -32,8 +24,8 @@ class StudyAssistantRouterBindings {
     required this.navigatorKey,
     required this.rootNavObserver,
     required this.shellNavObserver,
-    required this.assignmentStore,
-    required this.campusStore,
+    required this.scope,
+    required this.campusController,
     required this.leaveGuard,
     required this.overlayResetSignal,
     required this.clock,
@@ -51,8 +43,8 @@ class StudyAssistantRouterBindings {
   final GlobalKey<NavigatorState> navigatorKey;
   final AppNavigationObserver rootNavObserver;
   final AppNavigationObserver shellNavObserver;
-  final AssignmentStore assignmentStore;
-  final CampusStore? campusStore;
+  final JournalScopeData scope;
+  final CampusController? campusController;
   final UnsavedEditGuard leaveGuard;
   final OverlayResetNotifier overlayResetSignal;
   final DateTime Function()? clock;
@@ -70,14 +62,14 @@ class StudyAssistantRouterBindings {
 class StudyAssistantAppShell extends StatefulWidget {
   const StudyAssistantAppShell({
     super.key,
-    required this.assignmentStore,
+    required this.scope,
     required this.notificationService,
     required this.routerBuilder,
     required this.isCampusRoute,
     this.updateController,
     this.clock,
     this.onExitApp,
-    this.campusStore,
+    this.campusController,
     this.permissionSettingsService,
     this.backupService,
     this.updateService,
@@ -86,11 +78,11 @@ class StudyAssistantAppShell extends StatefulWidget {
     this.feedbackDiagnosticsLoader,
   });
 
-  final AssignmentStore assignmentStore;
+  final JournalScopeData scope;
   final LocalNotificationService notificationService;
   final GoRouter Function(StudyAssistantRouterBindings bindings) routerBuilder;
   final bool Function(String path) isCampusRoute;
-  final CampusStore? campusStore;
+  final CampusController? campusController;
   final AppUpdateController? updateController;
   final DateTime Function()? clock;
   final Future<void> Function()? onExitApp;
@@ -107,7 +99,7 @@ class StudyAssistantAppShell extends StatefulWidget {
 
 class _StudyAssistantAppShellState extends State<StudyAssistantAppShell>
     with WidgetsBindingObserver {
-  AssignmentStore get assignmentStore => widget.assignmentStore;
+  JournalScopeData get scope => widget.scope;
   final _navigatorKey = GlobalKey<NavigatorState>();
   final _leaveGuard = UnsavedEditGuard();
   final _notificationFeedback = TransientFeedbackController();
@@ -120,12 +112,21 @@ class _StudyAssistantAppShellState extends State<StudyAssistantAppShell>
   );
   late final GoRouter _router;
   late final AppUpdateController _updates;
+  late Listenable _boundScopeListenable;
   bool _pendingUpdatePrompt = false;
   bool _notificationRouterReady = false;
   bool? _campusNoticeDetails;
   bool? _campusNoticeUrgency;
   List<int>? _campusNoticeOffsets;
   int? _campusPrivacyCleanupRevision;
+
+  void _bindScopeListenable(JournalScopeData s) {
+    _boundScopeListenable = Listenable.merge([
+      s.display.displayListenable,
+      s.session.contextListenable,
+      s.reminders.settingsListenable,
+    ])..addListener(_handleScopeChanged);
+  }
 
   @override
   void initState() {
@@ -134,20 +135,20 @@ class _StudyAssistantAppShellState extends State<StudyAssistantAppShell>
     _updates =
         widget.updateController ??
         AppUpdateController(
-          deviceSettingsRepository: assignmentStore.deviceSettings,
+          deviceSettingsRepository: scope.display.deviceSettings,
         );
-    _lastAuthenticated = assignmentStore.isAuthenticated;
-    _lastAccountEpoch = assignmentStore.accountEpoch;
-    _lastAccountHash = assignmentStore.accountHash;
-    _themeMode = assignmentStore.display.themeMode;
-    _fontChoice = assignmentStore.display.fontChoice;
+    _lastAuthenticated = scope.session.isAuthenticated;
+    _lastAccountEpoch = scope.session.accountEpoch;
+    _lastAccountHash = scope.session.accountHash;
+    _themeMode = scope.display.display.themeMode;
+    _fontChoice = scope.display.display.fontChoice;
     _router = widget.routerBuilder(
       StudyAssistantRouterBindings(
         navigatorKey: _navigatorKey,
         rootNavObserver: _rootNavObserver,
         shellNavObserver: _shellNavObserver,
-        assignmentStore: assignmentStore,
-        campusStore: widget.campusStore,
+        scope: scope,
+        campusController: widget.campusController,
         leaveGuard: _leaveGuard,
         overlayResetSignal: _overlayResetSignal,
         clock: widget.clock,
@@ -163,7 +164,7 @@ class _StudyAssistantAppShellState extends State<StudyAssistantAppShell>
       ),
     );
     widget.notificationService.setPayloadHandler(_handleNotificationPayload);
-    assignmentStore.addListener(_handleStoreChanged);
+    _bindScopeListenable(scope);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       _notificationRouterReady = true;
@@ -172,30 +173,41 @@ class _StudyAssistantAppShellState extends State<StudyAssistantAppShell>
     });
   }
 
+  @override
+  void didUpdateWidget(covariant StudyAssistantAppShell oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.scope, widget.scope)) {
+      _boundScopeListenable.removeListener(_handleScopeChanged);
+      _bindScopeListenable(widget.scope);
+      _handleScopeChanged();
+    }
+  }
+
   late JournalThemeMode _themeMode;
   late FontChoice _fontChoice;
   bool _lastAuthenticated = false;
   int _lastAccountEpoch = 0;
   String? _lastAccountHash;
 
-  void _handleStoreChanged() {
-    final mode = assignmentStore.display.themeMode;
+  void _handleScopeChanged() {
+    final display = scope.display.display;
+    final mode = display.themeMode;
     if (_themeMode != mode) setState(() => _themeMode = mode);
-    final fontChoice = assignmentStore.display.fontChoice;
+    final fontChoice = display.fontChoice;
     if (_fontChoice != fontChoice) setState(() => _fontChoice = fontChoice);
-    _handleStoreIdentityChanged();
+    _handleSessionIdentityChanged();
     _updateCampusNoticePolicy();
   }
 
   void _updateCampusNoticePolicy() {
-    final campus = widget.campusStore;
+    final campus = widget.campusController;
     if (campus == null) return;
     final details = widget.notificationService.showDetails;
     final urgency = widget.notificationService.allowUrgentNightBreakthrough;
-    final offsets = assignmentStore.isAuthenticated
-        ? assignmentStore.reminderOffsetsMinutes
+    final offsets = scope.session.isAuthenticated
+        ? scope.reminders.reminderOffsetsMinutes
         : null;
-    final privacyRevision = assignmentStore.campusPrivacyCleanupRevision;
+    final privacyRevision = scope.reminders.campusPrivacyCleanupRevision;
     if (details == _campusNoticeDetails &&
         urgency == _campusNoticeUrgency &&
         listEquals(offsets, _campusNoticeOffsets) &&
@@ -210,11 +222,11 @@ class _StudyAssistantAppShellState extends State<StudyAssistantAppShell>
   }
 
   /// Account replacement must invalidate the old dialog/approval before a new
-  /// page can inherit it. Other store notifications leave the guard alone.
-  void _handleStoreIdentityChanged() {
-    final authenticated = assignmentStore.isAuthenticated;
-    final epoch = assignmentStore.accountEpoch;
-    final accountHash = assignmentStore.accountHash;
+  /// page can inherit it. Other domain notifications leave the guard alone.
+  void _handleSessionIdentityChanged() {
+    final authenticated = scope.session.isAuthenticated;
+    final epoch = scope.session.accountEpoch;
+    final accountHash = scope.session.accountHash;
     if (authenticated == _lastAuthenticated &&
         epoch == _lastAccountEpoch &&
         accountHash == _lastAccountHash) {
@@ -272,7 +284,7 @@ class _StudyAssistantAppShellState extends State<StudyAssistantAppShell>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
-    assignmentStore.removeListener(_handleStoreChanged);
+    _boundScopeListenable.removeListener(_handleScopeChanged);
     _notificationFeedback.dispose();
     _overlayResetSignal.dispose();
     if (widget.updateController == null) _updates.dispose();
@@ -287,28 +299,35 @@ class _StudyAssistantAppShellState extends State<StudyAssistantAppShell>
       guard: _leaveGuard,
       child: AppUpdateScope(
         controller: _updates,
-        child: MaterialApp.router(
-          title: '学习通课业手记',
-          debugShowCheckedModeBanner: false,
-          locale: const Locale('zh', 'CN'),
-          supportedLocales: const [Locale('zh', 'CN')],
-          localizationsDelegates: const [
-            GlobalMaterialLocalizations.delegate,
-            GlobalWidgetsLocalizations.delegate,
-            GlobalCupertinoLocalizations.delegate,
-          ],
-          theme: StudyAssistantTheme.forFont(_fontChoice, Brightness.light),
-          darkTheme: StudyAssistantTheme.forFont(_fontChoice, Brightness.dark),
-          themeAnimationDuration: JournalMotion.themeTransitionDuration(
-            context,
+        child: JournalScope(
+          data: scope,
+          campus: widget.campusController,
+          child: MaterialApp.router(
+            title: '学习通课业手记',
+            debugShowCheckedModeBanner: false,
+            locale: const Locale('zh', 'CN'),
+            supportedLocales: const [Locale('zh', 'CN')],
+            localizationsDelegates: const [
+              GlobalMaterialLocalizations.delegate,
+              GlobalWidgetsLocalizations.delegate,
+              GlobalCupertinoLocalizations.delegate,
+            ],
+            theme: StudyAssistantTheme.forFont(_fontChoice, Brightness.light),
+            darkTheme: StudyAssistantTheme.forFont(
+              _fontChoice,
+              Brightness.dark,
+            ),
+            themeAnimationDuration: JournalMotion.themeTransitionDuration(
+              context,
+            ),
+            themeAnimationCurve: JournalMotion.easeOut,
+            themeMode: switch (_themeMode) {
+              JournalThemeMode.system => ThemeMode.system,
+              JournalThemeMode.light => ThemeMode.light,
+              JournalThemeMode.dark => ThemeMode.dark,
+            },
+            routerConfig: _router,
           ),
-          themeAnimationCurve: JournalMotion.easeOut,
-          themeMode: switch (_themeMode) {
-            JournalThemeMode.system => ThemeMode.system,
-            JournalThemeMode.light => ThemeMode.light,
-            JournalThemeMode.dark => ThemeMode.dark,
-          },
-          routerConfig: _router,
         ),
       ),
     );
@@ -319,7 +338,7 @@ class _StudyAssistantAppShellState extends State<StudyAssistantAppShell>
   }
 
   String _notificationTarget(String payload) {
-    final campus = widget.campusStore;
+    final campus = widget.campusController;
     if (campus != null && AppDeepLinks.isCampusPayload(payload)) {
       return AppDeepLinks.campusNotificationLocation(
         payload,
@@ -331,20 +350,22 @@ class _StudyAssistantAppShellState extends State<StudyAssistantAppShell>
     final target = AppDeepLinks.notificationLocation(
       payload,
       containsAssignment: (id) {
-        final exists = assignmentStore.findAssignment(id) != null;
+        final exists =
+            (scope.home.findAssignment(id) ?? scope.sync.findAssignment(id)) !=
+            null;
         missing = !exists;
         return exists;
       },
       containsManualEntry: (id) =>
-          assignmentStore.notebook.entries.any((item) => item.id == id),
+          scope.notebook.notebook.entries.any((item) => item.id == id),
     );
     if (missing) {
       debugPrint(
         '[NotificationRoute] assignment_missing_from_current_snapshot',
       );
-      final epoch = assignmentStore.accountEpoch;
+      final epoch = scope.session.accountEpoch;
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!mounted || epoch != assignmentStore.accountEpoch) return;
+        if (!mounted || epoch != scope.session.accountEpoch) return;
         final context = _navigatorKey.currentContext;
         if (context != null) {
           _notificationFeedback.show(
@@ -358,9 +379,9 @@ class _StudyAssistantAppShellState extends State<StudyAssistantAppShell>
   }
 
   Future<void> _navigateForNotification(String payload) async {
-    final epoch = assignmentStore.accountEpoch;
+    final epoch = scope.session.accountEpoch;
     final campus = AppDeepLinks.isCampusPayload(payload)
-        ? widget.campusStore
+        ? widget.campusController
         : null;
     final campusEpoch = campus?.campusBindingEpoch;
     // Only a cached click delivered during initState needs the first frame.
@@ -369,7 +390,7 @@ class _StudyAssistantAppShellState extends State<StudyAssistantAppShell>
     if (!_notificationRouterReady) {
       await WidgetsBinding.instance.endOfFrame;
     }
-    if (!mounted || assignmentStore.accountEpoch != epoch) return;
+    if (!mounted || scope.session.accountEpoch != epoch) return;
     final target = _notificationTarget(payload);
     // A notification for the exact current route (including query parameters)
     // must not ask to discard a draft or approve a future exit; a query-scoped
@@ -381,7 +402,7 @@ class _StudyAssistantAppShellState extends State<StudyAssistantAppShell>
     await _leaveGuard.navigate(
       isCurrent: () =>
           mounted &&
-          assignmentStore.accountEpoch == epoch &&
+          scope.session.accountEpoch == epoch &&
           campus?.campusBindingEpoch == campusEpoch,
       // A same-account sync can remove the record while the discard dialog
       // is open. Resolve again at commit, without delaying guard ordering.

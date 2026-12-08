@@ -19,7 +19,6 @@ import 'package:study_assistant_mobile/src/features/widgets/journal_floating_nav
 import 'package:study_assistant_mobile/src/features/widgets/journal_grouped_card.dart';
 import 'package:study_assistant_mobile/src/local/local_assignment_repository.dart';
 import 'package:journal_core/journal_core.dart';
-import 'package:study_assistant_mobile/src/services/assignment_store.dart';
 import 'package:study_assistant_mobile/src/services/background_reminder_gateway.dart';
 import 'package:study_assistant_mobile/src/services/local_notification_service.dart';
 import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
@@ -62,14 +61,17 @@ void main() {
       addTearDown(router.dispose);
 
       await tester.pumpWidget(
-        MaterialApp.router(
-          theme: StudyAssistantTheme.light,
-          routerConfig: router,
-          builder: (context, child) => MediaQuery(
-            data: MediaQuery.of(
-              context,
-            ).copyWith(textScaler: const TextScaler.linear(2)),
-            child: child!,
+        JournalScope(
+          data: store,
+          child: MaterialApp.router(
+            theme: StudyAssistantTheme.light,
+            routerConfig: router,
+            builder: (context, child) => MediaQuery(
+              data: MediaQuery.of(
+                context,
+              ).copyWith(textScaler: const TextScaler.linear(2)),
+              child: child!,
+            ),
           ),
         ),
       );
@@ -237,14 +239,17 @@ void main() {
     addTearDown(router.dispose);
 
     await tester.pumpWidget(
-      MaterialApp.router(
-        theme: StudyAssistantTheme.light,
-        routerConfig: router,
-        builder: (context, child) => MediaQuery(
-          data: MediaQuery.of(
-            context,
-          ).copyWith(textScaler: const TextScaler.linear(1)),
-          child: child!,
+      JournalScope(
+        data: store,
+        child: MaterialApp.router(
+          theme: StudyAssistantTheme.light,
+          routerConfig: router,
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(
+              context,
+            ).copyWith(textScaler: const TextScaler.linear(1)),
+            child: child!,
+          ),
         ),
       ),
     );
@@ -278,8 +283,8 @@ void main() {
     );
     expect(find.byKey(const ValueKey('assignment-detail-pin')), findsNothing);
 
-    store.returnCheckMessage = '正在核对刚才作业的提交状态…';
-    store.notifyListeners();
+    store.syncController.returnCheckMessage = '正在核对刚才作业的提交状态…';
+    store.publishForTest();
     await tester.pump();
     final banner = find.text('正在核对刚才作业的提交状态…');
     expect(banner, findsOneWidget);
@@ -328,19 +333,21 @@ void main() {
         tester.view.devicePixelRatio = 1;
         tester.view.physicalSize = size;
         await tester.pumpWidget(
-          MaterialApp(
-            theme: StudyAssistantTheme.light,
-            builder: (context, child) => MediaQuery(
-              data: MediaQuery.of(
-                context,
-              ).copyWith(textScaler: TextScaler.linear(scale)),
-              child: child!,
-            ),
-            home: Scaffold(
-              body: AssignmentDetailScreen(
-                store: store,
-                assignmentId: item.id,
-                clock: () => now,
+          JournalScope(
+            data: store,
+            child: MaterialApp(
+              theme: StudyAssistantTheme.light,
+              builder: (context, child) => MediaQuery(
+                data: MediaQuery.of(
+                  context,
+                ).copyWith(textScaler: TextScaler.linear(scale)),
+                child: child!,
+              ),
+              home: Scaffold(
+                body: AssignmentDetailScreen(
+                  assignmentId: item.id,
+                  clock: () => now,
+                ),
               ),
             ),
           ),
@@ -446,20 +453,22 @@ void main() {
           tester.view.devicePixelRatio = 1;
           tester.view.physicalSize = size;
           await tester.pumpWidget(
-            MaterialApp(
-              theme: StudyAssistantTheme.light,
-              builder: (context, child) => MediaQuery(
-                data: MediaQuery.of(
-                  context,
-                ).copyWith(textScaler: TextScaler.linear(scale)),
-                child: child!,
-              ),
-              home: Scaffold(
-                body: AssignmentDetailScreen(
-                  key: ValueKey('${entry.key}-${size.width}-$scale'),
-                  store: store,
-                  assignmentId: entry.value.id,
-                  clock: () => now,
+            JournalScope(
+              data: store,
+              child: MaterialApp(
+                theme: StudyAssistantTheme.light,
+                builder: (context, child) => MediaQuery(
+                  data: MediaQuery.of(
+                    context,
+                  ).copyWith(textScaler: TextScaler.linear(scale)),
+                  child: child!,
+                ),
+                home: Scaffold(
+                  body: AssignmentDetailScreen(
+                    key: ValueKey('${entry.key}-${size.width}-$scale'),
+                    assignmentId: entry.value.id,
+                    clock: () => now,
+                  ),
                 ),
               ),
             ),
@@ -616,14 +625,17 @@ void main() {
         ], completeSync: false);
         await store.restoreSession();
       });
-      expect(store.isAuthenticated, isTrue);
+      expect(store.session.isAuthenticated, isTrue);
 
       final router = _router(store, clock: () => now);
       addTearDown(router.dispose);
       await tester.pumpWidget(
-        MaterialApp.router(
-          theme: StudyAssistantTheme.light,
-          routerConfig: router,
+        JournalScope(
+          data: store,
+          child: MaterialApp.router(
+            theme: StudyAssistantTheme.light,
+            routerConfig: router,
+          ),
         ),
       );
       await tester.pumpAndSettle();
@@ -658,14 +670,14 @@ void main() {
       repository.failPinWrites = true;
       await tap(pin);
       expect(find.text('置顶失败，请稍后重试。'), findsOneWidget);
-      expect(store.isPinned(later), isFalse);
+      expect(store.home.isPinned(later), isFalse);
       repository.failPinWrites = false;
       repository.crossEngineLockEnabled = true;
       lease.failNextRelease = true;
       await tap(pin);
       expect(lease.failNextRelease, isFalse);
-      expect(store.isPinned(later), isTrue);
-      expect(store.error, contains('置顶状态已保存'));
+      expect(store.home.isPinned(later), isTrue);
+      expect(store.session.error, contains('置顶状态已保存'));
       expect(find.text('置顶失败，请稍后重试。'), findsNothing);
       expect(
         find.descendant(of: pin, matching: find.text('已置顶')),
@@ -699,9 +711,9 @@ void main() {
 
       expect(
         await tester.runAsync(
-          () => store.saveHomeFilters(
+          () => store.home.saveHomeFilters(
             HomeFilters(query: near.title),
-            store.accountEpoch,
+            store.session.accountEpoch,
           ),
         ),
         isTrue,
@@ -711,7 +723,10 @@ void main() {
       expect(pinHeading, findsNothing);
       expect(
         await tester.runAsync(
-          () => store.saveHomeFilters(const HomeFilters(), store.accountEpoch),
+          () => store.home.saveHomeFilters(
+            const HomeFilters(),
+            store.session.accountEpoch,
+          ),
         ),
         isTrue,
       );
@@ -739,7 +754,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('已提交'), findsOneWidget);
       expect(pin, findsNothing);
-      expect(store.isPinned(later), isFalse);
+      expect(store.home.isPinned(later), isFalse);
       expect(
         await tester.runAsync(() => repository.loadPinnedIds(account)),
         isEmpty,
@@ -777,7 +792,7 @@ void main() {
       await tap(find.text('确认隐藏'));
       expect(homeIds(), [near.id, overdue.id]);
       expect(pinHeading, findsNothing);
-      expect(store.isPinned(hide), isFalse);
+      expect(store.home.isPinned(hide), isFalse);
       expect(
         await tester.runAsync(() => repository.loadPinnedIds(account)),
         isEmpty,
@@ -836,13 +851,15 @@ void main() {
       addTearDown(store.dispose);
 
       await tester.pumpWidget(
-        MaterialApp(
-          theme: StudyAssistantTheme.light,
-          home: Scaffold(
-            body: AssignmentDetailScreen(
-              store: store,
-              assignmentId: notice.id,
-              clock: () => DateTime.utc(2026, 7, 14, 2),
+        JournalScope(
+          data: store,
+          child: MaterialApp(
+            theme: StudyAssistantTheme.light,
+            home: Scaffold(
+              body: AssignmentDetailScreen(
+                assignmentId: notice.id,
+                clock: () => DateTime.utc(2026, 7, 14, 2),
+              ),
             ),
           ),
         ),
@@ -967,20 +984,22 @@ void main() {
           tester.view.devicePixelRatio = 1;
           tester.view.physicalSize = const Size(360, 800);
           await tester.pumpWidget(
-            MaterialApp(
-              theme: mode.theme,
-              builder: (context, child) => MediaQuery(
-                data: MediaQuery.of(
-                  context,
-                ).copyWith(textScaler: TextScaler.linear(scale)),
-                child: child!,
-              ),
-              home: Scaffold(
-                body: AssignmentDetailScreen(
-                  key: ValueKey('1a-${mode.dark}-$scale'),
-                  store: store,
-                  assignmentId: openItem.id,
-                  clock: () => now,
+            JournalScope(
+              data: store,
+              child: MaterialApp(
+                theme: mode.theme,
+                builder: (context, child) => MediaQuery(
+                  data: MediaQuery.of(
+                    context,
+                  ).copyWith(textScaler: TextScaler.linear(scale)),
+                  child: child!,
+                ),
+                home: Scaffold(
+                  body: AssignmentDetailScreen(
+                    key: ValueKey('1a-${mode.dark}-$scale'),
+                    assignmentId: openItem.id,
+                    clock: () => now,
+                  ),
                 ),
               ),
             ),
@@ -1051,14 +1070,16 @@ void main() {
       tester.view.devicePixelRatio = 1;
       tester.view.physicalSize = const Size(360, 800);
       await tester.pumpWidget(
-        MaterialApp(
-          theme: StudyAssistantTheme.light,
-          home: Scaffold(
-            body: AssignmentDetailScreen(
-              key: const ValueKey('1a-disabled'),
-              store: store,
-              assignmentId: disabledItem.id,
-              clock: () => now,
+        JournalScope(
+          data: store,
+          child: MaterialApp(
+            theme: StudyAssistantTheme.light,
+            home: Scaffold(
+              body: AssignmentDetailScreen(
+                key: const ValueKey('1a-disabled'),
+                assignmentId: disabledItem.id,
+                clock: () => now,
+              ),
             ),
           ),
         ),
@@ -1174,14 +1195,16 @@ void main() {
         tester.view.physicalSize = const Size(390, 900);
         addTearDown(tester.view.reset);
         await tester.pumpWidget(
-          MaterialApp(
-            theme: StudyAssistantTheme.light,
-            home: Scaffold(
-              body: AssignmentDetailScreen(
-                key: ValueKey('detail-$id-$keyTag'),
-                store: store,
-                assignmentId: id,
-                clock: () => now,
+          JournalScope(
+            data: store,
+            child: MaterialApp(
+              theme: StudyAssistantTheme.light,
+              home: Scaffold(
+                body: AssignmentDetailScreen(
+                  key: ValueKey('detail-$id-$keyTag'),
+                  assignmentId: id,
+                  clock: () => now,
+                ),
               ),
             ),
           ),
@@ -1230,7 +1253,7 @@ void main() {
       expect(find.text('修改手动截止'), findsOneWidget);
       expect(find.text('清除手动截止'), findsOneWidget);
       expect(
-        store.manualDeadlineFor(untrustedWork)!.toUtc(),
+        store.home.manualDeadlineFor(untrustedWork)!.toUtc(),
         DateTime.utc(2026, 11, 25, 15, 59),
       );
 
@@ -1241,12 +1264,12 @@ void main() {
       await tester.ensureVisible(clearBtn);
       await tester.tap(clearBtn);
       await tester.pumpAndSettle();
-      expect(store.manualDeadlineFor(untrustedWork), isNull);
+      expect(store.home.manualDeadlineFor(untrustedWork), isNull);
       expect(find.text('手动设置截止时间'), findsOneWidget);
 
       // Past manual deadline renders distinct '手动截止已过'.
       expect(
-        await store.setManualDeadline(
+        await store.home.setManualDeadline(
           untrustedWork,
           now.subtract(const Duration(hours: 2)),
         ),
@@ -1272,7 +1295,7 @@ void main() {
       await tester.ensureVisible(clearOldBtn);
       await tester.tap(clearOldBtn);
       await tester.pumpAndSettle();
-      expect(store.manualDeadlineFor(takenOverWork), isNull);
+      expect(store.home.manualDeadlineFor(takenOverWork), isNull);
       expect(find.text('手动旧记录（已被官方接管）'), findsNothing);
       await tester.pumpWidget(const SizedBox.shrink());
     },
@@ -1314,14 +1337,16 @@ void main() {
         tester.view.physicalSize = const Size(390, 900);
         addTearDown(tester.view.reset);
         await tester.pumpWidget(
-          MaterialApp(
-            theme: StudyAssistantTheme.light,
-            home: Scaffold(
-              body: AssignmentDetailScreen(
-                key: ValueKey('2c-$tag'),
-                store: store,
-                assignmentId: work.id,
-                clock: () => now,
+          JournalScope(
+            data: store,
+            child: MaterialApp(
+              theme: StudyAssistantTheme.light,
+              home: Scaffold(
+                body: AssignmentDetailScreen(
+                  key: ValueKey('2c-$tag'),
+                  assignmentId: work.id,
+                  clock: () => now,
+                ),
               ),
             ),
           ),
@@ -1339,7 +1364,7 @@ void main() {
       await tester.tap(toggleBtn);
       await tester.pumpAndSettle();
 
-      expect(store.isLocallyCompleted(work), isTrue);
+      expect(store.home.isLocallyCompleted(work), isTrue);
       expect(find.text('本机已完成'), findsOneWidget);
       expect(find.text('撤销本机完成标记'), findsOneWidget);
       expect(
@@ -1354,7 +1379,7 @@ void main() {
       await tester.ensureVisible(toggleBtn);
       await tester.tap(toggleBtn);
       await tester.pumpAndSettle();
-      expect(store.isLocallyCompleted(work), isFalse);
+      expect(store.home.isLocallyCompleted(work), isFalse);
       expect(find.text('本机已完成'), findsNothing);
       expect(find.text('标记为本机已完成'), findsOneWidget);
 
@@ -1418,15 +1443,18 @@ void main() {
           initialLocation: '/assignments/${Uri.encodeComponent(work.id)}',
         );
         await tester.pumpWidget(
-          MaterialApp.router(
-            key: ValueKey('note-$tag'),
-            theme: StudyAssistantTheme.light,
-            routerConfig: router,
-            builder: (context, child) => MediaQuery(
-              data: MediaQuery.of(
-                context,
-              ).copyWith(textScaler: const TextScaler.linear(2)),
-              child: child!,
+          JournalScope(
+            data: store,
+            child: MaterialApp.router(
+              key: ValueKey('note-$tag'),
+              theme: StudyAssistantTheme.light,
+              routerConfig: router,
+              builder: (context, child) => MediaQuery(
+                data: MediaQuery.of(
+                  context,
+                ).copyWith(textScaler: const TextScaler.linear(2)),
+                child: child!,
+              ),
             ),
           ),
         );
@@ -1446,7 +1474,7 @@ void main() {
       // Save note & checklist -> shows compact preview with count and opens /personal/:id.
       const verbatimNote = '第3题 记得附<边界条件>与公式推导过程！';
       expect(
-        await store.savePersonal(
+        await store.notebook.savePersonal(
           (w) => w.withWork(
             work.id,
             const PersonalWork(
@@ -1458,7 +1486,7 @@ void main() {
               ],
             ),
           ),
-          store.accountEpoch,
+          store.session.accountEpoch,
         ),
         isTrue,
       );
@@ -1548,15 +1576,18 @@ void main() {
           initialLocation: '/assignments/${Uri.encodeComponent(work.id)}',
         );
         await tester.pumpWidget(
-          MaterialApp.router(
-            key: ValueKey('alert-$tag'),
-            theme: StudyAssistantTheme.light,
-            routerConfig: router,
-            builder: (context, child) => MediaQuery(
-              data: MediaQuery.of(
-                context,
-              ).copyWith(textScaler: const TextScaler.linear(2)),
-              child: child!,
+          JournalScope(
+            data: store,
+            child: MaterialApp.router(
+              key: ValueKey('alert-$tag'),
+              theme: StudyAssistantTheme.light,
+              routerConfig: router,
+              builder: (context, child) => MediaQuery(
+                data: MediaQuery.of(
+                  context,
+                ).copyWith(textScaler: const TextScaler.linear(2)),
+                child: child!,
+              ),
             ),
           ),
         );
@@ -1577,7 +1608,7 @@ void main() {
         findsOneWidget,
       );
       expect(
-        store.activeDeadlineAlertFor(work)?.effectiveChangeId,
+        store.home.activeDeadlineAlertFor(work)?.effectiveChangeId,
         event1.effectiveChangeId,
       );
       expect(tester.takeException(), isNull);
@@ -1590,7 +1621,7 @@ void main() {
         find.byKey(const ValueKey('assignment-detail-deadline-alert')),
         findsOneWidget,
       );
-      expect(store.activeDeadlineAlertFor(work), isNotNull);
+      expect(store.home.activeDeadlineAlertFor(work), isNotNull);
 
       // Reopening without tapping 「知道了」 still preserves the alert.
       final unackedReopenRouter = await mountDetail('reopen-unacked');
@@ -1613,7 +1644,7 @@ void main() {
         find.byKey(const ValueKey('assignment-detail-deadline-alert')),
         findsOneWidget,
       );
-      expect(store.activeDeadlineAlertFor(work), isNotNull);
+      expect(store.home.activeDeadlineAlertFor(work), isNotNull);
 
       // Succeeding persist on explicit 「知道了」 marks acknowledged, leaves low-noise summary,
       // and hides the active banner on reopen.
@@ -1622,7 +1653,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(ackBtn);
       await tester.pumpAndSettle();
-      expect(store.activeDeadlineAlertFor(work), isNull);
+      expect(store.home.activeDeadlineAlertFor(work), isNull);
       expect(
         find.byKey(const ValueKey('assignment-detail-deadline-alert')),
         findsNothing,
@@ -1670,12 +1701,14 @@ void main() {
       store.replaceAssignmentsForTest([pendingWork]);
 
       await tester.pumpWidget(
-        MaterialApp(
-          theme: StudyAssistantTheme.light,
-          home: AssignmentDetailScreen(
-            store: store,
-            assignmentId: pendingWork.id,
-            clock: () => now,
+        JournalScope(
+          data: store,
+          child: MaterialApp(
+            theme: StudyAssistantTheme.light,
+            home: AssignmentDetailScreen(
+              assignmentId: pendingWork.id,
+              clock: () => now,
+            ),
           ),
         ),
       );
@@ -1698,33 +1731,30 @@ void main() {
 }
 
 GoRouter _router(
-  AssignmentStore store, {
+  JournalScopeData store, {
   required DateTime Function() clock,
   String initialLocation = '/assignments',
 }) => GoRouter(
   initialLocation: initialLocation,
   routes: [
     ShellRoute(
-      builder: (_, __, child) => AppShell(assignmentStore: store, child: child),
+      builder: (_, __, child) => AppShell(scope: store, child: child),
       routes: [
         GoRoute(
           path: '/assignments',
-          builder: (_, __) => AssignmentListScreen(store: store),
+          builder: (_, __) => AssignmentListScreen(),
         ),
         GoRoute(
           path: '/assignments/:id',
           builder: (_, state) => AssignmentDetailScreen(
-            store: store,
             assignmentId: state.pathParameters['id']!,
             clock: clock,
           ),
         ),
         GoRoute(
           path: '/personal/:id',
-          builder: (_, state) => PersonalWorkScreen(
-            store: store,
-            assignmentId: state.pathParameters['id']!,
-          ),
+          builder: (_, state) =>
+              PersonalWorkScreen(assignmentId: state.pathParameters['id']!),
         ),
       ],
     ),
@@ -1790,19 +1820,27 @@ List<Assignment> _examRecords(
 }
 
 class _PinTestStore extends _RefinementStore {
-  _PinTestStore({required super.repository});
+  _PinTestStore({required super.repository}) {
+    bindOverrides(home: _PinTestHomeView(controllers!.home, this));
+  }
 
   Future<bool>? pendingMutation;
+}
+
+class _PinTestHomeView extends DelegatingHomeCourseworkFeed {
+  _PinTestHomeView(super.base, this._owner) : super(pulse: _owner.pulse);
+  final _PinTestStore _owner;
 
   @override
   Future<bool> togglePin(Assignment assignment) =>
-      pendingMutation = super.togglePin(assignment);
+      _owner.pendingMutation = base.togglePin(assignment);
 
   @override
   Future<bool> setAssignmentsHidden(
     Iterable<String> assignmentIds,
     bool hidden,
-  ) => pendingMutation = super.setAssignmentsHidden(assignmentIds, hidden);
+  ) =>
+      _owner.pendingMutation = base.setAssignmentsHidden(assignmentIds, hidden);
 }
 
 class _PinTestLease extends BackgroundReminderGateway {
@@ -1841,18 +1879,24 @@ class _PinWriteFailureRepository extends LocalAssignmentRepository {
   }
 }
 
-class _RefinementStore extends AssignmentStore {
+class _RefinementStore extends TestJournalScope {
   _RefinementStore({
     super.repository,
     SecureSessionStore? sessionStore,
     LocalNotificationService? notificationService,
     WidgetSnapshotService? widgetSnapshotService,
-  }) : super(
+  }) : super.create(
          sessionStore: sessionStore ?? SecureSessionStore(),
          notificationService: notificationService ?? LocalNotificationService(),
          widgetSnapshotService:
              widgetSnapshotService ?? WidgetSnapshotService(),
-       );
+       ) {
+    bindOverrides(sync: _NoAutoSyncView(controllers!.sync, pulse: pulse));
+  }
+}
+
+class _NoAutoSyncView extends DelegatingSyncStatusFeed {
+  _NoAutoSyncView(super.base, {super.pulse});
 
   @override
   Future<bool> runDueAutoSync({DateTime? now}) async => false;

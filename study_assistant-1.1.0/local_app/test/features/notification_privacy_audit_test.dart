@@ -9,7 +9,6 @@ import 'package:study_assistant_mobile/main.dart';
 import 'package:study_assistant_mobile/src/platform/campus_credential_store.dart';
 import 'package:chaoxing_client/chaoxing_client.dart';
 import 'package:journal_core/journal_core.dart';
-import 'package:study_assistant_mobile/src/services/campus_store.dart';
 import 'package:study_assistant_mobile/src/services/local_notification_service.dart';
 import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
 import '../support/test_assembler.dart';
@@ -156,7 +155,7 @@ void main() {
             }
           });
 
-      final store = JournalTestHarness.createStore(
+      final store = JournalTestHarness.createControllers(
         sessionStore: _Session(),
         notificationService: LocalNotificationService(),
         widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -165,13 +164,13 @@ void main() {
       addTearDown(store.dispose);
 
       await store.restoreSession();
-      await store.loginChaoxing(
+      await store.session.loginChaoxing(
         account: 'B',
         password: 'dummy',
         agreementAccepted: true,
       );
 
-      expect(store.account, 'B');
+      expect(store.session.account, 'B');
       expect(cancelled, contains(730001));
       expect(active, isEmpty);
     },
@@ -199,7 +198,7 @@ void main() {
             }
           });
       final session = _Session();
-      final store = JournalTestHarness.createStore(
+      final store = JournalTestHarness.createControllers(
         sessionStore: session,
         notificationService: LocalNotificationService(),
         widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -208,16 +207,16 @@ void main() {
       addTearDown(store.dispose);
 
       await store.restoreSession();
-      await store.loginChaoxing(
+      await store.session.loginChaoxing(
         account: 'B',
         password: 'dummy',
         agreementAccepted: true,
       );
 
-      expect(store.account, 'A');
+      expect(store.session.account, 'A');
       expect(session.account, 'A');
-      expect(store.notificationPrivacyPending, isTrue);
-      expect(store.error, contains('系统通知状态读取失败'));
+      expect(store.reminders.notificationPrivacyPending, isTrue);
+      expect(store.session.error, contains('系统通知状态读取失败'));
     },
   );
 
@@ -257,7 +256,7 @@ void main() {
             }
           });
       final session = _Session()..account = null;
-      final store = JournalTestHarness.createStore(
+      final store = JournalTestHarness.createControllers(
         sessionStore: session,
         notificationService: LocalNotificationService(),
         widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -266,13 +265,13 @@ void main() {
       addTearDown(store.dispose);
 
       await store.restoreSession();
-      await store.loginChaoxing(
+      await store.session.loginChaoxing(
         account: 'B',
         password: 'dummy',
         agreementAccepted: true,
       );
 
-      expect(store.account, 'B');
+      expect(store.session.account, 'B');
       expect(session.account, 'B');
       expect(cancelled, contains(730002));
       expect(active, isEmpty);
@@ -321,7 +320,7 @@ void main() {
             }
           });
       final service = LocalNotificationService()..showDetails = true;
-      final store = JournalTestHarness.createStore(
+      final store = JournalTestHarness.createControllers(
         sessionStore: _Session(),
         notificationService: service,
         widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -330,9 +329,9 @@ void main() {
       addTearDown(store.dispose);
 
       await store.restoreSession();
-      await store.logout();
+      await store.session.logout();
 
-      expect(store.isAuthenticated, isFalse);
+      expect(store.session.isAuthenticated, isFalse);
       expect(service.showDetails, isTrue);
       expect(cancelled, containsAll([730003, 1900000008]));
       expect(active, isEmpty);
@@ -348,7 +347,7 @@ void main() {
         showNotificationDetails: false,
       );
       final notifications = _RecordingNotifications();
-      final store = JournalTestHarness.createStore(
+      final store = JournalTestHarness.createControllers(
         sessionStore: _Session(),
         notificationService: notifications,
         widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -358,9 +357,9 @@ void main() {
 
       await store.restoreSession();
       notifications.privateCleanupCalls = 0;
-      await store.logout();
+      await store.session.logout();
 
-      expect(store.isAuthenticated, isFalse);
+      expect(store.session.isAuthenticated, isFalse);
       expect(notifications.showDetails, isFalse);
       expect(notifications.privateCleanupCalls, 1);
     },
@@ -372,7 +371,7 @@ void main() {
     );
     final notifications = _RecordingNotifications()..showDetails = true;
     final session = _Session();
-    final store = JournalTestHarness.createStore(
+    final store = JournalTestHarness.createControllers(
       sessionStore: session,
       notificationService: notifications,
       widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -381,13 +380,13 @@ void main() {
     addTearDown(store.dispose);
 
     await store.restoreSession();
-    await store.loginChaoxing(
+    await store.session.loginChaoxing(
       account: 'A',
       password: 'dummy',
       agreementAccepted: true,
     );
 
-    expect(store.account, 'A');
+    expect(store.session.account, 'A');
     expect(session.account, 'A');
     expect(notifications.privateCleanupCalls, 0);
   });
@@ -402,7 +401,7 @@ void main() {
         ..showDetails = true
         ..failCleanup = true;
       final session = _Session();
-      final store = JournalTestHarness.createStore(
+      final store = JournalTestHarness.createControllers(
         sessionStore: session,
         notificationService: notifications,
         widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -411,16 +410,16 @@ void main() {
       addTearDown(store.dispose);
 
       await store.restoreSession();
-      await store.loginChaoxing(
+      await store.session.loginChaoxing(
         account: 'B',
         password: 'dummy',
         agreementAccepted: true,
       );
 
-      expect(store.account, 'A');
+      expect(store.session.account, 'A');
       expect(session.account, 'A');
-      expect(store.error, contains('synthetic cleanup failure'));
-      expect(store.notificationPrivacyPending, isTrue);
+      expect(store.session.error, contains('synthetic cleanup failure'));
+      expect(store.reminders.notificationPrivacyPending, isTrue);
       final prefs = await SharedPreferences.getInstance();
       expect(prefs.getBool('notification_privacy_cleanup_pending_v1'), isTrue);
     },
@@ -436,7 +435,7 @@ void main() {
       final failing = _RecordingNotifications()
         ..showDetails = true
         ..failCleanup = true;
-      final store = JournalTestHarness.createStore(
+      final store = JournalTestHarness.createControllers(
         sessionStore: session,
         notificationService: failing,
         widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -445,17 +444,17 @@ void main() {
       addTearDown(store.dispose);
       await store.restoreSession();
 
-      await store.logout();
+      await store.session.logout();
 
-      expect(store.isAuthenticated, isFalse);
+      expect(store.session.isAuthenticated, isFalse);
       expect(session.account, isNull);
-      expect(store.notificationPrivacyPending, isTrue);
-      expect(store.error, contains('账号已退出'));
+      expect(store.reminders.notificationPrivacyPending, isTrue);
+      expect(store.session.error, contains('账号已退出'));
       final prefs = await SharedPreferences.getInstance();
       expect(prefs.getBool('notification_privacy_cleanup_pending_v1'), isTrue);
 
       final retry = _RecordingNotifications()..showDetails = true;
-      final restarted = JournalTestHarness.createStore(
+      final restarted = JournalTestHarness.createControllers(
         sessionStore: session,
         notificationService: retry,
         widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -464,7 +463,7 @@ void main() {
       addTearDown(restarted.dispose);
       await restarted.restoreSession();
 
-      expect(restarted.notificationPrivacyPending, isFalse);
+      expect(restarted.reminders.notificationPrivacyPending, isFalse);
       expect(retry.privateCleanupCalls, 1);
       expect(prefs.getBool('notification_privacy_cleanup_pending_v1'), isNull);
     },
@@ -545,7 +544,7 @@ void main() {
       });
 
       final client = _PrivacyAssignmentClient();
-      final store = JournalTestHarness.createStore(
+      final store = JournalTestHarness.createControllers(
         sessionStore: _Session(),
         notificationService: LocalNotificationService(
           clock: () => DateTime(2030, 11, 20, 10, 0),
@@ -557,16 +556,16 @@ void main() {
       addTearDown(store.dispose);
 
       await store.restoreSession();
-      await store.syncAssignments();
+      await store.sync.syncAssignments();
       expect(
-        await store.saveDeadlineChannelId(
+        await store.reminders.saveDeadlineChannelId(
           LocalNotificationService.assignmentV3Channel,
         ),
         isTrue,
       );
-      expect(store.isUsingV3DeadlineChannel, isTrue);
+      expect(store.reminders.isUsingV3DeadlineChannel, isTrue);
 
-      final outcome = await store.sendTestDeadlineNotification();
+      final outcome = await store.reminders.sendTestDeadlineNotification();
       expect(outcome.status, TestDeadlineNotificationStatus.posted);
       expect(outcome.channelId, LocalNotificationService.assignmentV3Channel);
       expect(shownNotifications, hasLength(1));
@@ -576,10 +575,10 @@ void main() {
       expect(args['title'], isNot(contains('机密作业')));
       expect(args['body'], isNot(contains('机密作业')));
 
-      await store.logout();
-      expect(store.isUsingV3DeadlineChannel, isTrue);
+      await store.session.logout();
+      expect(store.reminders.isUsingV3DeadlineChannel, isTrue);
       expect(
-        store.activeDeadlineChannelId,
+        store.reminders.activeDeadlineChannelId,
         LocalNotificationService.assignmentV3Channel,
       );
     },
@@ -615,7 +614,7 @@ void main() {
       final recorder = _RecordingNotifications()..failCleanup = true;
       var campusCleanups = 0;
       final replanned = <({int count, bool clearVisible})>[];
-      final store = JournalTestHarness.createStore(
+      final store = JournalTestHarness.createControllers(
         sessionStore: _Session(),
         notificationService: recorder,
         cancelCampusDetails: () async {
@@ -624,7 +623,7 @@ void main() {
         widgetSnapshotService: FakeWidgetSnapshotService(),
         chaoxingClient: FakeChaoxingClient(),
       );
-      final campus = CampusStore(
+      final campus = createLocalCampusController(
         credentials: _FixedCampusCredentials(
           const CampusCredentials(studentId: student, password: 'fixture'),
         ),
@@ -637,14 +636,14 @@ void main() {
 
       await campus.restore();
       await store.restoreSession();
-      expect(store.notificationPrivacyPending, isTrue);
+      expect(store.reminders.notificationPrivacyPending, isTrue);
       expect(campusCleanups, greaterThanOrEqualTo(1));
 
       await tester.pumpWidget(
         StudyAssistantApp(
-          assignmentStore: store,
+          scope: store,
           notificationService: recorder,
-          campusStore: campus,
+          campusController: campus,
         ),
       );
       await tester.pump();
@@ -653,10 +652,10 @@ void main() {
       campusCleanups = 0;
       replanned.clear();
       recorder.failCleanup = false;
-      await store.retryReminderRecovery();
+      await store.reminders.retryReminderRecovery();
       await tester.pump();
 
-      expect(store.notificationPrivacyPending, isFalse);
+      expect(store.reminders.notificationPrivacyPending, isFalse);
       expect(campusCleanups, 1);
       expect(replanned, [(count: 1, clearVisible: true)]);
       debugDefaultTargetPlatformOverride = null;

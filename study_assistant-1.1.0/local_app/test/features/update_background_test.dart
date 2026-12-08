@@ -7,9 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:study_assistant_mobile/src/app/app_shell.dart';
 import 'package:study_assistant_mobile/src/features/widgets/update_dialog.dart';
 import 'package:study_assistant_mobile/src/features/widgets/update_scope.dart';
-import 'package:study_assistant_mobile/src/services/app_update_controller.dart';
-import 'package:study_assistant_mobile/src/services/app_update_service.dart';
-import 'package:study_assistant_mobile/src/services/external_link_service.dart';
+import '../support/test_assembler.dart';
 
 const candidate = AppUpdateInfo(
   versionName: '99.0.0',
@@ -87,7 +85,7 @@ void main() {
     ).writeAsBytes([80, 75, 3, 4]);
     service = DownloadService(file);
     installer = Installer();
-    task = AppUpdateController(service: service, links: installer);
+    task = createLocalAppUpdateController(service: service, links: installer);
   });
   tearDown(() async {
     task.dispose();

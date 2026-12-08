@@ -4,10 +4,10 @@ import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 
 import '../app/journal.dart';
+import '../app/journal_motion.dart';
 import '../app/transient_feedback.dart';
 import 'package:journal_core/journal_core.dart';
-import '../services/assignment_store.dart';
-import '../services/interaction_feedback_service.dart';
+import '../domain/scope/journal_scope.dart';
 import 'widgets/journal_buttons.dart';
 import 'widgets/journal_expansion_tile.dart';
 import 'widgets/journal_grouped_card.dart';
@@ -17,11 +17,15 @@ import 'widgets/journal_subpage_scaffold.dart';
 class SyncStatusScreen extends StatefulWidget {
   const SyncStatusScreen({
     super.key,
-    required this.store,
+    this.sync,
+    this.reminders,
+    this.display,
     this.expandIssues = false,
   });
 
-  final AssignmentStore store;
+  final SyncStatusFeed? sync;
+  final ReminderSettingsActions? reminders;
+  final DisplayPreferencesActions? display;
   final bool expandIssues;
 
   @override
@@ -29,17 +33,25 @@ class SyncStatusScreen extends StatefulWidget {
 }
 
 class _SyncStatusScreenState extends State<SyncStatusScreen> {
-  AssignmentStore get store => widget.store;
+  SyncStatusFeed get _sync => widget.sync ?? JournalScope.readSyncOf(context);
+  ReminderSettingsActions get _reminders =>
+      widget.reminders ?? JournalScope.readRemindersOf(context);
+  DisplayPreferences get _displayPrefs =>
+      (widget.display ?? JournalScope.maybeReadOf(context)?.display)?.display ??
+      const DisplayPreferences();
   bool _savingBackground = false;
 
   Future<void> _saveBackgroundCheckEnabled(bool value) async {
-    if (_savingBackground || store.isLoading) return;
+    if (_savingBackground || _sync.isLoading) return;
     setState(() => _savingBackground = true);
-    final ok = await store.saveBackgroundCheckEnabled(value);
+    final ok = await _reminders.saveBackgroundCheckEnabled(value);
     if (!mounted) return;
     setState(() => _savingBackground = false);
     if (!ok) {
-      showJournalMessage(context, store.operationError ?? '保存后台检查设置失败，请稍后重试');
+      showJournalMessage(
+        context,
+        _reminders.operationError ?? '保存后台检查设置失败，请稍后重试',
+      );
       return;
     }
     showJournalMessage(context, value ? '已开启白天后台检查' : '已关闭白天后台检查');
@@ -47,75 +59,83 @@ class _SyncStatusScreenState extends State<SyncStatusScreen> {
 
   Future<void> _saveBackgroundInterval(int minutes) async {
     if (_savingBackground ||
-        store.isLoading ||
-        !store.backgroundCheckEnabled ||
-        store.backgroundCheckIntervalMinutes == minutes) {
+        _sync.isLoading ||
+        !_reminders.backgroundCheckEnabled ||
+        _reminders.backgroundCheckIntervalMinutes == minutes) {
       return;
     }
     setState(() => _savingBackground = true);
-    final ok = await store.saveBackgroundCheckIntervalMinutes(minutes);
+    final ok = await _reminders.saveBackgroundCheckIntervalMinutes(minutes);
     if (!mounted) return;
     setState(() => _savingBackground = false);
     if (!ok) {
-      showJournalMessage(context, store.operationError ?? '保存检查频率失败，请稍后重试');
+      showJournalMessage(
+        context,
+        _reminders.operationError ?? '保存检查频率失败，请稍后重试',
+      );
       return;
     }
     showJournalMessage(context, '已调整为每 ${minutes ~/ 60} 小时检查一次');
   }
 
   Future<void> _runSync() async {
-    final before = store.syncReport;
-    final epoch = store.accountEpoch;
-    await store.syncAssignments();
+    final before = _sync.syncReport;
+    final epoch = _sync.accountEpoch;
+    await _sync.syncAssignments();
     if (!mounted) return;
     InteractionFeedback.triggerSyncDoneIfReady(
-      prefs: store.display,
+      prefs: _displayPrefs,
       before: before,
-      after: store.syncReport,
+      after: _sync.syncReport,
       beforeEpoch: epoch,
-      afterEpoch: store.accountEpoch,
-      operationError: store.operationError,
+      afterEpoch: _sync.accountEpoch,
+      operationError: _sync.operationError,
     );
   }
 
   Future<void> _runDeepSync({required bool allTerms}) async {
-    final before = store.syncReport;
-    final epoch = store.accountEpoch;
+    final before = _sync.syncReport;
+    final epoch = _sync.accountEpoch;
     if (allTerms) {
-      await store.syncAllTerms();
+      await _sync.syncAllTerms();
     } else {
-      await store.syncDeepCheck();
+      await _sync.syncDeepCheck();
     }
     if (!mounted) return;
     InteractionFeedback.triggerSyncDoneIfReady(
-      prefs: store.display,
+      prefs: _displayPrefs,
       before: before,
-      after: store.syncReport,
+      after: _sync.syncReport,
       beforeEpoch: epoch,
-      afterEpoch: store.accountEpoch,
-      operationError: store.operationError,
+      afterEpoch: _sync.accountEpoch,
+      operationError: _sync.operationError,
     );
   }
 
   Future<void> _runVerificationRetry() async {
-    final before = store.syncReport;
-    final epoch = store.accountEpoch;
-    await store.retryLastSyncAfterVerification();
+    final before = _sync.syncReport;
+    final epoch = _sync.accountEpoch;
+    await _sync.retryLastSyncAfterVerification();
     if (!mounted) return;
     InteractionFeedback.triggerSyncDoneIfReady(
-      prefs: store.display,
+      prefs: _displayPrefs,
       before: before,
-      after: store.syncReport,
+      after: _sync.syncReport,
       beforeEpoch: epoch,
-      afterEpoch: store.accountEpoch,
-      operationError: store.operationError,
+      afterEpoch: _sync.accountEpoch,
+      operationError: _sync.operationError,
     );
   }
 
   @override
   Widget build(BuildContext context) {
+    final store = widget.sync ?? JournalScope.syncOf(context);
+    final reminders = widget.reminders ?? JournalScope.remindersOf(context);
     return AnimatedBuilder(
-      animation: store,
+      animation: Listenable.merge([
+        store.listenable,
+        reminders.settingsListenable,
+      ]),
       builder: (context, _) {
         final journal = Journal.of(context);
         final report = store.syncReport;
@@ -408,12 +428,12 @@ class _SyncStatusScreenState extends State<SyncStatusScreen> {
                         contentPadding: journalSwitchTilePadding,
                         title: Text('白天后台检查', style: journal.entryTitle),
                         subtitle: Text(
-                          store.nextBackgroundCheckAt != null
-                              ? '白天 08:00–24:00 定时轮询 · 下次目标 ${DateFormat('M月d日 HH:mm').format(store.nextBackgroundCheckAt!.toLocal())}'
+                          reminders.nextBackgroundCheckAt != null
+                              ? '白天 08:00–24:00 定时轮询 · 下次目标 ${DateFormat('M月d日 HH:mm').format(reminders.nextBackgroundCheckAt!.toLocal())}'
                               : '白天 08:00–24:00 定时轮询检查更新（非实时推送）',
                           style: journal.metadata,
                         ),
-                        value: store.backgroundCheckEnabled,
+                        value: reminders.backgroundCheckEnabled,
                         onChanged: store.isLoading || _savingBackground
                             ? null
                             : _saveBackgroundCheckEnabled,
@@ -429,8 +449,8 @@ class _SyncStatusScreenState extends State<SyncStatusScreen> {
                           enabled:
                               !store.isLoading &&
                               !_savingBackground &&
-                              store.backgroundCheckEnabled,
-                          selected: store.backgroundCheckIntervalMinutes,
+                              reminders.backgroundCheckEnabled,
+                          selected: reminders.backgroundCheckIntervalMinutes,
                           onChanged: _saveBackgroundInterval,
                           options: [
                             for (final minutes

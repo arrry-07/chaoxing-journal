@@ -394,6 +394,32 @@ class PersonalStateView {
         ),
       );
 
+  static bool workspaceEquals(PersonalWorkspace a, PersonalWorkspace b) =>
+      _workspaceEquals(a, b);
+
+  static int workspaceHash(PersonalWorkspace ws) => _workspaceHash(ws);
+
+  static bool notebookEquals(StudyNotebook a, StudyNotebook b) =>
+      _notebookEquals(a, b);
+
+  static int notebookHash(StudyNotebook nb) => _notebookHash(nb);
+
+  static bool noticesEquals(
+    CourseNoticeCollection a,
+    CourseNoticeCollection b,
+  ) => _listEqualsBy(a.items, b.items, _noticeEquals);
+
+  static int noticesHash(CourseNoticeCollection c) =>
+      Object.hashAll(c.items.map(_noticeHash));
+
+  static bool chapterCatalogEquals(
+    CourseChapterCatalog a,
+    CourseChapterCatalog b,
+  ) => _chapterCatalogEquals(a, b);
+
+  static int chapterCatalogHash(CourseChapterCatalog c) =>
+      _chapterCatalogHash(c);
+
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||

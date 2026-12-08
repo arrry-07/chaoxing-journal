@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:study_assistant_mobile/src/local/local_assignment_repository.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:study_assistant_mobile/src/app/app_shell.dart';
@@ -25,7 +26,7 @@ void main() {
       TestStorageSeeder.autoSyncDisabled();
 
       final now = DateTime.now();
-      final store = JournalTestHarness.createStore(
+      final store = JournalTestHarness.createControllers(
         sessionStore: f.Session(),
         notificationService: FakeNotificationService(),
         widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -33,12 +34,13 @@ void main() {
       addTearDown(store.dispose);
       await store.restoreSession();
 
-      await store.repository.saveCourses(const [
-        CourseRef(courseId: '1', clazzId: '2', name: '高等数学（一）'),
-      ], account: 'A');
+      await (store.accountSessionRepository as LocalAssignmentRepository)
+          .saveCourses(const [
+            CourseRef(courseId: '1', clazzId: '2', name: '高等数学（一）'),
+          ], account: 'A');
       await store.restoreSession();
 
-      store.changes = [
+      store.syncController.changes = [
         AssignmentChange(
           assignmentId: 'cx:work:1:2:10',
           title: '每周积分计算与讨论总结',
@@ -81,21 +83,22 @@ void main() {
         ),
       ]);
 
-      Widget wrap(Widget child) => MaterialApp(
-        theme: StudyAssistantTheme.light,
-        builder: (context, inner) => MediaQuery(
-          data: MediaQuery.of(
-            context,
-          ).copyWith(textScaler: const TextScaler.linear(2.0)),
-          child: inner!,
+      Widget wrap(Widget child) => JournalScope(
+        data: store,
+        child: MaterialApp(
+          theme: StudyAssistantTheme.light,
+          builder: (context, inner) => MediaQuery(
+            data: MediaQuery.of(
+              context,
+            ).copyWith(textScaler: const TextScaler.linear(2.0)),
+            child: inner!,
+          ),
+          home: child,
         ),
-        home: child,
       );
 
       // 1. AssignmentChangesScreen
-      await tester.pumpWidget(
-        wrap(Scaffold(body: AssignmentChangesScreen(store: store))),
-      );
+      await tester.pumpWidget(wrap(Scaffold(body: AssignmentChangesScreen())));
       await tester.pumpAndSettle();
       expect(find.text('作业变化'), findsOneWidget);
       expect(find.text('截止调整'), findsWidgets);
@@ -105,7 +108,7 @@ void main() {
       expect(tester.takeException(), isNull);
 
       // 2. CourseListScreen displays CourseMark & SwitchListTile
-      await tester.pumpWidget(wrap(CourseListScreen(store: store)));
+      await tester.pumpWidget(wrap(CourseListScreen()));
       await tester.pumpAndSettle();
       expect(find.text('我的课程'), findsOneWidget);
       await tester.scrollUntilVisible(find.text('高等数学（一）'), 150);
@@ -115,7 +118,7 @@ void main() {
       expect(tester.takeException(), isNull);
 
       // 3. DisplaySettingsScreen updated responsive widget & info sheet copy
-      await tester.pumpWidget(wrap(DisplaySettingsScreen(store: store)));
+      await tester.pumpWidget(wrap(DisplaySettingsScreen()));
       await tester.pumpAndSettle();
       expect(find.text('显示与小组件'), findsOneWidget);
       final widgetInfoBtn = find.byTooltip('查看说明');
@@ -130,7 +133,7 @@ void main() {
       await tester.pumpAndSettle();
 
       // 4. DailyPlanScreen candidate picker bottom sheet renders overdue marker
-      await tester.pumpWidget(wrap(DailyPlanScreen(store: store)));
+      await tester.pumpWidget(wrap(DailyPlanScreen()));
       await tester.pumpAndSettle();
       await tester.scrollUntilVisible(find.text('添加作业到计划'), 150);
       await tester.ensureVisible(find.text('添加作业到计划'));

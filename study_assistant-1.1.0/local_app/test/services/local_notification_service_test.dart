@@ -11,7 +11,6 @@ import 'package:flutter_local_notifications_platform_interface/flutter_local_not
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:journal_core/journal_core.dart';
-import 'package:study_assistant_mobile/src/services/assignment_store.dart';
 import 'package:study_assistant_mobile/src/services/local_notification_service.dart';
 import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
 import 'package:study_assistant_mobile/src/services/widget_snapshot_service.dart';
@@ -19,6 +18,7 @@ import 'package:timezone/data/latest.dart' as timezone_data;
 import 'package:timezone/timezone.dart' as tz;
 
 import '../support/reminder_health_fixtures.dart' as fixture;
+import '../support/test_assembler.dart';
 
 class _InvalidSchedulePlugin extends AndroidFlutterLocalNotificationsPlugin {
   final modes = <AndroidScheduleMode>[];
@@ -222,14 +222,14 @@ void main() {
         final service = LocalNotificationService();
         final health = await service.inspectHealth();
         expect(health.queryErrors, ['通知渠道状态读取失败']);
-        final store = AssignmentStore(
+        final store = JournalTestHarness.createControllers(
           sessionStore: SecureSessionStore(),
           notificationService: service,
           widgetSnapshotService: WidgetSnapshotService(),
           manageBackgroundSchedule: false,
         );
         addTearDown(store.dispose);
-        final result = await store.explainReminder(
+        final result = await store.reminders.explainReminder(
           kind: 'assignment',
           id: 'gone',
         );

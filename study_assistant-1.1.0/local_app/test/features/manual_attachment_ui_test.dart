@@ -11,8 +11,6 @@ import 'package:study_assistant_mobile/src/features/manual_agenda_screen.dart';
 import 'package:study_assistant_mobile/src/features/manual_entry_detail_screen.dart';
 import 'package:study_assistant_mobile/src/features/widgets/manual_home_card.dart';
 import 'package:journal_core/journal_core.dart';
-import 'package:study_assistant_mobile/src/services/assignment_store.dart';
-import 'package:study_assistant_mobile/src/services/manual_attachment_service.dart';
 
 import '../support/core_test_fakes.dart' as core;
 
@@ -83,9 +81,11 @@ class _FakeAttachmentService extends ManualAttachmentService {
   }
 }
 
-Future<AssignmentStore> _makeStore(_FakeAttachmentService attachments) async {
+Future<JournalControllers> _makeStore(
+  _FakeAttachmentService attachments,
+) async {
   TestStorageSeeder.autoSyncDisabled();
-  final store = JournalTestHarness.createStore(
+  final store = JournalTestHarness.createControllers(
     sessionStore: core.Session(),
     notificationService: core.Notifications(),
     widgetSnapshotService: core.WidgetService(),
@@ -127,9 +127,9 @@ void main() {
         kind: ManualEntry.kindTodo,
         attachments: [existingSaved],
       );
-      await store.saveNotebook(
+      await store.notebook.saveNotebook(
         (_) => StudyNotebook(entries: [initialEntry]),
-        store.accountEpoch,
+        store.session.accountEpoch,
       );
 
       tester.view.physicalSize = const Size(412, 915);
@@ -138,9 +138,17 @@ void main() {
       addTearDown(tester.view.resetDevicePixelRatio);
 
       await tester.pumpWidget(
-        MaterialApp(
-          theme: StudyAssistantTheme.light,
-          home: ManualEntryEditor(store: store, entry: initialEntry),
+        JournalScope(
+          data: store,
+          child: MaterialApp(
+            theme: StudyAssistantTheme.light,
+            home: ManualEntryEditor(
+              notebook: store.notebook,
+              reminders: store.reminders,
+              display: store.display,
+              entry: initialEntry,
+            ),
+          ),
         ),
       );
       await tester.pumpAndSettle();
@@ -228,7 +236,9 @@ void main() {
       );
       expect(service.deletedPaths, contains('manual_attachments/cam_1.jpg'));
       expect(service.deletedPaths, hasLength(20));
-      expect(store.notebook.entries.single.attachments, [existingSaved]);
+      expect(store.notebook.notebook.entries.single.attachments, [
+        existingSaved,
+      ]);
     },
   );
 
@@ -248,16 +258,24 @@ void main() {
         kind: ManualEntry.kindTodo,
         attachments: [keepExisting, dropExisting],
       );
-      await store.saveNotebook(
+      await store.notebook.saveNotebook(
         (_) => StudyNotebook(entries: [existingEntry]),
-        store.accountEpoch,
+        store.session.accountEpoch,
       );
 
       service.nextCamera = AttachmentSingleResult(attachment: _att('cam_keep'));
       await tester.pumpWidget(
-        MaterialApp(
-          theme: StudyAssistantTheme.light,
-          home: ManualEntryEditor(store: store, entry: existingEntry),
+        JournalScope(
+          data: store,
+          child: MaterialApp(
+            theme: StudyAssistantTheme.light,
+            home: ManualEntryEditor(
+              notebook: store.notebook,
+              reminders: store.reminders,
+              display: store.display,
+              entry: existingEntry,
+            ),
+          ),
         ),
       );
       await tester.pumpAndSettle();
@@ -293,10 +311,12 @@ void main() {
       await tester.tap(saveBtn);
       await tester.pumpAndSettle();
 
-      expect(store.notebook.entries, hasLength(1));
-      expect(store.notebook.entries.single.updatedAt, isNotNull);
+      expect(store.notebook.notebook.entries, hasLength(1));
+      expect(store.notebook.notebook.entries.single.updatedAt, isNotNull);
       expect(
-        store.notebook.entries.single.attachments.map((e) => e.relativePath),
+        store.notebook.notebook.entries.single.attachments.map(
+          (e) => e.relativePath,
+        ),
         [
           'manual_attachments/saved_keep.jpg',
           'manual_attachments/cam_keep.jpg',
@@ -339,9 +359,9 @@ void main() {
           _att('report', kind: ManualAttachment.kindFile, sizeBytes: 1536),
         ],
       );
-      await store.saveNotebook(
+      await store.notebook.saveNotebook(
         (_) => StudyNotebook(entries: [entry]),
-        store.accountEpoch,
+        store.session.accountEpoch,
       );
 
       tester.view.physicalSize = const Size(320, 640);
@@ -354,15 +374,18 @@ void main() {
         (name: 'dark-2.0x', theme: StudyAssistantTheme.dark, scale: 2.0),
       ]) {
         await tester.pumpWidget(
-          MaterialApp(
-            theme: mode.theme,
-            builder: (context, child) => MediaQuery(
-              data: MediaQuery.of(
-                context,
-              ).copyWith(textScaler: TextScaler.linear(mode.scale)),
-              child: child!,
+          JournalScope(
+            data: store,
+            child: MaterialApp(
+              theme: mode.theme,
+              builder: (context, child) => MediaQuery(
+                data: MediaQuery.of(
+                  context,
+                ).copyWith(textScaler: TextScaler.linear(mode.scale)),
+                child: child!,
+              ),
+              home: ManualEntryDetailScreen(entryId: 'm-detail'),
             ),
-            home: ManualEntryDetailScreen(store: store, entryId: 'm-detail'),
           ),
         );
         await tester.pumpAndSettle();
@@ -455,9 +478,12 @@ void main() {
       final store = await _makeStore(_FakeAttachmentService());
       addTearDown(store.dispose);
       await tester.pumpWidget(
-        MaterialApp(
-          theme: StudyAssistantTheme.light,
-          home: BackupScreen(store: store),
+        JournalScope(
+          data: store,
+          child: MaterialApp(
+            theme: StudyAssistantTheme.light,
+            home: BackupScreen(),
+          ),
         ),
       );
       await tester.pumpAndSettle();
@@ -485,16 +511,24 @@ void main() {
         kind: ManualEntry.kindTodo,
         attachments: nineImages,
       );
-      await store.saveNotebook(
+      await store.notebook.saveNotebook(
         (_) => StudyNotebook(entries: [imageEntry]),
-        store.accountEpoch,
+        store.session.accountEpoch,
       );
       service.nextCamera = AttachmentSingleResult(attachment: _att('img_new'));
 
       await tester.pumpWidget(
-        MaterialApp(
-          theme: StudyAssistantTheme.light,
-          home: ManualEntryEditor(store: store, entry: imageEntry),
+        JournalScope(
+          data: store,
+          child: MaterialApp(
+            theme: StudyAssistantTheme.light,
+            home: ManualEntryEditor(
+              notebook: store.notebook,
+              reminders: store.reminders,
+              display: store.display,
+              entry: imageEntry,
+            ),
+          ),
         ),
       );
       await tester.pumpAndSettle();
@@ -532,7 +566,7 @@ void main() {
       await tester.tap(saveBtn);
       await tester.pumpAndSettle();
 
-      final savedImages = store.notebook.entries
+      final savedImages = store.notebook.notebook.entries
           .firstWhere((e) => e.id == 'm-undo-img-cap')
           .attachments;
       expect(savedImages, hasLength(ManualAttachment.maxImagesPerEntry));
@@ -550,22 +584,27 @@ void main() {
         kind: ManualEntry.kindTodo,
         attachments: twentyFiles,
       );
-      await store.saveNotebook(
+      await store.notebook.saveNotebook(
         (_) => StudyNotebook(entries: [fileEntry]),
-        store.accountEpoch,
+        store.session.accountEpoch,
       );
       service.nextFile = AttachmentSingleResult(
         attachment: _att('doc_new', kind: ManualAttachment.kindFile),
       );
 
       await tester.pumpWidget(
-        MaterialApp(
-          key: const ValueKey('app-undo-total-cap'),
-          theme: StudyAssistantTheme.light,
-          home: ManualEntryEditor(
-            key: const ValueKey('editor-undo-total-cap'),
-            store: store,
-            entry: fileEntry,
+        JournalScope(
+          data: store,
+          child: MaterialApp(
+            key: const ValueKey('app-undo-total-cap'),
+            theme: StudyAssistantTheme.light,
+            home: ManualEntryEditor(
+              key: const ValueKey('editor-undo-total-cap'),
+              notebook: store.notebook,
+              reminders: store.reminders,
+              display: store.display,
+              entry: fileEntry,
+            ),
           ),
         ),
       );
@@ -603,7 +642,7 @@ void main() {
       await tester.tap(saveBtn2);
       await tester.pumpAndSettle();
 
-      final savedFiles = store.notebook.entries
+      final savedFiles = store.notebook.notebook.entries
           .firstWhere((e) => e.id == 'm-undo-total-cap')
           .attachments;
       expect(savedFiles, hasLength(ManualAttachment.maxAttachmentsPerEntry));

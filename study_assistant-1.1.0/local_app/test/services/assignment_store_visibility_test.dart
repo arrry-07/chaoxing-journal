@@ -6,7 +6,7 @@ import '../support/test_assembler.dart';
 
 void main() {
   test('visibleAssignments only contains unfinished assignments', () {
-    final store = JournalTestHarness.createStore(
+    final store = JournalTestHarness.createControllers(
       sessionStore: SecureSessionStore(),
       notificationService: FakeNotificationService(),
       widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -18,12 +18,12 @@ void main() {
       _assignment(id: 'completed', status: 'completed'),
     ]);
 
-    expect(store.visibleAssignments.map((item) => item.id), [
+    expect(store.home.visibleAssignments.map((item) => item.id), [
       'cx:work:1:2:pending',
       'cx:work:1:2:overdue',
     ]);
     expect(
-      store.findAssignment('cx:work:1:2:completed')?.id,
+      store.home.findAssignment('cx:work:1:2:completed')?.id,
       'cx:work:1:2:completed',
     );
   });
@@ -43,7 +43,7 @@ void main() {
       );
       await repo.mergeAndSave([pending, officialDone], completeSync: true);
 
-      final store = JournalTestHarness.createStore(
+      final store = JournalTestHarness.createControllers(
         sessionStore: session,
         notificationService: FakeNotificationService(),
         widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -52,30 +52,33 @@ void main() {
       addTearDown(store.dispose);
       await store.restoreSession();
 
-      expect(await store.togglePin(pending), isTrue);
-      expect(store.isPinned(pending), isTrue);
+      expect(await store.home.togglePin(pending), isTrue);
+      expect(store.home.isPinned(pending), isTrue);
 
-      expect(await store.setLocallyCompleted(pending, true), isTrue);
-      expect(store.isLocallyCompleted(pending), isTrue);
-      expect(store.isEffectivelyCompleted(pending), isTrue);
-      expect(store.isPinned(pending), isFalse);
-      expect(store.findAssignment(pending.id)!.isCompleted, isFalse);
-      expect(store.hiddenCourseworkGroups, isEmpty);
+      expect(await store.home.setLocallyCompleted(pending, true), isTrue);
+      expect(store.home.isLocallyCompleted(pending), isTrue);
+      expect(store.home.isEffectivelyCompleted(pending), isTrue);
+      expect(store.home.isPinned(pending), isFalse);
+      expect(store.home.findAssignment(pending.id)!.isCompleted, isFalse);
+      expect(store.home.hiddenCourseworkGroups, isEmpty);
       expect(
-        store.visibleAssignments.map((a) => a.id),
+        store.home.visibleAssignments.map((a) => a.id),
         isNot(contains(pending.id)),
       );
 
       // Undo restores to visible todo.
-      expect(await store.setLocallyCompleted(pending, false), isTrue);
-      expect(store.visibleAssignments.map((a) => a.id), contains(pending.id));
+      expect(await store.home.setLocallyCompleted(pending, false), isTrue);
+      expect(
+        store.home.visibleAssignments.map((a) => a.id),
+        contains(pending.id),
+      );
 
       // When official status is already completed, official priority holds even if local bit is set & undone.
-      expect(await store.setLocallyCompleted(officialDone, true), isTrue);
-      expect(store.isLocallyCompleted(officialDone), isFalse);
-      expect(store.isEffectivelyCompleted(officialDone), isTrue);
-      expect(await store.setLocallyCompleted(officialDone, false), isTrue);
-      expect(store.isEffectivelyCompleted(officialDone), isTrue);
+      expect(await store.home.setLocallyCompleted(officialDone, true), isTrue);
+      expect(store.home.isLocallyCompleted(officialDone), isFalse);
+      expect(store.home.isEffectivelyCompleted(officialDone), isTrue);
+      expect(await store.home.setLocallyCompleted(officialDone, false), isTrue);
+      expect(store.home.isEffectivelyCompleted(officialDone), isTrue);
     },
   );
 }

@@ -3,8 +3,6 @@ import 'dart:async';
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:study_assistant_mobile/src/app/app_version.dart';
-import 'package:study_assistant_mobile/src/services/app_update_controller.dart';
-import 'package:study_assistant_mobile/src/services/app_update_service.dart';
 
 import '../support/test_assembler.dart';
 
@@ -473,12 +471,16 @@ void main() {
         ),
       );
     final service = dualService(dio);
-    final first = AppUpdateController(service: service);
+    final first = JournalTestHarness.createAppUpdateController(
+      service: service,
+    );
     addTearDown(first.dispose);
     await first.checkOnStartup();
     expect(await first.ignoreCurrentVersion(), isTrue);
 
-    final second = AppUpdateController(service: service);
+    final second = JournalTestHarness.createAppUpdateController(
+      service: service,
+    );
     addTearDown(second.dispose);
     expect(await second.checkOnStartup(), isFalse);
     await second.check();
@@ -528,14 +530,18 @@ void main() {
           ),
         );
       final service = dualService(dio);
-      final first = AppUpdateController(service: service);
+      final first = JournalTestHarness.createAppUpdateController(
+        service: service,
+      );
       addTearDown(first.dispose);
       await first.check();
       expect(first.update!.versionCode, isNull);
       expect(await first.ignoreCurrentVersion(), isTrue);
 
       giteeAvailable = true;
-      final second = AppUpdateController(service: service);
+      final second = JournalTestHarness.createAppUpdateController(
+        service: service,
+      );
       addTearDown(second.dispose);
       expect(await second.checkOnStartup(), isFalse);
       await second.check();

@@ -3,7 +3,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:study_assistant_mobile/src/app/app_shell.dart';
 import 'package:study_assistant_mobile/src/features/manual_agenda_screen.dart';
 import 'package:journal_core/journal_core.dart';
-import 'package:study_assistant_mobile/src/services/assignment_store.dart';
 import 'package:study_assistant_mobile/src/services/local_notification_service.dart';
 import '../support/test_assembler.dart';
 
@@ -46,12 +45,12 @@ class _WarningNotificationService extends _NoopNotificationService {
   }
 }
 
-Future<AssignmentStore> _buildStore({
+Future<JournalControllers> _buildStore({
   List<ManualEntry> initial = const [],
   LocalNotificationService? notifications,
 }) async {
   TestStorageSeeder.autoSyncDisabled();
-  final store = JournalTestHarness.createStore(
+  final store = JournalTestHarness.createControllers(
     sessionStore: FakeSecureSessionStore(
       account: 'student',
       password: 'pw',
@@ -62,7 +61,10 @@ Future<AssignmentStore> _buildStore({
   );
   await store.restoreSession();
   if (initial.isNotEmpty) {
-    await store.saveNotebook((n) => n.withEntries(initial), store.accountEpoch);
+    await store.notebook.saveNotebook(
+      (n) => n.withEntries(initial),
+      store.session.accountEpoch,
+    );
   }
   return store;
 }
@@ -90,9 +92,12 @@ void main() {
       addTearDown(store.dispose);
 
       await tester.pumpWidget(
-        MaterialApp(
-          theme: StudyAssistantTheme.light,
-          home: ManualAgendaScreen(store: store, clock: () => fixedNow),
+        JournalScope(
+          data: store,
+          child: MaterialApp(
+            theme: StudyAssistantTheme.light,
+            home: ManualAgendaScreen(clock: () => fixedNow),
+          ),
         ),
       );
       await tester.pumpAndSettle();
@@ -117,7 +122,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(
-        store.notebook.entries.firstWhere((e) => e.id == 'm-1').done,
+        store.notebook.notebook.entries.firstWhere((e) => e.id == 'm-1').done,
         isTrue,
       );
       expect(find.byKey(const ValueKey('agenda-active-card')), findsNothing);
@@ -134,7 +139,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(
-        store.notebook.entries.firstWhere((e) => e.id == 'm-1').done,
+        store.notebook.notebook.entries.firstWhere((e) => e.id == 'm-1').done,
         isFalse,
       );
       expect(find.byKey(const ValueKey('agenda-active-card')), findsOneWidget);
@@ -143,7 +148,7 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('agenda-toggle-m-1')));
       await tester.pumpAndSettle();
       expect(
-        store.notebook.entries.firstWhere((e) => e.id == 'm-1').done,
+        store.notebook.notebook.entries.firstWhere((e) => e.id == 'm-1').done,
         isTrue,
       );
 
@@ -157,7 +162,7 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(
-        store.notebook.entries.firstWhere((e) => e.id == 'm-1').done,
+        store.notebook.notebook.entries.firstWhere((e) => e.id == 'm-1').done,
         isFalse,
       );
       expect(find.byKey(const ValueKey('agenda-active-card')), findsOneWidget);
@@ -187,9 +192,12 @@ void main() {
       addTearDown(store.dispose);
 
       await tester.pumpWidget(
-        MaterialApp(
-          theme: StudyAssistantTheme.light,
-          home: ManualAgendaScreen(store: store, clock: () => fixedNow),
+        JournalScope(
+          data: store,
+          child: MaterialApp(
+            theme: StudyAssistantTheme.light,
+            home: ManualAgendaScreen(clock: () => fixedNow),
+          ),
         ),
       );
       await tester.pumpAndSettle();
@@ -200,12 +208,12 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(store.isManualPinned(e1), isTrue);
+      expect(store.home.isManualPinned(e1), isTrue);
       expect(find.text('已置顶'), findsOneWidget);
       expect(find.text('撤销'), findsOneWidget);
       await tester.tap(find.text('撤销'));
       await tester.pumpAndSettle();
-      expect(store.isManualPinned(e1), isFalse);
+      expect(store.home.isManualPinned(e1), isFalse);
 
       await tester.longPress(find.text('待删除日程'));
       await tester.pumpAndSettle();
@@ -221,7 +229,9 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(store.notebook.entries.map((e) => e.id).toList(), ['m-keep']);
+      expect(store.notebook.notebook.entries.map((e) => e.id).toList(), [
+        'm-keep',
+      ]);
       expect(find.textContaining('已删除个人安排；个人日程提醒未能更新'), findsOneWidget);
 
       await tester.tap(find.byKey(const ValueKey('agenda-toggle-m-keep')));
@@ -237,9 +247,12 @@ void main() {
       addTearDown(emptyStore.dispose);
 
       await tester.pumpWidget(
-        MaterialApp(
-          theme: StudyAssistantTheme.light,
-          home: ManualAgendaScreen(store: emptyStore, clock: () => fixedNow),
+        JournalScope(
+          data: emptyStore,
+          child: MaterialApp(
+            theme: StudyAssistantTheme.light,
+            home: ManualAgendaScreen(clock: () => fixedNow),
+          ),
         ),
       );
       await tester.pumpAndSettle();
@@ -279,15 +292,18 @@ void main() {
         StudyAssistantTheme.dark,
       ]) {
         await tester.pumpWidget(
-          MaterialApp(
-            theme: theme,
-            builder: (context, child) => MediaQuery(
-              data: MediaQuery.of(
-                context,
-              ).copyWith(textScaler: const TextScaler.linear(2.0)),
-              child: child!,
+          JournalScope(
+            data: store,
+            child: MaterialApp(
+              theme: theme,
+              builder: (context, child) => MediaQuery(
+                data: MediaQuery.of(
+                  context,
+                ).copyWith(textScaler: const TextScaler.linear(2.0)),
+                child: child!,
+              ),
+              home: ManualAgendaScreen(clock: () => fixedNow),
             ),
-            home: ManualAgendaScreen(store: store, clock: () => fixedNow),
           ),
         );
         await tester.pumpAndSettle();

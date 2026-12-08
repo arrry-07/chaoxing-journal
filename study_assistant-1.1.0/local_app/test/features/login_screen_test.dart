@@ -15,14 +15,19 @@ import '../support/test_assembler.dart';
 void main() {
   testWidgets('shows the learning account and password fields', (tester) async {
     TestStorageSeeder.empty();
-    final store = JournalTestHarness.createStore(
+    final store = JournalTestHarness.createControllers(
       sessionStore: _MemorySessionStore(),
       notificationService: FakeNotificationService(),
       widgetSnapshotService: FakeWidgetSnapshotService(),
     );
     addTearDown(store.dispose);
 
-    await tester.pumpWidget(MaterialApp(home: LoginScreen(store: store)));
+    await tester.pumpWidget(
+      JournalScope(
+        data: store,
+        child: MaterialApp(home: LoginScreen()),
+      ),
+    );
 
     expect(find.text('学习通登录'), findsOneWidget);
     expect(find.byType(TextField), findsNWidgets(2));
@@ -36,14 +41,19 @@ void main() {
     tester,
   ) async {
     TestStorageSeeder.empty();
-    final store = JournalTestHarness.createStore(
+    final store = JournalTestHarness.createControllers(
       sessionStore: _MemorySessionStore(),
       notificationService: FakeNotificationService(),
       widgetSnapshotService: FakeWidgetSnapshotService(),
     );
     addTearDown(store.dispose);
 
-    await tester.pumpWidget(MaterialApp(home: LoginScreen(store: store)));
+    await tester.pumpWidget(
+      JournalScope(
+        data: store,
+        child: MaterialApp(home: LoginScreen()),
+      ),
+    );
 
     final login = find.widgetWithText(FilledButton, '登录学习通');
     final checkbox = find.byType(Checkbox);
@@ -70,7 +80,7 @@ void main() {
     tester,
   ) async {
     TestStorageSeeder.empty();
-    final store = JournalTestHarness.createStore(
+    final store = JournalTestHarness.createControllers(
       sessionStore: _MemorySessionStore(),
       notificationService: FakeNotificationService(),
       widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -78,7 +88,12 @@ void main() {
     );
     addTearDown(store.dispose);
 
-    await tester.pumpWidget(MaterialApp(home: LoginScreen(store: store)));
+    await tester.pumpWidget(
+      JournalScope(
+        data: store,
+        child: MaterialApp(home: LoginScreen()),
+      ),
+    );
     await tester.enterText(find.byType(TextField).at(0), 'student');
     await tester.enterText(find.byType(TextField).at(1), 'bad-password');
     await tester.ensureVisible(find.byType(Checkbox));
@@ -93,14 +108,19 @@ void main() {
 
   testWidgets('agreement links navigate independently', (tester) async {
     TestStorageSeeder.empty();
-    final store = JournalTestHarness.createStore(
+    final store = JournalTestHarness.createControllers(
       sessionStore: _MemorySessionStore(),
       notificationService: FakeNotificationService(),
       widgetSnapshotService: FakeWidgetSnapshotService(),
     );
     addTearDown(store.dispose);
 
-    await tester.pumpWidget(MaterialApp(home: LoginScreen(store: store)));
+    await tester.pumpWidget(
+      JournalScope(
+        data: store,
+        child: MaterialApp(home: LoginScreen()),
+      ),
+    );
     await tester.scrollUntilVisible(
       find.text('《服务协议》'),
       200,
@@ -126,7 +146,7 @@ void main() {
     tester,
   ) async {
     TestStorageSeeder.empty();
-    final store = JournalTestHarness.createStore(
+    final store = JournalTestHarness.createControllers(
       sessionStore: _MemorySessionStore(),
       notificationService: FakeNotificationService(),
       widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -149,17 +169,17 @@ void main() {
       tester.view.physicalSize = Size(scenario.width, 900);
       tester.view.devicePixelRatio = 1;
       await tester.pumpWidget(
-        MaterialApp(
-          theme: StudyAssistantTheme.light,
-          builder: (context, child) => MediaQuery(
-            data: MediaQuery.of(
-              context,
-            ).copyWith(textScaler: TextScaler.linear(scenario.scale)),
-            child: child!,
-          ),
-          home: RepaintBoundary(
-            key: boundary,
-            child: LoginScreen(store: store),
+        JournalScope(
+          data: store,
+          child: MaterialApp(
+            theme: StudyAssistantTheme.light,
+            builder: (context, child) => MediaQuery(
+              data: MediaQuery.of(
+                context,
+              ).copyWith(textScaler: TextScaler.linear(scenario.scale)),
+              child: child!,
+            ),
+            home: RepaintBoundary(key: boundary, child: LoginScreen()),
           ),
         ),
       );
@@ -221,7 +241,7 @@ void main() {
     tester,
   ) async {
     TestStorageSeeder.empty();
-    final store = JournalTestHarness.createStore(
+    final store = JournalTestHarness.createControllers(
       sessionStore: _MemorySessionStore(),
       notificationService: FakeNotificationService(),
       widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -235,9 +255,12 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
     await tester.pumpWidget(
-      MaterialApp(
-        theme: StudyAssistantTheme.light,
-        home: LoginScreen(store: store),
+      JournalScope(
+        data: store,
+        child: MaterialApp(
+          theme: StudyAssistantTheme.light,
+          home: LoginScreen(),
+        ),
       ),
     );
     await tester.scrollUntilVisible(

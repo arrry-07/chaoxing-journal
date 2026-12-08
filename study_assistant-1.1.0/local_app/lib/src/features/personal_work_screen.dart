@@ -9,19 +9,20 @@ import '../app/journal_motion.dart';
 import '../app/transient_feedback.dart';
 import '../app/unsaved_edit_guard.dart';
 import 'package:journal_core/journal_core.dart';
-import '../services/assignment_store.dart';
-import '../services/external_link_service.dart';
+import '../domain/scope/journal_scope.dart';
 import 'widgets/journal_buttons.dart';
 import 'widgets/journal_grouped_card.dart';
 
 class PersonalWorkScreen extends StatefulWidget {
   const PersonalWorkScreen({
     super.key,
-    required this.store,
+    this.notebook,
+    this.display,
     required this.assignmentId,
     this.externalLinkService,
   });
-  final AssignmentStore store;
+  final ManualNotebookActions? notebook;
+  final DisplayPreferencesActions? display;
   final String assignmentId;
   final ExternalLinkService? externalLinkService;
   @override
@@ -29,6 +30,7 @@ class PersonalWorkScreen extends StatefulWidget {
 }
 
 class _PersonalWorkState extends State<PersonalWorkScreen> {
+  late ManualNotebookActions _notebook;
   late final int epoch;
   late final String? _accountHashAtStart;
   late final TextEditingController note;
@@ -39,6 +41,10 @@ class _PersonalWorkState extends State<PersonalWorkScreen> {
   bool _saving = false;
   UnsavedEditGuard? _leaveGuard;
 
+  DisplayPreferences get _displayPrefs =>
+      (widget.display ?? JournalScope.maybeReadOf(context)?.display)?.display ??
+      const DisplayPreferences();
+
   void _showStatusMessage(String text) {
     if (!mounted) return;
     showJournalMessage(context, text);
@@ -47,10 +53,11 @@ class _PersonalWorkState extends State<PersonalWorkScreen> {
   @override
   void initState() {
     super.initState();
-    epoch = widget.store.accountEpoch;
-    _accountHashAtStart = widget.store.accountHash;
+    _notebook = widget.notebook ?? JournalScope.readNotebookOf(context);
+    epoch = _notebook.accountEpoch;
+    _accountHashAtStart = _notebook.accountHash;
     final data =
-        widget.store.personal.work[widget.assignmentId] ?? const PersonalWork();
+        _notebook.personal.work[widget.assignmentId] ?? const PersonalWork();
     note = TextEditingController(text: data.note);
     note.addListener(_markDirty);
     steps = [...data.steps];
@@ -59,8 +66,17 @@ class _PersonalWorkState extends State<PersonalWorkScreen> {
   }
 
   @override
+  void didUpdateWidget(covariant PersonalWorkScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.notebook != null) {
+      _notebook = widget.notebook!;
+    }
+  }
+
+  @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    _notebook = widget.notebook ?? JournalScope.notebookOf(context);
     final guard = UnsavedEditGuardScope.maybeOf(context);
     if (identical(guard, _leaveGuard)) return;
     _leaveGuard?.unregister(this);
@@ -75,9 +91,9 @@ class _PersonalWorkState extends State<PersonalWorkScreen> {
       blocksNavigation: () => _saving,
       confirmDiscard: _confirmDiscard,
       isStale: () =>
-          !widget.store.isAuthenticated ||
-          widget.store.accountEpoch != epoch ||
-          widget.store.accountHash != _accountHashAtStart,
+          !_notebook.isAuthenticated ||
+          _notebook.accountEpoch != epoch ||
+          _notebook.accountHash != _accountHashAtStart,
     );
   }
 
@@ -246,7 +262,7 @@ class _PersonalWorkState extends State<PersonalWorkScreen> {
       links: [...links],
       files: [...files],
     );
-    final saved = await widget.store.savePersonal(
+    final saved = await _notebook.savePersonal(
       (w) => w.withWork(widget.assignmentId, value),
       epoch,
     );
@@ -334,7 +350,7 @@ class _PersonalWorkState extends State<PersonalWorkScreen> {
               ),
               children: [
                 Text(
-                  widget.store.findAssignment(widget.assignmentId)?.title ??
+                  _notebook.findAssignment(widget.assignmentId)?.title ??
                       '本机个人记录',
                   style: journal.pageTitle,
                 ),
@@ -375,7 +391,7 @@ class _PersonalWorkState extends State<PersonalWorkScreen> {
                                   : (v) {
                                       final next = v ?? false;
                                       JournalMotion.selectionTick(
-                                        widget.store.display,
+                                        _displayPrefs,
                                       );
                                       setState(() {
                                         steps[i] = PersonalStep(
@@ -528,9 +544,7 @@ class _PersonalWorkState extends State<PersonalWorkScreen> {
                         onTap: busy
                             ? null
                             : () async {
-                                final ok = await widget
-                                    .store
-                                    .personalFileService
+                                final ok = await _notebook.personalFileService
                                     .open(files[i].url);
                                 if (mounted && !ok) {
                                   _showStatusMessage('文件已失效或没有可用的打开应用，请重新关联。');
@@ -560,8 +574,7 @@ class _PersonalWorkState extends State<PersonalWorkScreen> {
                               : () async {
                                   setState(() => busy = true);
                                   try {
-                                    final file = await widget
-                                        .store
+                                    final file = await _notebook
                                         .personalFileService
                                         .pick();
                                     if (mounted &&

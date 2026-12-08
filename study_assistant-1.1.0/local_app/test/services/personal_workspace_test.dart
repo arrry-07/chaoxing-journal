@@ -23,48 +23,48 @@ void main() {
   setUp(() => TestStorageSeeder.empty());
   test('failed summary cancellation warns on disable and logout', () async {
     final notifications = FailingSummaryNotifications();
-    final store = f.makeStore(f.Session(), notifications: notifications);
+    final store = f.makeControllers(f.Session(), notifications: notifications);
     addTearDown(store.dispose);
     await store.restoreSession();
     expect(
-      await store.savePersonal(
+      await store.notebook.savePersonal(
         (w) => w.withSummary(true, 20, 0),
-        store.accountEpoch,
+        store.session.accountEpoch,
       ),
       isTrue,
     );
-    expect(store.personal.summaryEnabled, isTrue);
+    expect(store.notebook.personal.summaryEnabled, isTrue);
     notifications.fail = true;
     expect(
-      await store.savePersonal(
+      await store.notebook.savePersonal(
         (w) => w.withSummary(false, 20, 0),
-        store.accountEpoch,
+        store.session.accountEpoch,
       ),
       isTrue,
     );
-    expect(store.error, contains('摘要'));
-    await store.logout();
-    expect(store.isAuthenticated, isFalse);
-    expect(store.error, contains('账号已退出'));
-    expect(store.error, contains('系统'));
+    expect(store.session.error, contains('摘要'));
+    await store.session.logout();
+    expect(store.session.isAuthenticated, isFalse);
+    expect(store.session.error, contains('账号已退出'));
+    expect(store.session.error, contains('系统'));
   });
   test(
     'post-switch summary scheduling failure does not undo account activation',
     () async {
       final notifications = FailingSummaryNotifications();
       final session = f.Session();
-      final store = f.makeStore(session, notifications: notifications);
+      final store = f.makeControllers(session, notifications: notifications);
       addTearDown(store.dispose);
       await store.restoreSession();
       notifications.fail = true;
-      await store.loginChaoxing(
+      await store.session.loginChaoxing(
         account: 'B',
         password: 'dummy',
         agreementAccepted: true,
       );
-      expect(store.account, 'B');
+      expect(store.session.account, 'B');
       expect(session.account, 'B');
-      expect(store.error, contains('摘要'));
+      expect(store.session.error, contains('摘要'));
     },
   );
   test(
@@ -166,18 +166,18 @@ void main() {
   test(
     'stale personal editor cannot write after account epoch changes',
     () async {
-      final store = f.makeStore(f.Session());
+      final store = f.makeControllers(f.Session());
       await store.restoreSession();
-      final epoch = store.accountEpoch;
-      await store.logout();
+      final epoch = store.session.accountEpoch;
+      await store.session.logout();
       expect(
-        await store.savePersonal(
+        await store.notebook.savePersonal(
           (w) => w.withWork('id', const PersonalWork(note: 'old')),
           epoch,
         ),
         isFalse,
       );
-      expect(store.personal.work, isEmpty);
+      expect(store.notebook.personal.work, isEmpty);
       store.dispose();
     },
   );

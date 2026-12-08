@@ -212,6 +212,151 @@ void main() {
     );
   });
 
+  test(
+    'src/domain/ domain slices have zero circular dependencies (Tarjan SCC == 1) and God-class stores stay deleted',
+    () {
+      for (final deletedRel in const <String>[
+        'src/services/assignment_store.dart',
+        'src/services/assignment_store_foreground_sync.dart',
+        'src/services/assignment_store_personal.dart',
+        'src/services/assignment_store_reminders.dart',
+        'src/services/assignment_store_session.dart',
+        'src/services/assignment_store_sync.dart',
+        'src/services/campus_store.dart',
+        'src/services/app_update_controller.dart',
+        'src/services/local_record_query.dart',
+      ]) {
+        expect(
+          File('${libDir.path}/$deletedRel').existsSync(),
+          isFalse,
+          reason: 'Retired monolith file reappeared: $deletedRel',
+        );
+      }
+
+      List<List<String>> tarjanSccs(Map<String, Set<String>> graph) {
+        var nextIndex = 0;
+        final indices = <String, int>{};
+        final lowlink = <String, int>{};
+        final stack = <String>[];
+        final onStack = <String>{};
+        final sccs = <List<String>>[];
+
+        void strongConnect(String v) {
+          indices[v] = nextIndex;
+          lowlink[v] = nextIndex;
+          nextIndex++;
+          stack.add(v);
+          onStack.add(v);
+
+          for (final w in graph[v] ?? const <String>{}) {
+            if (!graph.containsKey(w)) continue;
+            if (!indices.containsKey(w)) {
+              strongConnect(w);
+              if (lowlink[w]! < lowlink[v]!) lowlink[v] = lowlink[w]!;
+            } else if (onStack.contains(w)) {
+              if (indices[w]! < lowlink[v]!) lowlink[v] = indices[w]!;
+            }
+          }
+
+          if (lowlink[v] == indices[v]) {
+            final component = <String>[];
+            while (true) {
+              final w = stack.removeLast();
+              onStack.remove(w);
+              component.add(w);
+              if (w == v) break;
+            }
+            sccs.add(component..sort());
+          }
+        }
+
+        for (final node in graph.keys) {
+          if (!indices.containsKey(node)) strongConnect(node);
+        }
+        return sccs;
+      }
+
+      // Guard self-check: verify Tarjan helper catches a synthetic 2-node cycle.
+      final syntheticCycles = tarjanSccs(<String, Set<String>>{
+        'a': <String>{'b'},
+        'b': <String>{'a'},
+        'c': <String>{'a'},
+      }).where((c) => c.length > 1).toList();
+      expect(
+        syntheticCycles,
+        equals(<List<String>>[
+          <String>['a', 'b'],
+        ]),
+      );
+
+      String domainSliceOf(String rel) {
+        assert(rel.startsWith('src/domain/'));
+        final rest = rel.substring('src/domain/'.length);
+        final slash = rest.indexOf('/');
+        return slash == -1 ? 'root:$rest' : 'slice:${rest.substring(0, slash)}';
+      }
+
+      final domainDir = Directory('${libDir.path}/src/domain');
+      expect(domainDir.existsSync(), isTrue);
+      final domainFiles = domainDir
+          .listSync(recursive: true)
+          .whereType<File>()
+          .where((file) => file.path.endsWith('.dart'))
+          .toList();
+      expect(domainFiles, isNotEmpty);
+
+      final fileGraph = <String, Set<String>>{};
+      final sliceGraph = <String, Set<String>>{};
+      final selfLoops = <String>[];
+
+      for (final file in domainFiles) {
+        final src = normalizeRel(file, libDir);
+        final content = file.readAsStringSync();
+        if (partOfPattern.hasMatch(content)) continue;
+        final srcSlice = domainSliceOf(src);
+        final fileEdges = fileGraph.putIfAbsent(src, () => <String>{});
+        final sliceEdges = sliceGraph.putIfAbsent(srcSlice, () => <String>{});
+        for (final match in directivePattern.allMatches(content)) {
+          final target = resolveLibTarget(file, match.group(1)!);
+          if (target == null || !target.existsSync()) continue;
+          final dst = normalizeRel(target, libDir);
+          if (!dst.startsWith('src/domain/')) continue;
+          if (dst == src) {
+            selfLoops.add(src);
+            continue;
+          }
+          fileEdges.add(dst);
+          final dstSlice = domainSliceOf(dst);
+          if (dstSlice != srcSlice) {
+            sliceEdges.add(dstSlice);
+          }
+        }
+      }
+
+      expect(
+        selfLoops,
+        isEmpty,
+        reason: 'Self-imports in src/domain/: $selfLoops',
+      );
+      final fileSccs = tarjanSccs(fileGraph);
+      final fileCycles = fileSccs.where((scc) => scc.length != 1).toList();
+      expect(
+        fileCycles,
+        isEmpty,
+        reason: 'Domain file SCC != 1 (cycle detected): $fileCycles',
+      );
+
+      final sliceSccs = tarjanSccs(sliceGraph);
+      final sliceCycles = sliceSccs.where((scc) => scc.length != 1).toList();
+      expect(
+        sliceCycles,
+        isEmpty,
+        reason:
+            'Cross-domain controller slice SCC != 1 (cycle detected): $sliceCycles',
+      );
+    },
+  );
+
   test('lib/ respects layered module DAG boundaries (ADR-0001)', () {
     const allowedLocalToServices = <String>{};
     expect(allowedLocalToServices, isEmpty);
@@ -227,10 +372,32 @@ void main() {
       final content = file.readAsStringSync();
       if (partOfPattern.hasMatch(content)) continue;
       for (final match in directivePattern.allMatches(content)) {
-        final target = resolveLibTarget(file, match.group(1)!);
+        final rawUri = match.group(1)!;
+        if (src.startsWith('src/features/') && rawUri.startsWith('package:')) {
+          final pkg = rawUri.substring('package:'.length).split('/').first;
+          const allowedFeaturePackages = <String>{
+            'flutter',
+            'go_router',
+            'intl',
+            'dio',
+            'journal_core',
+            'study_assistant_mobile',
+          };
+          if (!allowedFeaturePackages.contains(pkg)) {
+            violations.add(
+              'features forbidden package import: $src -> $rawUri',
+            );
+          }
+        }
+        final target = resolveLibTarget(file, rawUri);
         if (target == null || !target.existsSync()) continue;
         final dst = normalizeRel(target, libDir);
 
+        if (dst.startsWith('src/bootstrap/') &&
+            src != 'main.dart' &&
+            !src.startsWith('src/bootstrap/')) {
+          violations.add('bootstrap forbidden importer: $src -> $dst');
+        }
         if (src.startsWith('src/models/') && !dst.startsWith('src/models/')) {
           violations.add('models upward edge: $src -> $dst');
         }
@@ -249,8 +416,7 @@ void main() {
               dst.startsWith('src/domain/') ||
               dst.startsWith('src/platform/') ||
               dst.startsWith('src/models/') ||
-              (dst.startsWith('src/services/') &&
-                  !dst.startsWith('src/services/assignment_store')) ||
+              dst.startsWith('src/services/') ||
               dst == 'src/app/app_version.dart';
           if (!allowedDomainDst) {
             violations.add('domain forbidden edge: $src -> $dst');
@@ -261,12 +427,6 @@ void main() {
             !dst.startsWith('src/local/') &&
             !dst.startsWith('src/platform/') &&
             !dst.startsWith('src/services/') &&
-            !(const <String>{
-                  'src/services/assignment_store.dart',
-                  'src/services/campus_store.dart',
-                  'src/services/app_update_controller.dart',
-                }.contains(src) &&
-                dst.startsWith('src/domain/')) &&
             dst != 'src/app/app_version.dart') {
           violations.add('services forbidden edge: $src -> $dst');
         }
@@ -285,17 +445,21 @@ void main() {
         if (src.startsWith('src/navigation/') && dst.startsWith('src/local/')) {
           violations.add('navigation -> local bypass: $src -> $dst');
         }
-        if (src.startsWith('src/features/') && dst.startsWith('src/local/')) {
-          violations.add('features -> local bypass: $src -> $dst');
-        }
-        if (src.startsWith('src/features/') &&
-            dst.startsWith('src/navigation/')) {
-          violations.add('features -> navigation upward edge: $src -> $dst');
-        }
-        if (src.startsWith('src/features/widgets/') &&
-            dst.startsWith('src/features/') &&
-            !dst.startsWith('src/features/widgets/')) {
-          violations.add('widgets -> screen upward edge: $src -> $dst');
+        if (src.startsWith('src/features/')) {
+          final allowedFeatureDst =
+              dst.startsWith('src/features/') ||
+              dst.startsWith('src/app/') ||
+              dst.startsWith('src/domain/scope/') ||
+              (src.startsWith('src/features/debug/') &&
+                  dst.startsWith('src/demo/'));
+          if (!allowedFeatureDst) {
+            violations.add('features forbidden edge: $src -> $dst');
+          }
+          if (src.startsWith('src/features/widgets/') &&
+              dst.startsWith('src/features/') &&
+              !dst.startsWith('src/features/widgets/')) {
+            violations.add('widgets -> screen upward edge: $src -> $dst');
+          }
         }
       }
     }
@@ -512,11 +676,7 @@ void main() {
       final clockLeaks = <String>[];
       final clockGuardedFiles = <String, File>{
         for (final rel in [
-          'src/services/assignment_store.dart',
-          'src/services/assignment_store_personal.dart',
-          'src/services/assignment_store_reminders.dart',
-          'src/services/assignment_store_session.dart',
-          'src/services/assignment_store_sync.dart',
+          'src/bootstrap/journal_bootstrap.dart',
           'src/local/local_assignment_repository.dart',
         ])
           'local_app/$rel': File('${libDir.path}/$rel'),

@@ -14,8 +14,6 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:chaoxing_client/chaoxing_client.dart';
 import 'package:study_assistant_mobile/src/local/local_assignment_repository.dart';
 import 'package:journal_core/journal_core.dart';
-import 'package:study_assistant_mobile/src/services/app_log_recorder.dart';
-import 'package:study_assistant_mobile/src/services/assignment_store.dart';
 import 'package:study_assistant_mobile/src/services/background_reminder_gateway.dart';
 import 'package:study_assistant_mobile/src/services/local_notification_service.dart';
 import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
@@ -236,7 +234,7 @@ void main() {
       final store = _store(gateway: gateway, client: client);
       addTearDown(store.dispose);
       await store.restoreSession();
-      await store.syncAssignments();
+      await store.sync.syncAssignments();
       expect(gateway.plans.last.newEvents.map((e) => e.assignmentId), [
         'cx:work:1:2:formal-new',
       ]);
@@ -245,7 +243,7 @@ void main() {
         gateway.plans.last.deadlineEvents.map((e) => e.assignmentId),
         contains(task.id),
       );
-      await store.syncAssignments();
+      await store.sync.syncAssignments();
       expect(gateway.plans.last.newEvents.map((e) => e.assignmentId), [
         nextTask.id,
       ]);
@@ -298,18 +296,18 @@ void main() {
       addTearDown(store.dispose);
       await store.restoreSession();
 
-      await store.syncAssignments();
+      await store.sync.syncAssignments();
       expect(gateway.plans.last.baselineCompleted, isTrue);
       expect(gateway.plans.last.newEvents, isEmpty);
 
-      await store.syncAssignments();
+      await store.sync.syncAssignments();
       expect(gateway.plans.last.newEvents, hasLength(1));
       expect(
         gateway.plans.last.newEvents.single.assignmentId,
         'cx:work:1:2:new',
       );
 
-      await store.syncAssignments();
+      await store.sync.syncAssignments();
       expect(
         gateway.plans.last.newEvents,
         isEmpty,
@@ -337,11 +335,11 @@ void main() {
       addTearDown(store.dispose);
       await store.restoreSession();
 
-      await store.syncAssignments();
-      await store.syncAssignments();
+      await store.sync.syncAssignments();
+      await store.sync.syncAssignments();
       expect(gateway.plans.last.deadlineEvents, isNotEmpty);
 
-      await store.hideAssignment(assignment.id);
+      await store.home.hideAssignment(assignment.id);
       expect(gateway.plans.last.deadlineEvents, isEmpty);
       expect(gateway.plans.last.newEvents, isEmpty);
     },
@@ -364,14 +362,19 @@ void main() {
       );
       addTearDown(store.dispose);
       await store.restoreSession();
-      await store.syncAssignments();
+      await store.sync.syncAssignments();
       gateway.sessionCurrent = false;
 
-      final saved = await store.setAssignmentsHidden([assignment.id], true);
+      final saved = await store.home.setAssignmentsHidden([
+        assignment.id,
+      ], true);
 
       expect(saved, isFalse);
-      expect(store.hiddenAssignments, isEmpty);
-      expect(store.assignments.map((item) => item.id), contains(assignment.id));
+      expect(store.home.hiddenAssignments, isEmpty);
+      expect(
+        store.home.assignments.map((item) => item.id),
+        contains(assignment.id),
+      );
     },
   );
 
@@ -387,13 +390,13 @@ void main() {
         final store = _store(gateway: gateway, client: client);
         addTearDown(store.dispose);
         await store.restoreSession();
-        await store.syncAssignmentsForTrigger(
+        await store.syncController.syncAssignmentsForTrigger(
           BackgroundSyncTrigger.foregroundDue,
         );
         expect(client.calls, 0);
         expect(gateway.syncReleases, gateway.syncAcquisitions);
         expect(gateway.syncReleases, hasLength(1));
-        await store.syncAssignmentsForTrigger(
+        await store.syncController.syncAssignmentsForTrigger(
           BackgroundSyncTrigger.foregroundDue,
         );
         expect(gateway.syncReleases, hasLength(2));
@@ -447,15 +450,17 @@ void main() {
 
     late SyncReport committed;
     gateway.onAcquire = () async {
-      await writer.syncAssignmentsForTrigger(BackgroundSyncTrigger.daytime);
+      await writer.syncController.syncAssignmentsForTrigger(
+        BackgroundSyncTrigger.daytime,
+      );
       committed = await persistedReport();
       expect(committed.phase, SyncPhase.success);
       expect(committed.attemptedAt, now);
     };
-    await reader.runDueAutoSync(now: now);
+    await reader.sync.runDueAutoSync(now: now);
 
     expect(client.calls, 0);
-    expect(reader.findAssignment(assignment.id), isNotNull);
+    expect(reader.home.findAssignment(assignment.id), isNotNull);
     final afterWait = await persistedReport();
     expect(
       afterWait.phase,
@@ -463,11 +468,13 @@ void main() {
       reason: afterWait.issues.map((issue) => issue.message).join(', '),
     );
     expect(
-      reader.syncReport.phase,
+      reader.sync.syncReport.phase,
       committed.phase,
-      reason: reader.syncReport.issues.map((issue) => issue.message).join(', '),
+      reason: reader.sync.syncReport.issues
+          .map((issue) => issue.message)
+          .join(', '),
     );
-    expect(reader.syncReport.toJson(), committed.toJson());
+    expect(reader.sync.syncReport.toJson(), committed.toJson());
     expect(afterWait.toJson(), committed.toJson());
   });
 
@@ -481,7 +488,7 @@ void main() {
       addTearDown(reader.dispose);
       await reader.restoreSession();
 
-      final beforeWait = reader.syncReport.toJson();
+      final beforeWait = reader.sync.syncReport.toJson();
       final otherRepository = LocalAssignmentRepository();
       final otherAssignment = _assignment('other-account', null);
       final prefs = await SharedPreferences.getInstance();
@@ -492,13 +499,13 @@ void main() {
         await prefs.setString('sync_report_v1', otherReport);
       };
 
-      await reader.syncAssignmentsForTrigger(
+      await reader.syncController.syncAssignmentsForTrigger(
         BackgroundSyncTrigger.foregroundDue,
       );
 
       expect(client.calls, 0);
-      expect(reader.findAssignment(otherAssignment.id), isNull);
-      expect(reader.syncReport.toJson(), beforeWait);
+      expect(reader.home.findAssignment(otherAssignment.id), isNull);
+      expect(reader.sync.syncReport.toJson(), beforeWait);
       await prefs.reload();
       expect(prefs.getString('sync_report_v1'), otherReport);
       expect(gateway.syncReleases, gateway.syncAcquisitions);
@@ -554,15 +561,15 @@ void main() {
           }
         };
 
-        await reader.syncAssignmentsForTrigger(
+        await reader.syncController.syncAssignmentsForTrigger(
           BackgroundSyncTrigger.foregroundDue,
         );
 
         final durable = await repository.lastSyncAt();
         expect(durable, isNotNull);
         expect(client.calls, 0);
-        expect(reader.findAssignment(assignment.id), isNotNull);
-        final report = reader.syncReport;
+        expect(reader.home.findAssignment(assignment.id), isNotNull);
+        final report = reader.sync.syncReport;
         expect(report.phase, SyncPhase.partial);
         expect(report.lastDataSuccessAt, durable);
         expect(report.lastFullSuccessAt, durable);
@@ -596,7 +603,7 @@ void main() {
       addTearDown(store.dispose);
       await store.restoreSession();
 
-      await store.syncAssignments();
+      await store.sync.syncAssignments();
 
       expect(client.calls, 1);
       expect(gateway.syncReleases, gateway.syncAcquisitions);
@@ -615,8 +622,10 @@ void main() {
     addTearDown(store.dispose);
     await store.restoreSession();
     repository.failReload = true;
-    await store.syncAssignmentsForTrigger(BackgroundSyncTrigger.foregroundDue);
-    expect(store.error, contains('synthetic reload failure'));
+    await store.syncController.syncAssignmentsForTrigger(
+      BackgroundSyncTrigger.foregroundDue,
+    );
+    expect(store.session.error, contains('synthetic reload failure'));
     expect(gateway.syncReleases, gateway.syncAcquisitions);
   });
 
@@ -626,7 +635,7 @@ void main() {
     final store = _store(gateway: gateway, client: _ClientQueue([[]]));
     addTearDown(store.dispose);
     await store.restoreSession();
-    await store.syncAssignments();
+    await store.sync.syncAssignments();
     expect(gateway.syncReleases, isEmpty);
   });
 
@@ -638,11 +647,11 @@ void main() {
     await store.restoreSession();
     gateway.plans.clear();
     gateway.failSettings = true;
-    expect(await store.saveBackgroundCheckEnabled(false), isFalse);
-    expect(store.error, contains('已保存'));
-    await store.saveReminderRule([60]);
+    expect(await store.reminders.saveBackgroundCheckEnabled(false), isFalse);
+    expect(store.session.error, contains('已保存'));
+    await store.reminders.saveReminderRule([60]);
     expect(gateway.plans, isEmpty);
-    expect(store.backgroundWarning, contains('未确认'));
+    expect(store.reminders.backgroundWarning, contains('未确认'));
     gateway.failSettings = false;
     await store.refreshAssignments();
     expect(gateway.plans, isNotEmpty);
@@ -655,8 +664,8 @@ void main() {
     addTearDown(store.dispose);
     await store.restoreSession();
     gateway.failDaytime = true;
-    expect(await store.saveBackgroundCheckEnabled(false), isFalse);
-    expect(store.backgroundWarning, contains('未确认'));
+    expect(await store.reminders.saveBackgroundCheckEnabled(false), isFalse);
+    expect(store.reminders.backgroundWarning, contains('未确认'));
   });
 
   test('nativePrivacyFailureKeepsCleanupPending', () async {
@@ -668,14 +677,14 @@ void main() {
     addTearDown(store.dispose);
     await store.restoreSession();
     gateway.failPrivacy = true;
-    await store.saveNotificationDetails(false);
+    await store.reminders.saveNotificationDetails(false);
     final prefs = await SharedPreferences.getInstance();
-    expect(store.notificationPrivacyPending, isTrue);
+    expect(store.reminders.notificationPrivacyPending, isTrue);
     expect(prefs.getBool('notification_privacy_cleanup_pending_v1'), isTrue);
-    expect(store.notificationDetails, isTrue);
+    expect(store.reminders.notificationDetails, isTrue);
     gateway.failPrivacy = false;
-    await store.saveNotificationDetails(false);
-    expect(store.notificationPrivacyPending, isFalse);
+    await store.reminders.saveNotificationDetails(false);
+    expect(store.reminders.notificationPrivacyPending, isFalse);
   });
 
   test('logoutRetriesNativeCleanupAfterIdentityRemoved', () async {
@@ -691,13 +700,13 @@ void main() {
     );
     addTearDown(store.dispose);
     await store.restoreSession();
-    final oldHash = store.accountHash;
+    final oldHash = store.session.accountHash;
     gateway.failClear = true;
-    await store.logout();
-    expect(store.isAuthenticated, isFalse);
+    await store.session.logout();
+    expect(store.session.isAuthenticated, isFalse);
     expect(session.account, isNull);
-    expect(store.notificationPrivacyPending, isTrue);
-    expect(store.error, contains('账号已退出'));
+    expect(store.reminders.notificationPrivacyPending, isTrue);
+    expect(store.session.error, contains('账号已退出'));
     final prefs = await SharedPreferences.getInstance();
     expect(
       prefs.getStringList('native_account_cleanup_pending_v1'),
@@ -725,22 +734,22 @@ void main() {
     final store = _store(gateway: gateway, client: client, session: session);
     addTearDown(store.dispose);
     await store.restoreSession();
-    final epochBeforeFailedSwitch = store.nativeSessionEpoch;
+    final epochBeforeFailedSwitch = store.session.nativeSessionEpoch;
     gateway.failSwitch = true;
-    await store.loginChaoxing(
+    await store.session.loginChaoxing(
       account: 'new-student',
       password: 'dummy',
       agreementAccepted: true,
     );
-    expect(store.account, isNot('new-student'));
+    expect(store.session.account, isNot('new-student'));
     expect(session.account, isNot('new-student'));
     expect(client.clearCalls, greaterThan(0));
     expect(
-      store.nativeSessionEpoch,
+      store.session.nativeSessionEpoch,
       epochBeforeFailedSwitch,
       reason: 'failed switch cannot claim old native session restored',
     );
-    expect(store.error, contains('synthetic switch failure'));
+    expect(store.session.error, contains('synthetic switch failure'));
   });
 
   test('legacyV1MarkerDoesNotSkipV2Cleanup', () async {
@@ -784,14 +793,14 @@ void main() {
     await store.restoreSession();
     final plansBefore = gateway.plans.length;
 
-    final sync = store.syncAssignments();
+    final sync = store.sync.syncAssignments();
     await client.started.future;
     store.cancelSynchronization();
     await sync;
 
-    expect(store.syncReport.phase, SyncPhase.cancelled);
-    expect(store.syncReport.lastFullSuccessAt, isNull);
-    expect(store.error, contains('取消'));
+    expect(store.sync.syncReport.phase, SyncPhase.cancelled);
+    expect(store.sync.syncReport.lastFullSuccessAt, isNull);
+    expect(store.session.error, contains('取消'));
     expect(gateway.plans.length, plansBefore);
   });
 
@@ -807,7 +816,7 @@ void main() {
     addTearDown(store.dispose);
     await store.restoreSession();
     expect(gateway.plans, isEmpty);
-    expect(store.error, contains('迁移'));
+    expect(store.session.error, contains('迁移'));
 
     notifications.failLegacyCleanup = false;
     await store.refreshAssignments();
@@ -831,8 +840,8 @@ void main() {
     await prefs.remove('legacy_assignment_schedule_cleanup_v2');
     notifications.legacyCleanupCalls = 0;
 
-    await store.saveReminderRule([60]);
-    await store.saveReminderRule([120]);
+    await store.reminders.saveReminderRule([60]);
+    await store.reminders.saveReminderRule([120]);
 
     // The native revision is authoritative: removing only the Flutter mirror
     // must not run the one-time migration again.
@@ -851,7 +860,7 @@ void main() {
     addTearDown(store.dispose);
 
     await store.restoreSession();
-    await store.loginChaoxing(
+    await store.session.loginChaoxing(
       account: 'student',
       password: 'secret',
       agreementAccepted: true,
@@ -878,7 +887,7 @@ void main() {
       // daytime clock on the current local date so a UTC date rollover cannot
       // turn a same-day coalesce into a new-day due check.
       var currentNow = todayAt(9);
-      final quietStore = JournalTestHarness.createStore(
+      final quietStore = JournalTestHarness.createControllers(
         sessionStore: _MemorySessionStore(),
         notificationService: _NoopNotificationService(),
         widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -907,7 +916,7 @@ void main() {
       expect(quietResult.success, isTrue);
       expect(gateway.recordedObservations, isEmpty);
 
-      final nightStore = JournalTestHarness.createStore(
+      final nightStore = JournalTestHarness.createControllers(
         sessionStore: _MemorySessionStore(),
         notificationService: _NoopNotificationService(),
         widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -945,7 +954,7 @@ void main() {
       TestStorageSeeder.empty();
       final gateway = _FakeGateway();
       final notifications = _NoopNotificationService();
-      final store = JournalTestHarness.createStore(
+      final store = JournalTestHarness.createControllers(
         sessionStore: _MemorySessionStore(),
         notificationService: notifications,
         widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -962,7 +971,7 @@ void main() {
       await store.restoreSession();
 
       final due = DateTime.now().add(const Duration(days: 2));
-      await store.saveNotebook(
+      await store.notebook.saveNotebook(
         (nb) => StudyNotebook(
           terms: nb.terms,
           entries: [
@@ -984,12 +993,12 @@ void main() {
             ),
           ],
         ),
-        store.accountEpoch,
+        store.session.accountEpoch,
       );
 
       gateway.recordedOutcomes.clear();
       notifications.failManualReschedule = true;
-      await store.saveNotebook(
+      await store.notebook.saveNotebook(
         (nb) => StudyNotebook(
           terms: nb.terms,
           entries: [
@@ -1003,7 +1012,7 @@ void main() {
             ),
           ],
         ),
-        store.accountEpoch,
+        store.session.accountEpoch,
       );
       final failOutcomes = gateway.recordedOutcomes
           .where((o) => o.subjectId == 'm-fail' || o.subjectId == 'm-done')
@@ -1021,7 +1030,7 @@ void main() {
 
       gateway.recordedOutcomes.clear();
       notifications.failManualReschedule = false;
-      await store.saveNotebook(
+      await store.notebook.saveNotebook(
         (nb) => StudyNotebook(
           terms: nb.terms,
           entries: [
@@ -1035,10 +1044,10 @@ void main() {
             ),
           ],
         ),
-        store.accountEpoch,
+        store.session.accountEpoch,
       );
       gateway.recordedOutcomes.clear();
-      await store.saveNotebook(
+      await store.notebook.saveNotebook(
         (nb) => StudyNotebook(
           terms: nb.terms,
           entries: [
@@ -1052,7 +1061,7 @@ void main() {
             ),
           ],
         ),
-        store.accountEpoch,
+        store.session.accountEpoch,
       );
       final completedOutcome = gateway.recordedOutcomes.singleWhere(
         (o) => o.subjectId == 'm-done-2' && o.stage == 'cancelled',
@@ -1068,7 +1077,7 @@ void main() {
       final gateway = _FakeGateway();
       final notifications = _NoopNotificationService()
         ..failInspectHealth = true;
-      final store = JournalTestHarness.createStore(
+      final store = JournalTestHarness.createControllers(
         sessionStore: _MemorySessionStore(),
         notificationService: notifications,
         widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -1088,10 +1097,10 @@ void main() {
         75,
         (i) => ReminderSubjectRef('assignment', 'cx:work:1:2:$i'),
       );
-      await store.inspectReminderSubjects(refs);
+      await store.reminderController.inspectReminderSubjects(refs);
       expect(gateway.inspectedBatches, [50, 25]);
 
-      await store.saveNotebook(
+      await store.notebook.saveNotebook(
         (nb) => StudyNotebook(
           terms: nb.terms,
           entries: [
@@ -1105,9 +1114,9 @@ void main() {
             ),
           ],
         ),
-        store.accountEpoch,
+        store.session.accountEpoch,
       );
-      final manualExplanation = await store.explainReminder(
+      final manualExplanation = await store.reminders.explainReminder(
         kind: 'manual',
         id: 'm-q',
       );
@@ -1159,7 +1168,7 @@ void main() {
       );
       final gateway = _FakeGateway()..failFinishLogout = true;
       final notifications = _NoopNotificationService()..showDetails = true;
-      final store = JournalTestHarness.createStore(
+      final store = JournalTestHarness.createControllers(
         sessionStore: _MemorySessionStore(),
         notificationService: notifications,
         widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -1175,10 +1184,10 @@ void main() {
       addTearDown(store.dispose);
       await store.restoreSession();
 
-      await store.logout();
+      await store.session.logout();
 
-      expect(store.isAuthenticated, isFalse);
-      expect(store.error, contains('退出时提醒记录清理未确认'));
+      expect(store.session.isAuthenticated, isFalse);
+      expect(store.session.error, contains('退出时提醒记录清理未确认'));
     },
   );
 
@@ -1193,7 +1202,7 @@ void main() {
         ..account = 'acct-old'
         ..password = 'saved-pw';
       final notifications = _NoopNotificationService()..showDetails = true;
-      final store = JournalTestHarness.createStore(
+      final store = JournalTestHarness.createControllers(
         sessionStore: session,
         notificationService: notifications,
         widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -1211,24 +1220,30 @@ void main() {
 
       // Cross-account switch fails while saving credentials -> rolls back.
       session.failSave = true;
-      await store.loginChaoxing(
+      await store.session.loginChaoxing(
         account: 'acct-new',
         password: 'pw',
         agreementAccepted: true,
       );
-      expect(store.error, contains('synthetic credential save failure'));
-      expect(store.account, 'acct-old');
+      expect(
+        store.session.error,
+        contains('synthetic credential save failure'),
+      );
+      expect(store.session.account, 'acct-old');
       expect(gateway.beginLogoutCalls, 0);
 
       // Same-account reauth fails while saving credentials -> rotated epoch re-synced.
       gateway.lastEnabledEpoch = 0;
       session.failSave = true;
-      await store.loginChaoxing(
+      await store.session.loginChaoxing(
         account: 'acct-old',
         password: 'pw',
         agreementAccepted: true,
       );
-      expect(store.error, contains('synthetic credential save failure'));
+      expect(
+        store.session.error,
+        contains('synthetic credential save failure'),
+      );
       expect(gateway.lastEnabledEpoch, 3);
     },
   );
@@ -1241,7 +1256,7 @@ void main() {
       );
       final gateway = _FakeGateway();
       final notifications = _NoopNotificationService()..showDetails = true;
-      final store = JournalTestHarness.createStore(
+      final store = JournalTestHarness.createControllers(
         sessionStore: _MemorySessionStore(),
         notificationService: notifications,
         widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -1258,7 +1273,7 @@ void main() {
       await store.restoreSession();
 
       final due = DateTime.now().add(const Duration(days: 2));
-      await store.saveNotebook(
+      await store.notebook.saveNotebook(
         (nb) => StudyNotebook(
           terms: nb.terms,
           entries: [
@@ -1272,7 +1287,7 @@ void main() {
             ),
           ],
         ),
-        store.accountEpoch,
+        store.session.accountEpoch,
       );
 
       // Make _afterAssignmentsChanged hit _privacyCleanupPending by leaving cleanup pending.
@@ -1281,10 +1296,13 @@ void main() {
       await prefs.remove('notification_privacy_verified_hidden_v1');
       notifications.failCancelPrivate = true;
       await store.restoreSession();
-      expect(store.notificationPrivacyPending, isTrue);
+      expect(store.reminders.notificationPrivacyPending, isTrue);
 
       gateway.recordedOutcomes.clear();
-      await store.saveNotebook((nb) => StudyNotebook(), store.accountEpoch);
+      await store.notebook.saveNotebook(
+        (nb) => StudyNotebook(),
+        store.session.accountEpoch,
+      );
       final outcome = gateway.recordedOutcomes.singleWhere(
         (item) => item.subjectId == 'm-skip',
       );
@@ -1503,14 +1521,18 @@ void main() {
       );
       addTearDown(store.dispose);
       await store.restoreSession();
-      await store.repository.mergeAndSave([
-        workSame,
-        workDiff,
-      ], completeSync: true);
+      await (store.accountSessionRepository as LocalAssignmentRepository)
+          .mergeAndSave([workSame, workDiff], completeSync: true);
       await store.refreshAssignments();
 
-      expect(await store.setManualDeadline(workSame, manualSameAt), isTrue);
-      expect(await store.setManualDeadline(workDiff, manualDiffAt), isTrue);
+      expect(
+        await store.home.setManualDeadline(workSame, manualSameAt),
+        isTrue,
+      );
+      expect(
+        await store.home.setManualDeadline(workDiff, manualDiffAt),
+        isTrue,
+      );
 
       // Separate background-mode store reads persisted LocalCourseworkState and schedules alarms!
       final bgGateway = _FakeGateway()
@@ -1537,14 +1559,20 @@ void main() {
       );
 
       // Foreground Sync 2: both manual values remain available for sync.
-      await store.syncAssignments();
-      final syncedSame = store.findAssignment(workSame.id)!;
-      final syncedDiff = store.findAssignment(workDiff.id)!;
-      expect(store.manualDeadlineFor(syncedSame)?.toUtc(), manualSameAt);
-      expect(store.courseworkEntryFor(syncedSame)!.officialTakenOver, isTrue);
-      expect(store.courseworkEntryFor(syncedDiff)!.officialTakenOver, isTrue);
+      await store.sync.syncAssignments();
+      final syncedSame = store.home.findAssignment(workSame.id)!;
+      final syncedDiff = store.home.findAssignment(workDiff.id)!;
+      expect(store.home.manualDeadlineFor(syncedSame)?.toUtc(), manualSameAt);
       expect(
-        store.effectiveDeadlineFor(syncedDiff),
+        store.home.courseworkEntryFor(syncedSame)!.officialTakenOver,
+        isTrue,
+      );
+      expect(
+        store.home.courseworkEntryFor(syncedDiff)!.officialTakenOver,
+        isTrue,
+      );
+      expect(
+        store.home.effectiveDeadlineFor(syncedDiff),
         CourseworkDeadline(
           at: officialDiffAt,
           source: CourseworkDeadlineSource.official,
@@ -1552,13 +1580,16 @@ void main() {
       );
 
       // Foreground Sync 3: detail temporarily fails -> stale manual values stay inactive.
-      await store.syncAssignments();
-      final failedSame = store.findAssignment(workSame.id)!;
-      final failedDiff = store.findAssignment(workDiff.id)!;
-      expect(store.manualDeadlineFor(failedSame)?.toUtc(), manualSameAt);
-      expect(store.effectiveDeadlineFor(failedSame), isNull);
-      expect(store.effectiveDeadlineFor(failedDiff), isNull);
-      expect(store.courseworkEntryFor(failedDiff)!.officialTakenOver, isTrue);
+      await store.sync.syncAssignments();
+      final failedSame = store.home.findAssignment(workSame.id)!;
+      final failedDiff = store.home.findAssignment(workDiff.id)!;
+      expect(store.home.manualDeadlineFor(failedSame)?.toUtc(), manualSameAt);
+      expect(store.home.effectiveDeadlineFor(failedSame), isNull);
+      expect(store.home.effectiveDeadlineFor(failedDiff), isNull);
+      expect(
+        store.home.courseworkEntryFor(failedDiff)!.officialTakenOver,
+        isTrue,
+      );
 
       // Account switch isolates personal manual deadlines completely.
       final otherSession = _MemorySessionStore()..account = 'student-b';
@@ -1570,7 +1601,7 @@ void main() {
       );
       addTearDown(otherStore.dispose);
       await otherStore.restoreSession();
-      expect(otherStore.courseworkState.isEmpty, isTrue);
+      expect(otherStore.home.courseworkState.isEmpty, isTrue);
     },
   );
 
@@ -1592,17 +1623,17 @@ void main() {
       );
       addTearDown(store.dispose);
       await store.restoreSession();
-      await store.syncAssignments();
-      expect(store.allowUrgentDeadlineNightBreakthrough, isFalse);
+      await store.sync.syncAssignments();
+      expect(store.reminders.allowUrgentDeadlineNightBreakthrough, isFalse);
 
       // Toggle ON: marks mutation pending, writes scoped pref, syncs updateSettings, rebuilds plan.
       gateway.plans.clear();
       gateway.updatedNightBreakthroughs.clear();
       expect(
-        await store.saveAllowUrgentDeadlineNightBreakthrough(true),
+        await store.reminders.saveAllowUrgentDeadlineNightBreakthrough(true),
         isTrue,
       );
-      expect(store.allowUrgentDeadlineNightBreakthrough, isTrue);
+      expect(store.reminders.allowUrgentDeadlineNightBreakthrough, isTrue);
       expect(gateway.updatedNightBreakthroughs.last, isTrue);
       final onEvents = gateway.plans.last.deadlineEvents;
       expect(
@@ -1624,7 +1655,10 @@ void main() {
       );
       addTearDown(otherStore.dispose);
       await otherStore.restoreSession();
-      expect(otherStore.allowUrgentDeadlineNightBreakthrough, isFalse);
+      expect(
+        otherStore.reminders.allowUrgentDeadlineNightBreakthrough,
+        isFalse,
+      );
 
       // Restoring account-a still loads persisted breakthrough true.
       final aSession = _MemorySessionStore()..account = 'account-a';
@@ -1636,23 +1670,25 @@ void main() {
       );
       addTearDown(restoredA.dispose);
       await restoredA.restoreSession();
-      expect(restoredA.allowUrgentDeadlineNightBreakthrough, isTrue);
+      expect(restoredA.reminders.allowUrgentDeadlineNightBreakthrough, isTrue);
 
       // Fail native settings -> plan activation is aborted & warning surfaced.
       gateway.plans.clear();
       gateway.failSettings = true;
       expect(
-        await restoredA.saveAllowUrgentDeadlineNightBreakthrough(false),
+        await restoredA.reminders.saveAllowUrgentDeadlineNightBreakthrough(
+          false,
+        ),
         isTrue,
       );
-      expect(restoredA.allowUrgentDeadlineNightBreakthrough, isFalse);
+      expect(restoredA.reminders.allowUrgentDeadlineNightBreakthrough, isFalse);
       expect(gateway.plans, isEmpty);
-      expect(restoredA.error, isNotNull);
+      expect(restoredA.session.error, isNotNull);
 
       // Logout resets runtime flag cleanly.
       gateway.failSettings = false;
-      await restoredA.logout();
-      expect(restoredA.allowUrgentDeadlineNightBreakthrough, isFalse);
+      await restoredA.session.logout();
+      expect(restoredA.reminders.allowUrgentDeadlineNightBreakthrough, isFalse);
     },
   );
 
@@ -1721,7 +1757,7 @@ DateTime todayAt(int hour, [int minute = 0]) {
   return DateTime(now.year, now.month, now.day, hour, minute);
 }
 
-AssignmentStore _store({
+JournalControllers _store({
   required _FakeGateway gateway,
   required ChaoxingLocalClient client,
   LocalNotificationService? notifications,
@@ -1731,7 +1767,7 @@ AssignmentStore _store({
   DateTime Function()? clock,
   NotificationRemoteStartContext? remoteStart,
   AppLogRecorder? logRecorder,
-}) => JournalTestHarness.createStore(
+}) => JournalTestHarness.createControllers(
   sessionStore: session ?? _MemorySessionStore(),
   notificationService: notifications ?? _NoopNotificationService(),
   widgetSnapshotService: FakeWidgetSnapshotService(),

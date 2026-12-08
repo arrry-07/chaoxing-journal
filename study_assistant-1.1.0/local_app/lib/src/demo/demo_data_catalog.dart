@@ -18,9 +18,9 @@ enum DemoScenario {
 
 /// Pure data bundle describing one deterministic offline demo scenario.
 ///
-/// Intentionally decoupled from `AssignmentStore` so callers in `main.dart` or
-/// `test/support/` wire these payloads into the store without adding new
-/// `assignment_store.dart` importers under `lib/src/demo/`.
+/// Intentionally decoupled from domain controllers so callers in `main.dart`
+/// or `test/support/` wire these payloads into the bootstrap assembly without
+/// coupling `lib/src/demo/` to runtime coordinators.
 class DemoScenarioData {
   const DemoScenarioData({
     required this.scenario,

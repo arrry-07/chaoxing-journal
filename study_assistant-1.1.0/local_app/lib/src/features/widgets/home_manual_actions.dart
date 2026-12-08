@@ -6,7 +6,7 @@ import 'package:go_router/go_router.dart';
 import '../../app/journal.dart';
 import '../../app/journal_motion.dart';
 import 'package:journal_core/journal_core.dart';
-import '../../services/assignment_store.dart';
+import '../../domain/scope/journal_scope.dart';
 
 import 'journal_context_menu.dart';
 import 'journal_swipe_tile.dart';
@@ -21,7 +21,9 @@ typedef HomeManualFeedback =
 /// compose layout only.
 class HomeManualActions {
   HomeManualActions({
-    required this.store,
+    required this.home,
+    required this.notebook,
+    required this.display,
     required this.feedback,
     required this.isMounted,
     this.onBouncePulse,
@@ -33,7 +35,9 @@ class HomeManualActions {
     this.fallbackEditorBuilder,
   });
 
-  final AssignmentStore store;
+  final HomeCourseworkFeed home;
+  final ManualNotebookActions notebook;
+  final DisplayPreferencesActions display;
   final HomeManualFeedback feedback;
   final bool Function() isMounted;
   final ValueChanged<String>? onBouncePulse;
@@ -71,7 +75,7 @@ class HomeManualActions {
     String? initialKind,
   }) async {
     if (!isMounted()) return;
-    if (entry == null && store.notebook.entries.length >= 500) {
+    if (entry == null && notebook.notebook.entries.length >= 500) {
       feedback('待办已达 500 条上限，请清理后再添加');
       return;
     }
@@ -110,9 +114,9 @@ class HomeManualActions {
 
   Future<void> completeWithUndo(ManualEntry entry) async {
     if (entry.done) return;
-    final epoch = store.accountEpoch;
+    final epoch = notebook.accountEpoch;
     onCompletingStart?.call(entry.id);
-    final ok = await store.saveNotebook(
+    final ok = await notebook.saveNotebook(
       (n) => n.withEntries([
         for (final item in n.entries)
           item.id == entry.id ? item.completed(true) : item,
@@ -123,26 +127,26 @@ class HomeManualActions {
       onCompletingCancel?.call(entry.id);
       return;
     }
-    JournalMotion.complete(store.display);
+    JournalMotion.complete(display.display);
     onCompletingCommit?.call(entry.id);
-    onBouncePulse?.call(AssignmentStore.manualPinKeyOf(entry));
+    onBouncePulse?.call(HomeCourseworkFeed.manualPinKeyOf(entry));
     feedback(
       '已完成「${entry.title}」，可在待办列表查看',
       actionLabel: '撤销',
       action: () {
         onCompletingCancel?.call(entry.id);
         unawaited(() async {
-          if (store.accountEpoch != epoch) return;
-          final undone = await store.saveNotebook(
+          if (notebook.accountEpoch != epoch) return;
+          final undone = await notebook.saveNotebook(
             (n) => n.withEntries([
               for (final item in n.entries)
                 item.id == entry.id ? item.completed(false) : item,
             ]),
             epoch,
           );
-          if (!isMounted() || store.accountEpoch != epoch) return;
+          if (!isMounted() || notebook.accountEpoch != epoch) return;
           if (!undone) {
-            feedback(store.operationError ?? '撤销失败，请稍后重试');
+            feedback(notebook.operationError ?? '撤销失败，请稍后重试');
           }
         }());
       },
@@ -154,7 +158,7 @@ class HomeManualActions {
     ManualEntry entry,
   ) async {
     final journal = Journal.of(context);
-    final epoch = store.accountEpoch;
+    final epoch = notebook.accountEpoch;
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
@@ -177,7 +181,7 @@ class HomeManualActions {
       ),
     );
     if (confirmed != true || !isMounted()) return;
-    final ok = await store.saveNotebook(
+    final ok = await notebook.saveNotebook(
       (n) => n.withEntries([
         for (final item in n.entries)
           if (item.id != entry.id) item,
@@ -189,13 +193,13 @@ class HomeManualActions {
   }
 
   Future<void> togglePin(ManualEntry entry) async {
-    if (!store.canToggleManualPin(entry)) return;
-    final epoch = store.accountEpoch;
-    final pinned = !store.isManualPinned(entry);
-    final ok = await store.toggleManualPin(entry);
-    if (!isMounted() || !ok || store.isManualPinned(entry) != pinned) return;
-    JournalMotion.pin(store.display, pinned: pinned);
-    onBouncePulse?.call(AssignmentStore.manualPinKeyOf(entry));
+    if (!home.canToggleManualPin(entry)) return;
+    final epoch = home.accountEpoch;
+    final pinned = !home.isManualPinned(entry);
+    final ok = await home.toggleManualPin(entry);
+    if (!isMounted() || !ok || home.isManualPinned(entry) != pinned) return;
+    JournalMotion.pin(display.display, pinned: pinned);
+    onBouncePulse?.call(HomeCourseworkFeed.manualPinKeyOf(entry));
     if (pinned) {
       onPinAdded?.call();
     }
@@ -204,19 +208,19 @@ class HomeManualActions {
       actionLabel: '撤销',
       action: () {
         unawaited(() async {
-          if (store.accountEpoch != epoch ||
-              !store.canToggleManualPin(entry) ||
-              store.isManualPinned(entry) != pinned) {
+          if (home.accountEpoch != epoch ||
+              !home.canToggleManualPin(entry) ||
+              home.isManualPinned(entry) != pinned) {
             return;
           }
-          final undone = await store.toggleManualPin(entry);
-          if (!isMounted() || store.accountEpoch != epoch) return;
+          final undone = await home.toggleManualPin(entry);
+          if (!isMounted() || home.accountEpoch != epoch) return;
           if (!undone) {
-            feedback(store.pinSaveError ?? '撤销失败，请稍后重试');
+            feedback(home.pinSaveError ?? '撤销失败，请稍后重试');
             return;
           }
-          JournalMotion.pin(store.display, pinned: !pinned);
-          onBouncePulse?.call(AssignmentStore.manualPinKeyOf(entry));
+          JournalMotion.pin(display.display, pinned: !pinned);
+          onBouncePulse?.call(HomeCourseworkFeed.manualPinKeyOf(entry));
         }());
       },
     );
@@ -236,9 +240,9 @@ class HomeManualActions {
       final topLeft = box.localToGlobal(Offset.zero);
       anchorRect = topLeft & box.size;
     }
-    final canPin = store.canToggleManualPin(entry);
-    final isPinned = store.isManualPinned(entry);
-    final pinKey = AssignmentStore.manualPinKeyOf(entry);
+    final canPin = home.canToggleManualPin(entry);
+    final isPinned = home.isManualPinned(entry);
+    final pinKey = HomeCourseworkFeed.manualPinKeyOf(entry);
     final pinIndex = pinnedVisibleKeys.indexOf(pinKey);
     final actions = <JournalContextMenuAction>[
       JournalContextMenuAction(
@@ -254,8 +258,8 @@ class HomeManualActions {
             final next = List<String>.of(pinnedVisibleKeys);
             final moved = next.removeAt(pinIndex);
             next.insert(pinIndex - 1, moved);
-            JournalMotion.selectionTick(store.display);
-            unawaited(store.reorderPinned(next));
+            JournalMotion.selectionTick(display.display);
+            unawaited(home.reorderPinned(next));
           },
         ),
       if (pinned &&
@@ -269,8 +273,8 @@ class HomeManualActions {
             final next = List<String>.of(pinnedVisibleKeys);
             final moved = next.removeAt(pinIndex);
             next.insert(pinIndex + 1, moved);
-            JournalMotion.selectionTick(store.display);
-            unawaited(store.reorderPinned(next));
+            JournalMotion.selectionTick(display.display);
+            unawaited(home.reorderPinned(next));
           },
         ),
       if (canPin)
@@ -297,14 +301,15 @@ class HomeManualActions {
       anchorRect: anchorRect,
       previewCard: previewCard,
       actions: actions,
-      displayPrefs: store.display,
+      displayPrefs: display.display,
     );
   }
 }
 
 /// Swipe tile for one manual entry in the mixed home timeline.
 Widget buildHomeManualTile({
-  required AssignmentStore store,
+  required HomeCourseworkFeed home,
+  required DisplayPreferencesActions display,
   required DateTime now,
   required ManualEntry entry,
   required HomeManualActions actions,
@@ -314,9 +319,9 @@ Widget buildHomeManualTile({
   List<String> pinnedVisibleKeys = const [],
   int bouncePulse = 0,
 }) {
-  final isPinned = store.isManualPinned(entry);
-  final canPin = store.canToggleManualPin(entry);
-  final pinKey = AssignmentStore.manualPinKeyOf(entry);
+  final isPinned = home.isManualPinned(entry);
+  final canPin = home.canToggleManualPin(entry);
+  final pinKey = HomeCourseworkFeed.manualPinKeyOf(entry);
   return Builder(
     key: ValueKey('home-timeline-item-$pinKey'),
     builder: (itemContext) {
@@ -329,15 +334,15 @@ Widget buildHomeManualTile({
           onToggleDone: () {},
           inPinnedSection: pinned,
           showFullDeadline: showFullDeadline,
-          compact: store.display.compact,
-          countdown: store.display.countdown,
+          compact: display.display.compact,
+          countdown: display.display.countdown,
           allowUrgentNightBreakthrough:
-              store.allowUrgentDeadlineNightBreakthrough,
+              home.allowUrgentDeadlineNightBreakthrough,
         ),
       );
       return JournalSwipeTile(
         key: ValueKey('manual-swipe-${entry.id}'),
-        displayPrefs: store.display,
+        displayPrefs: display.display,
         rightAction: entry.done
             ? null
             : JournalSwipeAction(
@@ -364,10 +369,10 @@ Widget buildHomeManualTile({
           now: now,
           inPinnedSection: pinned,
           showFullDeadline: showFullDeadline,
-          compact: store.display.compact,
-          countdown: store.display.countdown,
+          compact: display.display.compact,
+          countdown: display.display.countdown,
           allowUrgentNightBreakthrough:
-              store.allowUrgentDeadlineNightBreakthrough,
+              home.allowUrgentDeadlineNightBreakthrough,
           dragHandle: dragHandle,
           bouncePulse: bouncePulse,
           onTap: () => actions.openDetail(itemContext, entry),

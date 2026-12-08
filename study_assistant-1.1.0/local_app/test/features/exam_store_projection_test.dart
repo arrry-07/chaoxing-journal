@@ -1,25 +1,61 @@
 import 'package:flutter/material.dart';
+import '../support/test_assembler.dart';
 import 'package:study_assistant_mobile/src/features/assignment_detail_screen.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:journal_core/journal_core.dart';
-import 'package:study_assistant_mobile/src/services/assignment_store.dart';
 import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
 import 'package:study_assistant_mobile/src/services/local_notification_service.dart';
 import 'package:study_assistant_mobile/src/services/widget_snapshot_service.dart';
 
-class _Store extends AssignmentStore {
+class _Store extends TestJournalScope {
   _Store(this.rows)
-    : super(
+    : super.create(
         sessionStore: SecureSessionStore(),
         notificationService: LocalNotificationService(),
         widgetSnapshotService: WidgetSnapshotService(),
-      );
+      ) {
+    bindOverrides(
+      home: _ProjectionHomeView(controllers!.home, this),
+      courses: _ProjectionCoursesView(controllers!.courses, this),
+      sync: _ProjectionSyncView(controllers!.sync, this),
+      notebook: _ProjectionNotebookView(controllers!.notebook, this),
+    );
+  }
   final List<Assignment> rows;
+  Assignment? lookup(String id) => rows.where((a) => a.id == id).firstOrNull;
+}
+
+class _ProjectionHomeView extends DelegatingHomeCourseworkFeed {
+  _ProjectionHomeView(super.base, this._owner) : super(pulse: _owner.pulse);
+  final _Store _owner;
   @override
-  List<Assignment> get courseAssignments => List.of(rows);
+  List<Assignment> get courseAssignments => List<Assignment>.of(_owner.rows);
   @override
-  Assignment? findAssignment(String id) =>
-      rows.where((a) => a.id == id).firstOrNull;
+  Assignment? findAssignment(String assignmentId) =>
+      _owner.lookup(assignmentId);
+}
+
+class _ProjectionCoursesView extends DelegatingCourseCatalogActions {
+  _ProjectionCoursesView(super.base, this._owner) : super(pulse: _owner.pulse);
+  final _Store _owner;
+  @override
+  List<Assignment> get courseAssignments => List<Assignment>.of(_owner.rows);
+}
+
+class _ProjectionSyncView extends DelegatingSyncStatusFeed {
+  _ProjectionSyncView(super.base, this._owner) : super(pulse: _owner.pulse);
+  final _Store _owner;
+  @override
+  Assignment? findAssignment(String assignmentId) =>
+      _owner.lookup(assignmentId);
+}
+
+class _ProjectionNotebookView extends DelegatingManualNotebookActions {
+  _ProjectionNotebookView(super.base, this._owner) : super(pulse: _owner.pulse);
+  final _Store _owner;
+  @override
+  Assignment? findAssignment(String assignmentId) =>
+      _owner.lookup(assignmentId);
 }
 
 Assignment _row(String id, {bool ended = false, bool notice = false}) =>
@@ -47,9 +83,9 @@ void main() {
     () {
       final row = _row('cx:exam:1:2:123', ended: true);
       final store = _Store([row]);
-      expect(store.visibleAssignments, isEmpty);
-      expect(store.courseAssignments.single.status, 'pending');
-      expect(store.courseAssignments.single.isCompleted, isFalse);
+      expect(store.home.visibleAssignments, isEmpty);
+      expect(store.home.courseAssignments.single.status, 'pending');
+      expect(store.home.courseAssignments.single.isCompleted, isFalse);
       store.dispose();
     },
   );
@@ -60,8 +96,10 @@ void main() {
         _row('cx:examNotice:inbox:notice', notice: true),
         _row('cx:exam:1:2:123'),
       ]);
-      expect(store.visibleAssignments.map((a) => a.id), ['cx:exam:1:2:123']);
-      expect(store.courseAssignments, hasLength(2));
+      expect(store.home.visibleAssignments.map((a) => a.id), [
+        'cx:exam:1:2:123',
+      ]);
+      expect(store.home.courseAssignments, hasLength(2));
       store.dispose();
     },
   );
@@ -81,9 +119,12 @@ void main() {
     );
     final store = _Store([primary, notice]);
     await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(
-          body: AssignmentDetailScreen(store: store, assignmentId: primary.id),
+      JournalScope(
+        data: store,
+        child: MaterialApp(
+          home: Scaffold(
+            body: AssignmentDetailScreen(assignmentId: primary.id),
+          ),
         ),
       ),
     );

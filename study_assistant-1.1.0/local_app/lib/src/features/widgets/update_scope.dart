@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import '../../app/journal.dart';
 import '../../app/transient_feedback.dart';
 
-import '../../domain/update/app_update_controller.dart';
+import '../../domain/scope/journal_scope.dart';
 import 'update_dialog.dart';
 
 class AppUpdateScope extends InheritedWidget {

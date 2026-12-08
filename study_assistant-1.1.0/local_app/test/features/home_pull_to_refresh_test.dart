@@ -1,36 +1,58 @@
 import 'dart:async';
+import '../support/test_assembler.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:study_assistant_mobile/src/app/app_shell.dart';
 import 'package:study_assistant_mobile/src/features/assignment_list_screen.dart';
 import 'package:journal_core/journal_core.dart';
-import 'package:study_assistant_mobile/src/services/assignment_store.dart';
 import 'package:study_assistant_mobile/src/services/local_notification_service.dart';
 import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
 import 'package:study_assistant_mobile/src/services/widget_snapshot_service.dart';
 
-class _PullStore extends AssignmentStore {
+class _PullStore extends TestJournalScope {
   _PullStore({this.authenticated = true})
-    : super(
+    : super.create(
         sessionStore: SecureSessionStore(),
         notificationService: LocalNotificationService(),
         widgetSnapshotService: WidgetSnapshotService(),
-      );
+      ) {
+    bindOverrides(
+      session: _PullSessionView(controllers!.session, this),
+      home: _PullHomeView(controllers!.home, this),
+      sync: _PullSyncView(controllers!.sync, this),
+    );
+  }
 
   final gate = Completer<void>();
   final bool authenticated;
   int calls = 0;
+}
 
+class _PullSessionView extends DelegatingSessionAuthActions {
+  _PullSessionView(super.base, this._owner) : super(pulse: _owner.pulse);
+  final _PullStore _owner;
   @override
-  bool get isAuthenticated => authenticated;
+  bool get isAuthenticated => _owner.authenticated;
+}
 
+class _PullHomeView extends DelegatingHomeCourseworkFeed {
+  _PullHomeView(super.base, this._owner) : super(pulse: _owner.pulse);
+  final _PullStore _owner;
+  @override
+  bool get isAuthenticated => _owner.authenticated;
+}
+
+class _PullSyncView extends DelegatingSyncStatusFeed {
+  _PullSyncView(super.base, this._owner) : super(pulse: _owner.pulse);
+  final _PullStore _owner;
+  @override
+  bool get isAuthenticated => _owner.authenticated;
   @override
   Future<void> syncAssignments() async {
-    calls++;
-    await gate.future;
-    syncReport = const SyncReport(phase: SyncPhase.success);
-    notifyListeners();
+    _owner.calls++;
+    await _owner.gate.future;
+    _owner.replaceSyncReportForTest(const SyncReport(phase: SyncPhase.success));
   }
 }
 
@@ -41,7 +63,7 @@ void main() {
       routes: [
         GoRoute(
           path: '/assignments',
-          builder: (_, __) => Scaffold(body: AssignmentListScreen(store: s)),
+          builder: (_, __) => Scaffold(body: AssignmentListScreen()),
         ),
         GoRoute(
           path: '/sync',
@@ -52,9 +74,12 @@ void main() {
     addTearDown(s.dispose);
     addTearDown(router.dispose);
     await t.pumpWidget(
-      MaterialApp.router(
-        theme: StudyAssistantTheme.light,
-        routerConfig: router,
+      JournalScope(
+        data: s,
+        child: MaterialApp.router(
+          theme: StudyAssistantTheme.light,
+          routerConfig: router,
+        ),
       ),
     );
   }

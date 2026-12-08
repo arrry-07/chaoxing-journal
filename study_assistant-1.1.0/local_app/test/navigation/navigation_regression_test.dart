@@ -8,7 +8,6 @@ import 'package:study_assistant_mobile/src/features/assignment_detail_screen.dar
 import 'package:study_assistant_mobile/src/features/assignment_list_screen.dart';
 import 'package:study_assistant_mobile/src/features/login_screen.dart';
 import 'package:study_assistant_mobile/src/features/widgets/journal_floating_nav_bar.dart';
-import 'package:study_assistant_mobile/src/services/assignment_store.dart';
 import 'package:study_assistant_mobile/src/services/local_notification_service.dart';
 import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
 import '../support/test_assembler.dart';
@@ -16,7 +15,7 @@ import '../support/test_assembler.dart';
 void main() {
   setUp(() => TestStorageSeeder.empty());
 
-  Future<_RouterStore> launch(
+  Future<_RouterTestHandle> launch(
     WidgetTester tester,
     String location, {
     bool authenticated = false,
@@ -25,11 +24,11 @@ void main() {
     addTearDown(
       tester.binding.platformDispatcher.clearDefaultRouteNameTestValue,
     );
-    final store = _RouterStore()..authenticated = authenticated;
+    final store = _RouterTestHandle(authenticated: authenticated);
     addTearDown(store.dispose);
     await tester.pumpWidget(
       StudyAssistantApp(
-        assignmentStore: store,
+        scope: store.scope,
         notificationService: LocalNotificationService(),
       ),
     );
@@ -207,17 +206,22 @@ void main() {
   );
 }
 
-class _RouterStore extends AssignmentStore {
-  _RouterStore()
-    : super(
-        sessionStore: SecureSessionStore(),
-        notificationService: LocalNotificationService(),
-        widgetSnapshotService: FakeWidgetSnapshotService(),
-      );
+class _AuthSignal extends ChangeNotifier {
+  void trigger() => notifyListeners();
+}
 
-  bool authenticated = false;
+class _RouterSession extends DelegatingSessionAuthActions {
+  _RouterSession(super.base, {required this.authenticated});
+
+  bool authenticated;
+  final _auth = _AuthSignal();
+
+  @override
+  Listenable get authListenable => _auth;
+
   @override
   bool get isAuthenticated => authenticated;
+
   @override
   Future<void> loginChaoxing({
     required String account,
@@ -226,11 +230,22 @@ class _RouterStore extends AssignmentStore {
   }) async {
     if (!agreementAccepted) return;
     authenticated = true;
-    notifyListeners();
+    _auth.trigger();
   }
+
+  void dispose() => _auth.dispose();
+}
+
+class _RouterSync extends DelegatingSyncStatusFeed {
+  _RouterSync(super.base);
 
   @override
   Future<bool> runDueAutoSync({DateTime? now}) async => false;
+}
+
+class _RouterHome extends DelegatingHomeCourseworkFeed {
+  _RouterHome(super.base);
+
   @override
   Assignment? findAssignment(String id) => Assignment(
     id: id,
@@ -241,4 +256,37 @@ class _RouterStore extends AssignmentStore {
     status: 'pending',
     lastSyncedAt: DateTime.utc(2026),
   );
+}
+
+class _RouterTestHandle {
+  _RouterTestHandle({required bool authenticated})
+    : controllers = JournalTestHarness.createControllers(
+        sessionStore: SecureSessionStore(),
+        notificationService: LocalNotificationService(),
+        widgetSnapshotService: FakeWidgetSnapshotService(),
+      ) {
+    _session = _RouterSession(
+      controllers.session,
+      authenticated: authenticated,
+    );
+    scope = TestJournalScope(
+      base: controllers,
+      session: _session,
+      sync: _RouterSync(controllers.sync),
+      home: _RouterHome(controllers.home),
+    );
+  }
+
+  final JournalControllers controllers;
+  late final _RouterSession _session;
+  late final TestJournalScope scope;
+
+  DisplayPreferences get display => controllers.display.display;
+  Future<String?> saveDisplay(DisplayPreferences next) =>
+      controllers.display.saveDisplay(next);
+
+  void dispose() {
+    _session.dispose();
+    controllers.dispose();
+  }
 }

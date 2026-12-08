@@ -1,7 +1,7 @@
-import 'package:journal_core/journal_core.dart';
 import 'dart:async';
 import 'package:chaoxing_client/chaoxing_client.dart';
-import 'package:study_assistant_mobile/src/services/assignment_store.dart';
+import 'package:journal_core/journal_core.dart';
+import 'package:study_assistant_mobile/src/bootstrap/journal_bootstrap.dart';
 import 'package:study_assistant_mobile/src/services/local_notification_service.dart';
 import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
 import 'package:study_assistant_mobile/src/services/widget_snapshot_service.dart';
@@ -196,13 +196,23 @@ class LogoutNotifications extends Notifications {
   }
 }
 
-AssignmentStore makeStore(
+LocalJournalAssembly makeAssembly(
   Session session, {
   Client? client,
   Notifications? notifications,
-}) => AssignmentStore(
+}) => assembleLocalJournalControllers(
   sessionStore: session,
   notificationService: notifications ?? Notifications(),
   widgetSnapshotService: WidgetService(),
   chaoxingClient: client ?? Client(),
 );
+
+JournalControllers makeControllers(
+  Session session, {
+  Client? client,
+  Notifications? notifications,
+}) => makeAssembly(
+  session,
+  client: client,
+  notifications: notifications,
+).controllers;

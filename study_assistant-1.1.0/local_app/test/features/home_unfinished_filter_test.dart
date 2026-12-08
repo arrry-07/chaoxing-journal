@@ -6,7 +6,6 @@ import 'package:study_assistant_mobile/src/features/assignment_list_screen.dart'
 import 'package:study_assistant_mobile/src/features/widgets/assignment_card.dart';
 import 'package:study_assistant_mobile/src/features/widgets/home_timeline_list.dart';
 import 'package:journal_core/journal_core.dart';
-import 'package:study_assistant_mobile/src/services/assignment_store.dart';
 import 'package:study_assistant_mobile/src/services/local_notification_service.dart';
 import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
 import 'package:study_assistant_mobile/src/services/widget_snapshot_service.dart';
@@ -71,30 +70,43 @@ Assignment _exam(
   ),
 );
 
-class _ScreenStore extends AssignmentStore {
+class _ScreenStore extends TestJournalScope {
   _ScreenStore({super.clock})
-    : super(
+    : super.create(
         sessionStore: SecureSessionStore(),
         notificationService: LocalNotificationService(),
         widgetSnapshotService: WidgetSnapshotService(),
-      );
-  int syncCalls = 0;
-  @override
-  Future<void> syncAssignments() async {
-    syncCalls++;
+      ) {
+    bindOverrides(
+      home: _UnfinishedHomeView(controllers!.home, this),
+      sync: _UnfinishedSyncView(controllers!.sync, this),
+    );
   }
+  int syncCalls = 0;
+}
 
+class _UnfinishedHomeView extends DelegatingHomeCourseworkFeed {
+  _UnfinishedHomeView(super.base, this._owner) : super(pulse: _owner.pulse);
+  final _ScreenStore _owner;
   @override
   Future<bool> saveHomeFilters(HomeFilters next, int expectedEpoch) async {
-    homeFilters = next;
-    notifyListeners();
+    _owner.replaceHomeFiltersForTest(next);
     return true;
+  }
+}
+
+class _UnfinishedSyncView extends DelegatingSyncStatusFeed {
+  _UnfinishedSyncView(super.base, this._owner) : super(pulse: _owner.pulse);
+  final _ScreenStore _owner;
+  @override
+  Future<void> syncAssignments() async {
+    _owner.syncCalls++;
   }
 }
 
 Future<void> _pumpScreen(
   WidgetTester tester,
-  AssignmentStore store, {
+  JournalScopeData store, {
   Size size = const Size(900, 2600),
   double scale = 1,
   DateTime Function()? clock,
@@ -104,12 +116,13 @@ Future<void> _pumpScreen(
   addTearDown(tester.view.resetPhysicalSize);
   addTearDown(tester.view.resetDevicePixelRatio);
   await tester.pumpWidget(
-    MaterialApp(
-      theme: StudyAssistantTheme.light,
-      home: MediaQuery(
-        data: MediaQueryData(textScaler: TextScaler.linear(scale)),
-        child: Scaffold(
-          body: AssignmentListScreen(store: store, clock: clock),
+    JournalScope(
+      data: store,
+      child: MaterialApp(
+        theme: StudyAssistantTheme.light,
+        home: MediaQuery(
+          data: MediaQueryData(textScaler: TextScaler.linear(scale)),
+          child: Scaffold(body: AssignmentListScreen(clock: clock)),
         ),
       ),
     ),
@@ -200,10 +213,10 @@ void main() {
         'cx:exam:4:5:open',
       });
 
-      store.homeFilters = const HomeFilters(
-        type: AssignmentTypeFilter.homework,
+      store.replaceHomeFiltersForTest(
+        const HomeFilters(type: AssignmentTypeFilter.homework),
       );
-      store.notifyListeners();
+      store.publishForTest();
       await tester.pumpAndSettle();
       final homework = _cardIds(tester).toSet();
       expect(homework, {
@@ -212,15 +225,17 @@ void main() {
         'cx:work:1:2:unknown',
       });
 
-      store.homeFilters = const HomeFilters(type: AssignmentTypeFilter.exam);
-      store.notifyListeners();
+      store.replaceHomeFiltersForTest(
+        const HomeFilters(type: AssignmentTypeFilter.exam),
+      );
+      store.publishForTest();
       await tester.pumpAndSettle();
       final exam = _cardIds(tester).toSet();
       expect(exam, {'cx:exam:4:5:open'});
       expect(all, homework.union(exam));
 
-      store.homeFilters = const HomeFilters();
-      store.notifyListeners();
+      store.replaceHomeFiltersForTest(const HomeFilters());
+      store.publishForTest();
       await tester.pumpAndSettle();
       expect(_cardIds(tester).toSet(), all);
       expect(store.syncCalls, 0);
@@ -255,7 +270,7 @@ void main() {
       await tester.tap(find.text('搜索与筛选'));
       await tester.pumpAndSettle();
       await tester.tap(
-        find.byKey(ValueKey('course-${store.accountEpoch}-all')),
+        find.byKey(ValueKey('course-${store.session.accountEpoch}-all')),
       );
       await tester.pumpAndSettle();
       expect(find.text('历史课程'), findsNothing);
@@ -335,11 +350,16 @@ void main() {
         routes: [
           GoRoute(
             path: '/assignments',
-            builder: (context, state) => AssignmentListScreen(store: store),
+            builder: (context, state) => AssignmentListScreen(),
           ),
         ],
       );
-      await tester.pumpWidget(MaterialApp.router(routerConfig: router));
+      await tester.pumpWidget(
+        JournalScope(
+          data: store,
+          child: MaterialApp.router(routerConfig: router),
+        ),
+      );
       await tester.pumpAndSettle();
       expect(find.text('无日期与待确认'), findsNothing);
       expect(find.text('无截止作业'), findsOneWidget);

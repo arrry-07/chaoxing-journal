@@ -9,7 +9,6 @@ import 'package:study_assistant_mobile/src/features/assignment_detail_screen.dar
 import 'package:study_assistant_mobile/src/features/manual_agenda_screen.dart';
 import 'package:study_assistant_mobile/src/features/manual_entry_detail_screen.dart';
 import 'package:study_assistant_mobile/src/navigation/app_router.dart';
-import 'package:study_assistant_mobile/src/services/assignment_store.dart';
 import '../support/test_assembler.dart';
 
 void main() {
@@ -19,11 +18,11 @@ void main() {
     await initializeDateFormatting('zh_CN');
   });
 
-  Future<AssignmentStore> buildAuthenticatedStore() async {
+  Future<JournalControllers> buildAuthenticatedStore() async {
     final now = DateTime(2026, 12, 7, 10, 0);
     TestStorageSeeder.autoSyncDisabled();
     TestStorageSeeder.seedSecureStorage();
-    final store = JournalTestHarness.createStore(
+    final store = JournalTestHarness.createControllers(
       sessionStore: FakeSecureSessionStore(
         account: 'student-1',
         password: 'secret',
@@ -35,7 +34,7 @@ void main() {
       clock: () => now,
     );
     await store.restoreSession();
-    await store.saveNotebook(
+    await store.notebook.saveNotebook(
       (_) => StudyNotebook(
         entries: [
           ManualEntry(
@@ -46,7 +45,7 @@ void main() {
           ),
         ],
       ),
-      store.accountEpoch,
+      store.session.accountEpoch,
     );
     return store;
   }
@@ -64,8 +63,8 @@ void main() {
           navigatorKey: GlobalKey<NavigatorState>(),
           rootNavObserver: AppNavigationObserver(overlayReset.markChanged),
           shellNavObserver: AppNavigationObserver(overlayReset.markChanged),
-          assignmentStore: store,
-          campusStore: null,
+          scope: store,
+          campusController: null,
           leaveGuard: leaveGuard,
           overlayResetSignal: overlayReset,
           clock: () => DateTime(2026, 12, 7, 10, 0),
@@ -77,9 +76,12 @@ void main() {
       addTearDown(router.dispose);
 
       await tester.pumpWidget(
-        UnsavedEditGuardScope(
-          guard: leaveGuard,
-          child: MaterialApp.router(routerConfig: router),
+        JournalScope(
+          data: store,
+          child: UnsavedEditGuardScope(
+            guard: leaveGuard,
+            child: MaterialApp.router(routerConfig: router),
+          ),
         ),
       );
       await tester.pumpAndSettle();

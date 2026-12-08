@@ -9,11 +9,10 @@ import 'package:shared_preferences_platform_interface/shared_preferences_platfor
 import 'package:chaoxing_client/chaoxing_client.dart';
 import 'package:study_assistant_mobile/src/local/local_assignment_repository.dart';
 import 'package:journal_core/journal_core.dart';
-import 'package:study_assistant_mobile/src/services/assignment_store.dart';
 import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
 import 'package:study_assistant_mobile/src/services/widget_snapshot_service.dart';
 
-import '../support/fakes/test_fakes.dart';
+import '../support/test_assembler.dart';
 
 Assignment item() => Assignment(
   id: 'work-1',
@@ -460,7 +459,7 @@ void main() {
       SharedPreferences.setMockInitialValues({});
       final repo = LocalAssignmentRepository();
       await repo.mergeAndSave([item()]);
-      final store = AssignmentStore(
+      final store = JournalTestHarness.createControllers(
         sessionStore: _Session(),
         repository: repo,
         notificationService: FakeNotificationService(),
@@ -468,21 +467,21 @@ void main() {
       );
       addTearDown(store.dispose);
       await store.restoreSession();
-      expect(store.assignments.single.id, 'work-1');
-      expect(store.error, contains('小组件更新失败'));
+      expect(store.home.assignments.single.id, 'work-1');
+      expect(store.session.error, contains('小组件更新失败'));
     },
   );
   test('secure storage failure is recoverable at startup', () async {
     SharedPreferences.setMockInitialValues({});
-    final store = AssignmentStore(
+    final store = JournalTestHarness.createControllers(
       sessionStore: _BrokenSession(),
       notificationService: FakeNotificationService(),
       widgetSnapshotService: _BrokenWidget(),
     );
     addTearDown(store.dispose);
     await store.restoreSession();
-    expect(store.isAuthenticated, isFalse);
-    expect(store.error, contains('本机数据恢复未完成'));
+    expect(store.session.isAuthenticated, isFalse);
+    expect(store.session.error, contains('本机数据恢复未完成'));
   });
   // This simulates the fallback path with no native cross-engine reload. It
   // proves what the Dart layer must do; it does not claim every Android sync
@@ -493,7 +492,7 @@ void main() {
     await repo.mergeAndSave([journalItem('durable')]);
     final durableSyncAt = await repo.lastSyncAt();
     expect(durableSyncAt, isNotNull);
-    final store = AssignmentStore(
+    final store = JournalTestHarness.createControllers(
       sessionStore: _SignedInSession(),
       repository: repo,
       notificationService: FakeNotificationService(),
@@ -503,21 +502,21 @@ void main() {
     );
     addTearDown(store.dispose);
     await store.restoreSession();
-    expect(store.assignments.map((a) => a.id), ['cx:work:1:2:durable']);
+    expect(store.home.assignments.map((a) => a.id), ['cx:work:1:2:durable']);
 
     final prefs = await SharedPreferences.getInstance();
     _installFailingStore(prefs, {'flutter.chaoxing_journal_v2'});
 
-    await store.syncAssignments();
+    await store.sync.syncAssignments();
 
-    expect(store.assignments.map((a) => a.id), [
+    expect(store.home.assignments.map((a) => a.id), [
       'cx:work:1:2:durable',
     ], reason: '失败后必须保留旧可见作业');
-    expect(store.homeSyncProgress, isNull, reason: '失败后必须清理同步预览');
-    expect(store.lastSyncAt, durableSyncAt, reason: '失败的写入不能推进完整同步时间');
-    expect(store.error, contains('未能保存本机作业记录'));
+    expect(store.home.homeSyncProgress, isNull, reason: '失败后必须清理同步预览');
+    expect(store.sync.lastSyncAt, durableSyncAt, reason: '失败的写入不能推进完整同步时间');
+    expect(store.sync.error, contains('未能保存本机作业记录'));
     expect(
-      store.syncReport.issues.any(
+      store.sync.syncReport.issues.any(
         (issue) => issue.kind == SyncIssueKind.storage,
       ),
       isTrue,
@@ -616,7 +615,7 @@ void main() {
       );
 
       final client = _NoticeProgressClient(newNotice);
-      final store = AssignmentStore(
+      final store = JournalTestHarness.createControllers(
         sessionStore: _SignedInSession(),
         notificationService: FakeNotificationService(),
         widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -626,26 +625,26 @@ void main() {
       );
       addTearDown(store.dispose);
       await store.restoreSession();
-      expect(store.courseNotices.items.single.localRead, isTrue);
+      expect(store.courses.courseNotices.items.single.localRead, isTrue);
 
       final prefs = await SharedPreferences.getInstance();
       final failing = _installFailingStore(prefs, {
         'flutter.course_notices_v1',
       });
-      await store.syncAssignments();
+      await store.sync.syncAssignments();
 
-      expect(store.assignments.single.id, 'cx:work:1:2:preview');
-      expect(store.syncReport.phase, SyncPhase.partial);
+      expect(store.home.assignments.single.id, 'cx:work:1:2:preview');
+      expect(store.sync.syncReport.phase, SyncPhase.partial);
       expect(
-        store.syncReport.issues.any(
+        store.sync.syncReport.issues.any(
           (issue) =>
               issue.kind == SyncIssueKind.storage &&
               issue.stage == 'persistence',
         ),
         isTrue,
       );
-      expect(store.courseNotices.items.single.id, oldNotice.id);
-      expect(store.courseNotices.items.single.localRead, isTrue);
+      expect(store.courses.courseNotices.items.single.id, oldNotice.id);
+      expect(store.courses.courseNotices.items.single.localRead, isTrue);
       await prefs.reload();
       expect(
         (await LocalAssignmentRepository().loadCourseNotices()).items.single.id,
@@ -653,14 +652,14 @@ void main() {
       );
 
       failing.enabled = false;
-      await store.syncAssignments();
-      expect(store.syncReport.phase, SyncPhase.success);
+      await store.sync.syncAssignments();
+      expect(store.sync.syncReport.phase, SyncPhase.success);
       expect(
-        store.courseNotices.items.map((notice) => notice.id),
+        store.courses.courseNotices.items.map((notice) => notice.id),
         containsAll([oldNotice.id, newNotice.id]),
       );
       expect(
-        store.courseNotices.items
+        store.courses.courseNotices.items
             .singleWhere((notice) => notice.id == oldNotice.id)
             .localRead,
         isTrue,
@@ -668,11 +667,11 @@ void main() {
 
       client.notice = laterNotice;
       _installWriteThenRejectStore(prefs, {'flutter.course_notices_v1'});
-      await store.syncAssignments();
+      await store.sync.syncAssignments();
 
-      expect(store.syncReport.phase, SyncPhase.success);
+      expect(store.sync.syncReport.phase, SyncPhase.success);
       expect(
-        store.courseNotices.items.map((notice) => notice.id),
+        store.courses.courseNotices.items.map((notice) => notice.id),
         contains(laterNotice.id),
       );
       await prefs.reload();
@@ -686,7 +685,7 @@ void main() {
   );
   test('savingStagePrecedesCoursePersistence', () async {
     SharedPreferences.setMockInitialValues({});
-    final store = AssignmentStore(
+    final store = JournalTestHarness.createControllers(
       sessionStore: _SignedInSession(),
       notificationService: FakeNotificationService(),
       widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -699,19 +698,19 @@ void main() {
     final blocking = _BlockCourseWrites(_prefsSnapshot(prefs));
     SharedPreferencesStorePlatform.instance = blocking;
 
-    final sync = store.syncAssignments();
+    final sync = store.sync.syncAssignments();
     await blocking.started.future;
     expect(blocking.blockedKey, 'flutter.course_refs');
     expect(
-      store.homeSyncProgress?.stage,
+      store.home.homeSyncProgress?.stage,
       AssignmentSyncStage.saving,
       reason: '首次持久化等待期间必须已经标记保存阶段',
     );
 
     blocking.release.complete();
     await sync;
-    expect(store.homeSyncProgress, isNull);
-    expect(store.courses.single.name, '数学');
+    expect(store.home.homeSyncProgress, isNull);
+    expect(store.courses.courses.single.name, '数学');
     expect(prefs.getString('course_refs'), contains('数学'));
   });
 }

@@ -6,7 +6,6 @@ import 'package:study_assistant_mobile/src/features/course_list_screen.dart';
 import 'package:chaoxing_client/chaoxing_client.dart';
 import 'package:study_assistant_mobile/src/local/local_assignment_repository.dart';
 import 'package:journal_core/journal_core.dart';
-import 'package:study_assistant_mobile/src/services/assignment_store.dart';
 import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
 import '../support/test_assembler.dart';
 
@@ -638,7 +637,7 @@ void main() {
           accountExam,
         ], completeSync: true);
 
-        AssignmentStore makeStore() => JournalTestHarness.createStore(
+        JournalControllers makeStore() => JournalTestHarness.createControllers(
           repository: repo,
           sessionStore: session,
           notificationService: FakeNotificationService(
@@ -652,33 +651,36 @@ void main() {
         final store = makeStore();
         await store.restoreSession();
 
-        expect(await store.togglePin(currentWork), isTrue);
-        expect(await store.togglePin(accountExam), isTrue);
+        expect(await store.home.togglePin(currentWork), isTrue);
+        expect(await store.home.togglePin(accountExam), isTrue);
         expect(
-          store.visibleAssignments.map((a) => a.id),
+          store.home.visibleAssignments.map((a) => a.id),
           unorderedEquals([currentWork.id, accountExam.id]),
         );
-        expect(store.localRecordGroups, hasLength(3));
+        expect(store.home.localRecordGroups, hasLength(3));
         expect(
-          store.termCatalog.archivablePastCourseKeys,
+          store.home.termCatalog.archivablePastCourseKeys,
           unorderedEquals([pastCourse1.key, pastCourse2.key]),
         );
 
         expect(
-          await store.setCourseManualTerm(
+          await store.courses.setCourseManualTerm(
             pastCourse1.key,
             const AcademicTerm(2026, AcademicSemester.fall),
           ),
           isTrue,
         );
-        expect(store.isCourseActive(pastCourse1.key), isTrue);
-        expect(store.pinnedKeys, containsAll([currentWork.id, accountExam.id]));
-        expect(await store.archivePastCourses(), isTrue);
+        expect(store.home.isCourseActive(pastCourse1.key), isTrue);
         expect(
-          store.termCatalog.entryFor(pastCourse2.key)!.state,
+          store.home.pinnedKeys,
+          containsAll([currentWork.id, accountExam.id]),
+        );
+        expect(await store.courses.archivePastCourses(), isTrue);
+        expect(
+          store.home.termCatalog.entryFor(pastCourse2.key)!.state,
           CourseCatalogState.archived,
         );
-        expect(store.termCatalog.archivablePastCourseKeys, isEmpty);
+        expect(store.home.termCatalog.archivablePastCourseKeys, isEmpty);
 
         final snap = await repo.createBackupSnapshot('student-a');
         expect(
@@ -690,29 +692,33 @@ void main() {
           CourseArchiveMode.archived,
         );
 
-        await store.setCourseArchiveMode(
+        await store.courses.setCourseArchiveMode(
           pastCourse2.key,
           CourseArchiveMode.restored,
         );
-        expect(await store.restoreLocalBackup(snap), isTrue);
+        expect(await store.session.restoreLocalBackup(snap), isTrue);
         expect(
-          store.courseTermPreferences.entryFor(pastCourse2.key)!.archiveMode,
+          store.home.courseTermPreferences
+              .entryFor(pastCourse2.key)!
+              .archiveMode,
           CourseArchiveMode.restored,
         );
 
-        await store.loginChaoxing(
+        await store.session.loginChaoxing(
           account: 'student-b',
           password: 'pw',
           agreementAccepted: true,
         );
-        expect(store.courseTermPreferences.isEmpty, isTrue);
-        await store.loginChaoxing(
+        expect(store.home.courseTermPreferences.isEmpty, isTrue);
+        await store.session.loginChaoxing(
           account: 'student-a',
           password: 'pw',
           agreementAccepted: true,
         );
         expect(
-          store.courseTermPreferences.entryFor(pastCourse1.key)!.manualTermKey,
+          store.home.courseTermPreferences
+              .entryFor(pastCourse1.key)!
+              .manualTermKey,
           '2026-fall',
         );
         store.dispose();
@@ -743,7 +749,7 @@ void main() {
           currentCourse,
           pastCourse,
         ], account: 'student-ui');
-        final store = JournalTestHarness.createStore(
+        final store = JournalTestHarness.createControllers(
           repository: repo,
           sessionStore: session,
           notificationService: FakeNotificationService(
@@ -763,15 +769,18 @@ void main() {
         addTearDown(tester.view.resetDevicePixelRatio);
 
         await tester.pumpWidget(
-          MaterialApp(
-            theme: StudyAssistantTheme.light,
-            builder: (context, child) => MediaQuery(
-              data: MediaQuery.of(
-                context,
-              ).copyWith(textScaler: const TextScaler.linear(2.0)),
-              child: child!,
+          JournalScope(
+            data: store,
+            child: MaterialApp(
+              theme: StudyAssistantTheme.light,
+              builder: (context, child) => MediaQuery(
+                data: MediaQuery.of(
+                  context,
+                ).copyWith(textScaler: const TextScaler.linear(2.0)),
+                child: child!,
+              ),
+              home: CourseListScreen(clock: () => now),
             ),
-            home: CourseListScreen(store: store, clock: () => now),
           ),
         );
         await tester.pumpAndSettle();
@@ -795,7 +804,9 @@ void main() {
           findsNothing,
         );
         expect(
-          store.courseTermPreferences.entryFor(pastCourse.key)!.archiveMode,
+          store.home.courseTermPreferences
+              .entryFor(pastCourse.key)!
+              .archiveMode,
           CourseArchiveMode.archived,
         );
 
@@ -816,7 +827,9 @@ void main() {
         await tester.tap(find.byKey(const ValueKey('term-option-2026-fall')));
         await tester.pumpAndSettle();
         expect(
-          store.courseTermPreferences.entryFor(pastCourse.key)!.manualTermKey,
+          store.home.courseTermPreferences
+              .entryFor(pastCourse.key)!
+              .manualTermKey,
           '2026-fall',
         );
         expect(tester.takeException(), isNull);

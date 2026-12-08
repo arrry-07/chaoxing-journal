@@ -1442,7 +1442,7 @@ void main() {
     'reconcileExternalSyncState short-circuits on switch checkpoint and owner mismatch before reading timestamps',
     () async {
       await TestStorageSeeder.seedThroughRepositories();
-      final store = JournalTestHarness.createStore(
+      final store = JournalTestHarness.createControllers(
         notificationService: core_fakes.Notifications(),
         sessionStore: core_fakes.Session(),
         widgetSnapshotService: core_fakes.WidgetService(),
@@ -1451,12 +1451,12 @@ void main() {
       );
       addTearDown(store.dispose);
       await store.restoreSession();
-      expect(store.isAuthenticated, isTrue);
+      expect(store.session.isAuthenticated, isTrue);
 
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString('journal_account_switch', 'busy');
       await prefs.setInt('sync_data_at', 42);
-      expect(await store.reconcileExternalSyncState(), isFalse);
+      expect(await store.syncController.reconcileExternalSyncState(), isFalse);
 
       await prefs.remove('journal_account_switch');
       await prefs.setString(
@@ -1464,7 +1464,7 @@ void main() {
         AccountIdentity.hash('foreign-student'),
       );
       await prefs.setInt('sync_attempt_at', 42);
-      expect(await store.reconcileExternalSyncState(), isFalse);
+      expect(await store.syncController.reconcileExternalSyncState(), isFalse);
     },
   );
 
@@ -1514,7 +1514,7 @@ void main() {
       await TestStorageSeeder.seedThroughRepositories();
       final repo = _ObservedScopedWriteRepository();
       addTearDown(repo.dispose);
-      final store = JournalTestHarness.createStore(
+      final store = JournalTestHarness.createControllers(
         repository: repo,
         sessionStore: core_fakes.Session(),
         notificationService: core_fakes.Notifications(),
@@ -1538,9 +1538,9 @@ void main() {
         AssignmentChangeLog.key,
         '{"version":1,"initialized":true,"events":[]}',
       );
-      await store.syncAssignments();
+      await store.sync.syncAssignments();
 
-      final seconds = store.changes
+      final seconds = store.sync.changes
           .map((AssignmentChange c) => c.at.toUtc().second)
           .toList();
       expect(seconds, isNotEmpty);

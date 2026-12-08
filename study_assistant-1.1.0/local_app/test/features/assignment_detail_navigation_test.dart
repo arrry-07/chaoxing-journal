@@ -9,7 +9,6 @@ import 'package:study_assistant_mobile/src/features/assignment_detail_screen.dar
 import 'package:study_assistant_mobile/src/features/widgets/journal_grouped_card.dart';
 import 'package:study_assistant_mobile/src/features/course_study_hub_screen.dart';
 import 'package:journal_core/journal_core.dart';
-import 'package:study_assistant_mobile/src/services/assignment_store.dart';
 import 'package:study_assistant_mobile/src/services/local_notification_service.dart';
 import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
 import 'package:study_assistant_mobile/src/services/widget_snapshot_service.dart';
@@ -29,11 +28,11 @@ void main() {
     final store = _DetailStore(url);
     addTearDown(store.dispose);
     await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(
-          body: AssignmentDetailScreen(
-            store: store,
-            assignmentId: store.item.id,
+      JournalScope(
+        data: store,
+        child: MaterialApp(
+          home: Scaffold(
+            body: AssignmentDetailScreen(assignmentId: store.item.id),
           ),
         ),
       ),
@@ -94,7 +93,7 @@ void main() {
     (tester) async {
       final store = await launch(tester);
       store.missing = true;
-      store.notifyListeners();
+      store.publishForTest();
       await tester.pump();
       expect(find.textContaining('当前账号'), findsOneWidget);
       expect(find.text('合成作业'), findsNothing);
@@ -258,14 +257,12 @@ void main() {
           GoRoute(
             path: '/assignments/:id',
             builder: (_, state) => AssignmentDetailScreen(
-              store: store,
               assignmentId: state.pathParameters['id']!,
             ),
           ),
           GoRoute(
             path: '/course-hub',
             builder: (_, state) => CourseStudyHubScreen(
-              store: store,
               initialTab: state.uri.queryParameters['tab'],
               initialCourseKey: state.uri.queryParameters['courseKey'],
             ),
@@ -274,7 +271,12 @@ void main() {
       );
       addTearDown(router.dispose);
 
-      await tester.pumpWidget(MaterialApp.router(routerConfig: router));
+      await tester.pumpWidget(
+        JournalScope(
+          data: store,
+          child: MaterialApp.router(routerConfig: router),
+        ),
+      );
       await tester.pumpAndSettle();
       expect(
         find.byKey(const ValueKey('assignment-detail-course-link')),
@@ -317,11 +319,11 @@ void main() {
       final noCourseStore = _DetailStore(null, overrideItem: unverified);
       addTearDown(noCourseStore.dispose);
       await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: AssignmentDetailScreen(
-              store: noCourseStore,
-              assignmentId: unverified.id,
+        JournalScope(
+          data: noCourseStore,
+          child: MaterialApp(
+            home: Scaffold(
+              body: AssignmentDetailScreen(assignmentId: unverified.id),
             ),
           ),
         ),
@@ -342,7 +344,7 @@ void main() {
 const _url =
     'https://mooc1.chaoxing.com/mooc-ans/work/task?courseId=1&classId=2&workId=3&enc=a%2Bb%3D&x=1&x=2';
 
-class _DetailStore extends AssignmentStore {
+class _DetailStore extends TestJournalScope {
   _DetailStore(String? url, {Assignment? overrideItem})
     : item =
           overrideItem ??
@@ -356,32 +358,75 @@ class _DetailStore extends AssignmentStore {
             submitUrl: url,
             lastSyncedAt: DateTime.utc(2026),
           ),
-      super(
+      super.create(
         sessionStore: SecureSessionStore(),
         notificationService: LocalNotificationService(),
         widgetSnapshotService: WidgetSnapshotService(),
-      );
+      ) {
+    bindOverrides(
+      home: _DetailHomeView(controllers!.home, this),
+      courses: _DetailCoursesView(controllers!.courses),
+      notebook: _DetailNotebookView(controllers!.notebook, this),
+      sync: _DetailSyncView(controllers!.sync, this),
+    );
+  }
+
   final Assignment item;
   bool missing = false;
   int refreshes = 0;
-  @override
-  List<CourseRef> get courses => const [
+
+  static const List<CourseRef> _syntheticCourses = [
     CourseRef(courseId: '1', clazzId: '2', name: '合成课程'),
   ];
+
+  Assignment? lookup(String id) => !missing && id == item.id ? item : null;
+}
+
+class _DetailHomeView extends DelegatingHomeCourseworkFeed {
+  _DetailHomeView(super.base, this._owner) : super(pulse: _owner.pulse);
+  final _DetailStore _owner;
+
   @override
-  Assignment? findAssignment(String id) =>
-      !missing && id == item.id ? item : null;
+  List<CourseRef> get courses => _DetailStore._syntheticCourses;
   @override
-  Future<void> updateCompletion(String id, bool completed) async {
+  Assignment? findAssignment(String assignmentId) =>
+      _owner.lookup(assignmentId);
+  @override
+  Future<void> updateCompletion(String assignmentId, bool completed) async {
     throw StateError('disk full');
   }
 
-  // Implemented by the owning store task; explicit result replaces navigation
-  // after an ignored persistence failure.
   @override
-  Future<bool> hideAssignment(String id) async => false;
+  Future<bool> hideAssignment(String assignmentId) async => false;
+}
+
+class _DetailCoursesView extends DelegatingCourseCatalogActions {
+  _DetailCoursesView(super.base);
+
+  @override
+  List<CourseRef> get courses => _DetailStore._syntheticCourses;
+}
+
+class _DetailNotebookView extends DelegatingManualNotebookActions {
+  _DetailNotebookView(super.base, this._owner) : super(pulse: _owner.pulse);
+  final _DetailStore _owner;
+
+  @override
+  List<CourseRef> get courses => _DetailStore._syntheticCourses;
+  @override
+  Assignment? findAssignment(String assignmentId) =>
+      _owner.lookup(assignmentId);
+}
+
+class _DetailSyncView extends DelegatingSyncStatusFeed {
+  _DetailSyncView(super.base, this._owner) : super(pulse: _owner.pulse);
+  final _DetailStore _owner;
+
+  @override
+  Assignment? findAssignment(String assignmentId) =>
+      _owner.lookup(assignmentId);
   @override
   Future<void> syncAssignments() async {
-    refreshes++;
+    _owner.refreshes++;
   }
 }

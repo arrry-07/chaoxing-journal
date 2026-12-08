@@ -45,7 +45,7 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
     TestStorageSeeder.empty();
-    final store = JournalTestHarness.createStore(
+    final store = JournalTestHarness.createControllers(
       sessionStore: FakeSecureSessionStore(account: 'student'),
       notificationService: FakeNotificationService(),
       widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -57,23 +57,26 @@ void main() {
       _course('c3', '课程丙'),
     ];
     store.replaceAssignmentsForTest(rows);
-    store.syncReport = SyncReport(
-      phase: SyncPhase.partial,
-      succeededCourses: 7,
-      issues: [
-        for (var i = 0; i < 6; i++)
-          SyncIssue(
-            SyncIssueKind.schemaChanged,
-            '课程考试列表页面结构无法识别（examPhoneSchema）',
-            stage: 'exam',
-            courseKey: rows[i % rows.length].courseKey,
-          ),
-      ],
+    store.replaceSyncReportForTest(
+      SyncReport(
+        phase: SyncPhase.partial,
+        succeededCourses: 7,
+        issues: [
+          for (var i = 0; i < 6; i++)
+            SyncIssue(
+              SyncIssueKind.schemaChanged,
+              '课程考试列表页面结构无法识别（examPhoneSchema）',
+              stage: 'exam',
+              courseKey: rows[i % rows.length].courseKey,
+            ),
+        ],
+      ),
     );
 
     await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(body: SyncStatusScreen(store: store)),
+      JournalScope(
+        data: store,
+        child: MaterialApp(home: Scaffold(body: SyncStatusScreen())),
       ),
     );
     await tester.scrollUntilVisible(

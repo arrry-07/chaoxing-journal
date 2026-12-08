@@ -4,7 +4,7 @@ import 'package:flutter/services.dart';
 import '../app/journal.dart';
 import '../app/transient_feedback.dart';
 import 'package:journal_core/journal_core.dart';
-import '../services/assignment_store.dart';
+import '../domain/scope/journal_scope.dart';
 import 'widgets/journal_buttons.dart';
 import 'widgets/journal_grouped_card.dart';
 
@@ -72,9 +72,9 @@ bool _isSuccess(CloudSyncResult result) =>
     result.status == CloudSyncStatus.conflictsPending;
 
 class CloudSyncScreen extends StatefulWidget {
-  const CloudSyncScreen({super.key, required this.store});
+  const CloudSyncScreen({super.key, this.cloudSync});
 
-  final AssignmentStore store;
+  final CloudSyncActions? cloudSync;
 
   @override
   State<CloudSyncScreen> createState() => _CloudSyncScreenState();
@@ -91,25 +91,59 @@ class _CloudSyncScreenState extends State<CloudSyncScreen> {
   final _codeCardKey = GlobalKey();
   bool _freshCode = false;
 
-  Object get _session => (widget.store.accountEpoch, widget.store.account);
+  CloudSyncActions? _boundCloudSync;
+  Listenable? _boundListenable;
+
+  CloudSyncActions get _actions =>
+      _boundCloudSync ??
+      widget.cloudSync ??
+      JournalScope.readCloudSyncOf(context);
+
+  Object get _session => (_actions.accountEpoch, _actions.account);
   late Object _lastSession;
+
+  void _bindCloudSync(CloudSyncActions next, {required bool initial}) {
+    if (identical(_boundCloudSync, next)) return;
+    _boundListenable?.removeListener(_storeChanged);
+    _boundCloudSync = next;
+    _boundListenable = next.listenable;
+    if (initial) {
+      _lastSession = _session;
+    }
+    _boundListenable!.addListener(_storeChanged);
+    if (!initial) {
+      _storeChanged();
+    }
+  }
 
   @override
   void initState() {
     super.initState();
     // Capture at mount: a lazy `late` initializer could first run on the
     // very notification that reports the switch and then miss it.
-    _lastSession = _session;
-    widget.store.addListener(_storeChanged);
+    _bindCloudSync(
+      widget.cloudSync ?? JournalScope.readCloudSyncOf(context),
+      initial: true,
+    );
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _bindCloudSync(
+      widget.cloudSync ?? JournalScope.cloudSyncOf(context),
+      initial: false,
+    );
   }
 
   @override
   void didUpdateWidget(covariant CloudSyncScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.store != widget.store) {
-      oldWidget.store.removeListener(_storeChanged);
-      widget.store.addListener(_storeChanged);
-      _storeChanged();
+    if (!identical(oldWidget.cloudSync, widget.cloudSync)) {
+      _bindCloudSync(
+        widget.cloudSync ?? JournalScope.readCloudSyncOf(context),
+        initial: false,
+      );
     }
   }
 
@@ -134,7 +168,7 @@ class _CloudSyncScreenState extends State<CloudSyncScreen> {
 
   @override
   void dispose() {
-    widget.store.removeListener(_storeChanged);
+    _boundListenable?.removeListener(_storeChanged);
     _code.dispose();
     super.dispose();
   }
@@ -158,10 +192,10 @@ class _CloudSyncScreenState extends State<CloudSyncScreen> {
       if (!mounted || _session != session || revision != _actionRevision) {
         return;
       }
-      if (revealNewCode && widget.store.cloudSyncState.hasRecoveryCode) {
+      if (revealNewCode && _actions.cloudSyncState.hasRecoveryCode) {
         // The store saved the key before the first upload, so the code is
         // shown once even when that upload failed: losing it is unrecoverable.
-        final code = await widget.store.exportCloudSyncRecoveryCode();
+        final code = await _actions.exportCloudSyncRecoveryCode();
         if (!mounted || _session != session || revision != _actionRevision) {
           return;
         }
@@ -198,7 +232,7 @@ class _CloudSyncScreenState extends State<CloudSyncScreen> {
       _freshCode = false;
     });
     try {
-      final result = await widget.store.disableCloudSync();
+      final result = await _actions.disableCloudSync();
       if (!mounted || _session != session || revision != _actionRevision) {
         return;
       }
@@ -273,7 +307,7 @@ class _CloudSyncScreenState extends State<CloudSyncScreen> {
     setState(() => _busy = true);
     try {
       // Read the code only after confirmation so it never renders unprompted.
-      final code = await widget.store.exportCloudSyncRecoveryCode();
+      final code = await _actions.exportCloudSyncRecoveryCode();
       if (!mounted || _session != session) return;
       setState(() {
         _revealedCode = code;
@@ -304,7 +338,7 @@ class _CloudSyncScreenState extends State<CloudSyncScreen> {
     );
     if (!confirmed || !mounted || _session != session) return;
     await _run(
-      () => widget.store.disableCloudSync(forgetKey: true),
+      () => _actions.disableCloudSync(forgetKey: true),
       notice: (result) =>
           result.status == CloudSyncStatus.disabled ? '已重置本机同步设置。' : null,
     );
@@ -312,8 +346,8 @@ class _CloudSyncScreenState extends State<CloudSyncScreen> {
 
   Future<void> _clearCheckpointBackup() async {
     final session = _session;
-    final epoch = widget.store.accountEpoch;
-    final fingerprint = widget.store.cloudCheckpointRecoveryFingerprint;
+    final epoch = _actions.accountEpoch;
+    final fingerprint = _actions.cloudCheckpointRecoveryFingerprint;
     if (fingerprint == null) return;
     final confirmed = await _confirm(
       title: '清除检查点备份？',
@@ -324,7 +358,7 @@ class _CloudSyncScreenState extends State<CloudSyncScreen> {
     if (!confirmed || !mounted || session != _session || _busy) return;
     setState(() => _busy = true);
     try {
-      final cleared = await widget.store.clearCloudCheckpointRecoveryBackup(
+      final cleared = await _actions.clearCloudCheckpointRecoveryBackup(
         epoch,
         fingerprint,
       );
@@ -339,10 +373,10 @@ class _CloudSyncScreenState extends State<CloudSyncScreen> {
 
   Future<void> _exportRecoveryCopy() async {
     final session = _session;
-    final epoch = widget.store.accountEpoch;
+    final epoch = _actions.accountEpoch;
     setState(() => _busy = true);
     try {
-      final bundle = await widget.store.readCheckpointRecoveryCopies();
+      final bundle = await _actions.readCheckpointRecoveryCopies();
       if (!mounted || _session != session) return;
       if (bundle == null) {
         setState(() => _notice = '当前账号没有可核对的恢复副本。');
@@ -424,7 +458,7 @@ class _CloudSyncScreenState extends State<CloudSyncScreen> {
         ),
       );
       if (password == null || !mounted || _session != session) return;
-      final saved = await widget.store.exportCheckpointRecoveryCopy(
+      final saved = await _actions.exportCheckpointRecoveryCopy(
         epoch: epoch,
         bundleFingerprint: bundle.fingerprint,
         source: selected.source,
@@ -449,7 +483,7 @@ class _CloudSyncScreenState extends State<CloudSyncScreen> {
   @override
   Widget build(BuildContext context) {
     final journal = Journal.of(context);
-    final state = widget.store.cloudSyncState;
+    final state = _actions.cloudSyncState;
     final result = state.lastResult;
     final failure =
         _storageFailed ||
@@ -554,14 +588,14 @@ class _CloudSyncScreenState extends State<CloudSyncScreen> {
                       ),
                       if (state.enabled)
                         Text(
-                          '置顶、课程设置、课业完成与手动截止：${widget.store.hasUnconfirmedCloudSettings && state.settingsStatus == CloudSyncStatus.synced ? '本机修改待同步' : _settingsStatusText(state.settingsStatus)}',
+                          '置顶、课程设置、课业完成与手动截止：${_actions.hasUnconfirmedCloudSettings && state.settingsStatus == CloudSyncStatus.synced ? '本机修改待同步' : _settingsStatusText(state.settingsStatus)}',
                           style: inkMetadata,
                         ),
                       if (state.enabled &&
-                          widget.store.courseworkCloudSyncDropped > 0)
+                          _actions.courseworkCloudSyncDropped > 0)
                         Text('云端课业同步名额已满，新增的课业状态只保存在本机。', style: inkMetadata),
                       if (state.enabled &&
-                          widget.store.courseworkCloudSyncUnabsorbed > 0)
+                          _actions.courseworkCloudSyncUnabsorbed > 0)
                         Text('本机课业状态已达上限，云端新增的课业状态没能存到本机。', style: inkMetadata),
                       if (state.lastResult case final result?
                           when result.conflictCount > 0 ||
@@ -592,7 +626,7 @@ class _CloudSyncScreenState extends State<CloudSyncScreen> {
                           loading: state.isSyncing,
                           onPressed: locked
                               ? null
-                              : () => _run(widget.store.syncManualEntriesNow),
+                              : () => _run(_actions.syncManualEntriesNow),
                         ),
                         const SizedBox(height: 10),
                         JournalSecondaryButton(
@@ -606,7 +640,7 @@ class _CloudSyncScreenState extends State<CloudSyncScreen> {
                           label: '继续云同步',
                           onPressed: locked
                               ? null
-                              : () => _run(widget.store.resumeCloudSync),
+                              : () => _run(_actions.resumeCloudSync),
                         ),
                         const SizedBox(height: 6),
                         TextButton(
@@ -710,7 +744,7 @@ class _CloudSyncScreenState extends State<CloudSyncScreen> {
                         onPressed: locked
                             ? null
                             : () => _run(
-                                widget.store.enableCloudSyncWithNewKey,
+                                _actions.enableCloudSyncWithNewKey,
                                 revealNewCode: true,
                                 notice: (result) =>
                                     _isSuccess(result) ? '云同步已开启。' : null,
@@ -754,10 +788,9 @@ class _CloudSyncScreenState extends State<CloudSyncScreen> {
                         onPressed: locked || !codeValid
                             ? null
                             : () => _run(
-                                () => widget.store
-                                    .enableCloudSyncWithRecoveryCode(
-                                      _code.text,
-                                    ),
+                                () => _actions.enableCloudSyncWithRecoveryCode(
+                                  _code.text,
+                                ),
                                 notice: (result) {
                                   if (!_isSuccess(result)) return null;
                                   // The store now holds the key; the input
@@ -781,8 +814,8 @@ class _CloudSyncScreenState extends State<CloudSyncScreen> {
                 padding: EdgeInsets.symmetric(vertical: JournalSpacing.lg),
                 child: LinearProgressIndicator(),
               ),
-            if (widget.store.hasCloudCheckpointRecoveryBackup ||
-                widget.store.hasUnverifiedCheckpointCopy)
+            if (_actions.hasCloudCheckpointRecoveryBackup ||
+                _actions.hasUnverifiedCheckpointCopy)
               Padding(
                 padding: const EdgeInsets.only(top: 14),
                 child: JournalGroupedCard(
@@ -790,7 +823,7 @@ class _CloudSyncScreenState extends State<CloudSyncScreen> {
                   padding: const EdgeInsets.all(JournalSpacing.lg),
                   children: [
                     Text(
-                      widget.store.hasCloudCheckpointRecoveryBackup
+                      _actions.hasCloudCheckpointRecoveryBackup
                           ? '检查点损坏，已暂停云同步。请先核对本机记录。'
                           : '有一份账号切换时留下的本机副本，可核对可导出的记录。',
                     ),
@@ -801,7 +834,7 @@ class _CloudSyncScreenState extends State<CloudSyncScreen> {
                         onPressed: locked ? null : _exportRecoveryCopy,
                       ),
                     ),
-                    if (widget.store.hasCloudCheckpointRecoveryBackup)
+                    if (_actions.hasCloudCheckpointRecoveryBackup)
                       Padding(
                         padding: const EdgeInsets.only(top: 10),
                         child: JournalSecondaryButton(

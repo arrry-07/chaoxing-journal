@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:study_assistant_mobile/src/local/local_assignment_repository.dart';
+import 'package:study_assistant_mobile/src/local/shared_prefs_campus_cache_repository.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:study_assistant_mobile/src/app/app_shell.dart';
@@ -11,16 +13,14 @@ import 'package:study_assistant_mobile/src/features/widgets/journal_grouped_card
 import 'package:study_assistant_mobile/src/features/widgets/journal_sliver_grouped_card.dart';
 import 'package:study_assistant_mobile/src/features/widgets/manual_home_card.dart';
 import 'package:journal_core/journal_core.dart';
-import 'package:study_assistant_mobile/src/services/assignment_store.dart';
-import 'package:study_assistant_mobile/src/services/campus_store.dart';
 import 'package:timezone/data/latest.dart' as timezone_data;
 import 'package:timezone/timezone.dart' as tz;
 
 import '../support/test_assembler.dart';
 
-class _TestStore extends AssignmentStore {
+class _TestStore extends TestJournalScope {
   _TestStore({super.clock})
-    : super(
+    : super.create(
         sessionStore: FakeSecureSessionStore(
           account: 'student-urgency',
           password: 'secret',
@@ -28,20 +28,27 @@ class _TestStore extends AssignmentStore {
         ),
         notificationService: FakeNotificationService(),
         widgetSnapshotService: FakeWidgetSnapshotService(),
-      );
+      ) {
+    bindOverrides(home: _InMemoryFilterHomeView(controllers!.home, this));
+  }
+
+  void notify() => publishForTest();
+}
+
+class _InMemoryFilterHomeView extends DelegatingHomeCourseworkFeed {
+  _InMemoryFilterHomeView(super.base, this._owner) : super(pulse: _owner.pulse);
+  final TestJournalScope _owner;
 
   @override
   Future<bool> saveHomeFilters(HomeFilters next, int expectedEpoch) async {
-    homeFilters = next;
-    notifyListeners();
+    _owner.replaceHomeFiltersForTest(next);
     return true;
   }
-
-  void notify() => notifyListeners();
 }
 
-class _TestCampusStore extends CampusStore {
-  _TestCampusStore(this.events);
+class _TestCampusStore extends CampusController {
+  _TestCampusStore(this.events)
+    : super(cacheRepository: const SharedPrefsCampusCacheRepository());
 
   @override
   final List<CampusEntry> events;
@@ -1086,9 +1093,10 @@ void main() {
         final store = _TestStore(clock: () => now);
         addTearDown(store.dispose);
         await store.restoreSession();
-        await store.repository.mergeAndSave([pinned, today, twoWeeks, far]);
+        await (store.accountSessionRepository as LocalAssignmentRepository)
+            .mergeAndSave([pinned, today, twoWeeks, far]);
         await store.restoreSession();
-        await store.togglePin(pinned);
+        await store.home.togglePin(pinned);
 
         tester.view.devicePixelRatio = 1;
         tester.view.physicalSize = const Size(390, 1400);
@@ -1096,10 +1104,11 @@ void main() {
         addTearDown(tester.view.resetPhysicalSize);
 
         await tester.pumpWidget(
-          MaterialApp(
-            theme: StudyAssistantTheme.light,
-            home: Scaffold(
-              body: AssignmentListScreen(store: store, clock: () => now),
+          JournalScope(
+            data: store,
+            child: MaterialApp(
+              theme: StudyAssistantTheme.light,
+              home: Scaffold(body: AssignmentListScreen(clock: () => now)),
             ),
           ),
         );
@@ -1153,8 +1162,8 @@ void main() {
         );
 
         // Course sort shares a card for B课 while coloring items individually.
-        store.homeFilters = const HomeFilters(
-          sortOrder: HomeSortOrder.courseName,
+        store.replaceHomeFiltersForTest(
+          const HomeFilters(sortOrder: HomeSortOrder.courseName),
         );
         store.notify();
         await tester.pumpAndSettle();
@@ -1215,7 +1224,8 @@ void main() {
       final store = _TestStore(clock: () => now);
       addTearDown(store.dispose);
       await store.restoreSession();
-      await store.repository.mergeAndSave([wSoon, wOverdue, wUpcoming, wFar]);
+      await (store.accountSessionRepository as LocalAssignmentRepository)
+          .mergeAndSave([wSoon, wOverdue, wUpcoming, wFar]);
       await store.restoreSession();
 
       tester.view.devicePixelRatio = 1;
@@ -1224,10 +1234,11 @@ void main() {
       addTearDown(tester.view.resetPhysicalSize);
 
       await tester.pumpWidget(
-        MaterialApp(
-          theme: StudyAssistantTheme.light,
-          home: Scaffold(
-            body: CalendarScreen(store: store, clock: () => now),
+        JournalScope(
+          data: store,
+          child: MaterialApp(
+            theme: StudyAssistantTheme.light,
+            home: Scaffold(body: CalendarScreen(clock: () => now)),
           ),
         ),
       );
@@ -1378,17 +1389,16 @@ void main() {
       addTearDown(tester.view.resetPhysicalSize);
 
       for (final page in [
-        AssignmentListScreen(
-          store: store,
-          campusStore: campus,
-          clock: () => now,
-        ),
-        CalendarScreen(store: store, campusStore: campus, clock: () => now),
+        AssignmentListScreen(campusController: campus, clock: () => now),
+        CalendarScreen(campusController: campus, clock: () => now),
       ]) {
         await tester.pumpWidget(
-          MaterialApp(
-            theme: StudyAssistantTheme.light,
-            home: Scaffold(body: page),
+          JournalScope(
+            data: store,
+            child: MaterialApp(
+              theme: StudyAssistantTheme.light,
+              home: Scaffold(body: page),
+            ),
           ),
         );
         await tester.pumpAndSettle();

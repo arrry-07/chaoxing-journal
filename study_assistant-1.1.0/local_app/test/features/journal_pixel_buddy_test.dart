@@ -10,7 +10,7 @@ import 'package:study_assistant_mobile/src/app/journal.dart';
 import 'package:study_assistant_mobile/src/features/widgets/journal_pixel_buddy.dart';
 import 'package:study_assistant_mobile/src/features/widgets/journal_sliver_header.dart';
 import 'package:journal_core/journal_core.dart';
-import 'package:study_assistant_mobile/src/services/clawd_companion_controller.dart';
+import 'package:study_assistant_mobile/src/app/clawd_companion_controller.dart';
 import 'package:study_assistant_mobile/src/services/interaction_feedback_service.dart';
 
 void main() {

@@ -645,7 +645,7 @@ void main() {
         final client = _StubChaoxingClient(
           clock: () => DateTime(2026, 12, 8, 12),
         );
-        final store = JournalTestHarness.createStore(
+        final store = JournalTestHarness.createControllers(
           sessionStore: FakeSecureSessionStore(
             account: 'student-a',
             password: 'pw',
@@ -667,39 +667,44 @@ void main() {
               .consumeNotificationClickMissingMessage(),
           isNull,
         );
-        expect(store.operationError, missingCopy);
-        expect(store.error, missingCopy);
+        expect(store.home.operationError, missingCopy);
+        expect(store.home.error, missingCopy);
 
         // 2. Pin save failure populates pinSaveError without erasing operationError; reminder error sets source == 3 without erasing pinSaveError.
         repository.failPinSaves = true;
-        expect(await store.togglePin(homework), isFalse);
-        expect(store.pinSaveError, '置顶更改未保存，请稍后重试');
-        expect(store.operationError, missingCopy);
+        expect(await store.home.togglePin(homework), isFalse);
+        expect(store.home.pinSaveError, '置顶更改未保存，请稍后重试');
+        expect(store.home.operationError, missingCopy);
 
-        expect(await store.saveDeadlineChannelId('bad_channel'), isFalse);
+        expect(
+          await store.reminders.saveDeadlineChannelId('bad_channel'),
+          isFalse,
+        );
         expect(
           store.reminderController.error,
           isA<ReminderUnknownDeadlineChannelError>(),
         );
-        expect(store.operationError, '未知的截止提醒通知渠道');
-        expect(store.pinSaveError, '置顶更改未保存，请稍后重试');
+        expect(store.home.operationError, '未知的截止提醒通知渠道');
+        expect(store.home.pinSaveError, '置顶更改未保存，请稍后重试');
 
         // 3. Resetting sync controller memory (source == 2) does NOT clear source == 3 reminder error.
         store.syncController.resetAccountMemoryState();
-        expect(store.operationError, '未知的截止提醒通知渠道');
+        expect(store.home.operationError, '未知的截止提醒通知渠道');
 
         // 4. Saving a valid channel clears source == 3 while keeping pinSaveError intact until logout.
         expect(
-          await store.saveDeadlineChannelId(DeadlineChannelIds.assignmentV2),
+          await store.reminders.saveDeadlineChannelId(
+            DeadlineChannelIds.assignmentV2,
+          ),
           isTrue,
         );
-        expect(store.operationError, isNull);
+        expect(store.home.operationError, isNull);
         expect(store.reminderController.error, isNull);
-        expect(store.pinSaveError, '置顶更改未保存，请稍后重试');
+        expect(store.home.pinSaveError, '置顶更改未保存，请稍后重试');
 
-        await store.logout();
-        expect(store.pinSaveError, isNull);
-        expect(store.operationError, isNull);
+        await store.session.logout();
+        expect(store.home.pinSaveError, isNull);
+        expect(store.home.operationError, isNull);
         expect(store.reminderController.error, isNull);
       },
     );

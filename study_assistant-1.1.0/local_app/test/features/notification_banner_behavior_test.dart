@@ -10,7 +10,6 @@ import 'package:study_assistant_mobile/src/app/app_shell.dart';
 import 'package:study_assistant_mobile/src/features/reminder_settings_screen.dart';
 import 'package:journal_core/journal_core.dart';
 import 'package:study_assistant_mobile/src/services/local_notification_service.dart';
-import 'package:study_assistant_mobile/src/services/permission_settings_service.dart';
 import '../support/reminder_health_fixtures.dart' as lns_fixture;
 
 import '../support/test_assembler.dart';
@@ -413,7 +412,7 @@ void main() {
             interruptionFilter: 'priority',
           ),
         );
-        final store = JournalTestHarness.createStore(
+        final store = JournalTestHarness.createControllers(
           sessionStore: FakeSecureSessionStore(
             account: 'student-m7',
             password: 'secret',
@@ -426,19 +425,23 @@ void main() {
         await store.restoreSession();
 
         await tester.pumpWidget(
-          MaterialApp(
-            theme: dark ? StudyAssistantTheme.dark : StudyAssistantTheme.light,
-            builder: (context, child) => MediaQuery(
-              data: MediaQuery.of(
-                context,
-              ).copyWith(textScaler: const TextScaler.linear(2.0)),
-              child: child!,
-            ),
-            home: ReminderSettingsScreen(
-              key: ValueKey('m7-settings-$dark'),
-              assignmentStore: store,
-              permissionSettingsService: _RecordingPermissions(events),
-              initialExpandHealth: true,
+          JournalScope(
+            data: store,
+            child: MaterialApp(
+              theme: dark
+                  ? StudyAssistantTheme.dark
+                  : StudyAssistantTheme.light,
+              builder: (context, child) => MediaQuery(
+                data: MediaQuery.of(
+                  context,
+                ).copyWith(textScaler: const TextScaler.linear(2.0)),
+                child: child!,
+              ),
+              home: ReminderSettingsScreen(
+                key: ValueKey('m7-settings-$dark'),
+                permissionSettingsService: _RecordingPermissions(events),
+                initialExpandHealth: true,
+              ),
             ),
           ),
         );
@@ -511,7 +514,7 @@ void main() {
           ),
         ),
       );
-      final store = JournalTestHarness.createStore(
+      final store = JournalTestHarness.createControllers(
         sessionStore: FakeSecureSessionStore(
           account: 'student-m7',
           password: 'secret',
@@ -524,11 +527,11 @@ void main() {
       await store.restoreSession();
 
       await tester.pumpWidget(
-        MaterialApp(
-          theme: StudyAssistantTheme.light,
-          home: ReminderSettingsScreen(
-            assignmentStore: store,
-            initialExpandHealth: true,
+        JournalScope(
+          data: store,
+          child: MaterialApp(
+            theme: StudyAssistantTheme.light,
+            home: ReminderSettingsScreen(initialExpandHealth: true),
           ),
         ),
       );

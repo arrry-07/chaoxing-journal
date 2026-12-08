@@ -1,5 +1,5 @@
 import 'package:journal_core/journal_core.dart';
-import '../../services/assignment_store.dart';
+import '../../domain/scope/journal_scope.dart';
 
 enum HomeDayHeadingTone { normal, today, undated, overdue }
 
@@ -36,7 +36,7 @@ typedef HomeTimelineSection = ({
 List<HomeTimelineSection> buildHomeTimelineSections({
   required List<HomeTimelineItem> list,
   required DateTime now,
-  required AssignmentStore store,
+  required HomeCourseworkFeed home,
   required bool recovery,
   required LocalCourseworkState coursework,
   required List<Assignment> examSources,
@@ -64,15 +64,15 @@ List<HomeTimelineSection> buildHomeTimelineSections({
     ));
   }
 
-  if (!recovery && store.isAuthenticated) {
+  if (!recovery && home.isAuthenticated) {
     final pinned = <HomeTimelineItem>[];
     regular = <HomeTimelineItem>[];
     for (final item in list) {
       final isPinned = switch ((item.manual, item.assignment)) {
         (final entry?, _) =>
-          store.isManualPinned(entry) || keepPinnedKeys.contains(item.pinKey),
+          home.isManualPinned(entry) || keepPinnedKeys.contains(item.pinKey),
         (_, final row?) =>
-          store.isPinned(row) && !store.isHomeAssignmentPreviewOnly(row.id),
+          home.isPinned(row) && !home.isHomeAssignmentPreviewOnly(row.id),
         _ => false,
       };
       if (isPinned) {
@@ -115,13 +115,13 @@ List<HomeTimelineSection> buildHomeTimelineSections({
           ? PinnedAssignments(
               keys: [
                 ...completingPinnedSnapshot.keys,
-                ...store.pinnedAssignments.keys,
+                ...home.pinnedAssignments.keys,
               ],
               manuallyOrdered:
                   completingPinnedSnapshot.manuallyOrdered ||
-                  store.pinnedAssignments.manuallyOrdered,
+                  home.pinnedAssignments.manuallyOrdered,
             )
-          : store.pinnedAssignments;
+          : home.pinnedAssignments;
       final orderedPinned = effectivePinnedOrdering.orderItems(
         pinned,
         keyOf: (item) => item.pinKey,

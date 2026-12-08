@@ -9,11 +9,7 @@ import '../app/app_version.dart';
 import '../app/journal.dart';
 import '../app/transient_feedback.dart';
 import 'package:journal_core/journal_core.dart';
-import '../services/app_log_recorder.dart';
-import '../services/app_update_service.dart';
-import '../services/assignment_store.dart';
-import '../services/external_link_service.dart';
-import '../services/feedback_submission_service.dart';
+import '../domain/scope/journal_scope.dart';
 import 'agreement_screen.dart';
 import 'widgets/journal_buttons.dart';
 import 'widgets/journal_expansion_tile.dart';
@@ -23,13 +19,13 @@ import 'widgets/journal_modal_sheet.dart';
 class HelpFeedbackScreen extends StatelessWidget {
   const HelpFeedbackScreen({
     super.key,
-    this.store,
+    this.sync,
     this.links,
     this.submissionService,
     this.diagnosticsLoader,
   });
 
-  final AssignmentStore? store;
+  final SyncStatusFeed? sync;
   final ExternalLinkService? links;
   final FeedbackSubmissionService? submissionService;
   final Future<AppLogBundle> Function()? diagnosticsLoader;
@@ -97,7 +93,7 @@ class HelpFeedbackScreen extends StatelessWidget {
             onPressed: () => Navigator.of(context).push(
               MaterialPageRoute<void>(
                 builder: (_) => FeedbackScreen(
-                  store: store,
+                  sync: sync ?? JournalScope.maybeReadOf(context)?.sync,
                   links: links,
                   submissionService: submissionService,
                   diagnosticsLoader: diagnosticsLoader,
@@ -187,7 +183,7 @@ class FeedbackScreen extends StatefulWidget {
     this.submissionService,
     this.clock,
     this.systemInfo,
-    this.store,
+    this.sync,
     this.diagnosticsLoader,
   });
 
@@ -195,7 +191,7 @@ class FeedbackScreen extends StatefulWidget {
   final FeedbackSubmissionService? submissionService;
   final DateTime Function()? clock;
   final ({String platform, String osVersion})? systemInfo;
-  final AssignmentStore? store;
+  final SyncStatusFeed? sync;
   final Future<AppLogBundle> Function()? diagnosticsLoader;
 
   @override
@@ -247,22 +243,26 @@ class _FeedbackScreenState extends State<FeedbackScreen> {
     problem.addListener(_onInputChanged);
     steps.addListener(_onInputChanged);
     contact.addListener(_onInputChanged);
-    if (widget.store != null || widget.diagnosticsLoader != null) {
+    final syncFeed = widget.sync ?? JournalScope.maybeReadOf(context)?.sync;
+    if (syncFeed != null || widget.diagnosticsLoader != null) {
       _loadingDiagnostics = true;
-      unawaited(_loadDiagnostics());
+      unawaited(_loadDiagnostics(syncFeed));
     }
   }
 
-  Future<void> _loadDiagnostics() async {
+  Future<void> _loadDiagnostics([SyncStatusFeed? initialSync]) async {
     var bundle = const AppLogBundle();
     try {
       final load = widget.diagnosticsLoader;
-      final store = widget.store;
+      final syncFeed =
+          initialSync ??
+          widget.sync ??
+          (mounted ? JournalScope.maybeReadOf(context)?.sync : null);
       bundle = load == null
           ? await AppLogRecorder.foreground.exportRecentBundle(
-              syncDiagnosticsJson: store?.syncReport.attemptedAt == null
+              syncDiagnosticsJson: syncFeed?.syncReport.attemptedAt == null
                   ? null
-                  : store!.exportSanitizedSyncDiagnostics(),
+                  : syncFeed!.exportSanitizedSyncDiagnostics(),
               now: widget.clock?.call(),
             )
           : await load();

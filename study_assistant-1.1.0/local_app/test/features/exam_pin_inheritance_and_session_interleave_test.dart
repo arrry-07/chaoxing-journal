@@ -10,7 +10,6 @@ import 'package:study_assistant_mobile/src/features/widgets/assignment_card.dart
 import 'package:chaoxing_client/chaoxing_client.dart';
 import 'package:study_assistant_mobile/src/local/local_assignment_repository.dart';
 import 'package:journal_core/journal_core.dart';
-import 'package:study_assistant_mobile/src/services/assignment_store.dart';
 import 'package:study_assistant_mobile/src/services/background_reminder_gateway.dart';
 import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
 import 'package:study_assistant_mobile/src/services/widget_snapshot_service.dart';
@@ -130,7 +129,7 @@ void main() {
         [formal, notice, earlierWork],
       ]);
       final repository = LocalAssignmentRepository();
-      final store = JournalTestHarness.createStore(
+      final store = JournalTestHarness.createControllers(
         sessionStore: _MemorySessionStore(account: account, password: 'pw'),
         notificationService: FakeNotificationService(
           legacyAssignmentMigrationComplete: true,
@@ -142,28 +141,31 @@ void main() {
       );
       addTearDown(store.dispose);
       await store.restoreSession();
-      await store.syncAssignments();
-      expect(await store.togglePin(notice), isTrue);
-      expect(store.isPinned(notice), isTrue);
+      await store.sync.syncAssignments();
+      expect(await store.home.togglePin(notice), isTrue);
+      expect(store.home.isPinned(notice), isTrue);
       expect(await repository.loadPinnedIds(account), {'exam:1:2:3'});
 
-      await store.syncAssignments();
+      await store.sync.syncAssignments();
 
       expect(
-        store.visibleAssignments.where((a) => a.isExam).single.id,
+        store.home.visibleAssignments.where((a) => a.isExam).single.id,
         formal.id,
       );
-      expect(store.isPinned(formal), isTrue);
-      expect(store.canTogglePin(formal), isTrue);
+      expect(store.home.isPinned(formal), isTrue);
+      expect(store.home.canTogglePin(formal), isTrue);
       expect(await repository.loadPinnedIds(account), {'exam:1:2:3'});
 
       tester.view.devicePixelRatio = 1;
       tester.view.physicalSize = const Size(390, 900);
       addTearDown(tester.view.reset);
       await tester.pumpWidget(
-        MaterialApp(
-          theme: StudyAssistantTheme.light,
-          home: Scaffold(body: AssignmentListScreen(store: store)),
+        JournalScope(
+          data: store,
+          child: MaterialApp(
+            theme: StudyAssistantTheme.light,
+            home: Scaffold(body: AssignmentListScreen()),
+          ),
         ),
       );
       await tester.pump();
@@ -175,9 +177,9 @@ void main() {
       expect(find.text('置顶'), findsOneWidget);
       expect(cards.first.assignment.id, formal.id);
 
-      expect(await store.togglePin(formal), isTrue);
-      expect(store.isPinned(formal), isFalse);
-      expect(store.isPinned(notice), isFalse);
+      expect(await store.home.togglePin(formal), isTrue);
+      expect(store.home.isPinned(formal), isFalse);
+      expect(store.home.isPinned(notice), isFalse);
       expect(await repository.loadPinnedIds(account), isEmpty);
       await tester.pumpWidget(const SizedBox.shrink());
     },
@@ -198,7 +200,7 @@ void main() {
       await repository.mergeAndSave([notice, formal], completeSync: true);
       await repository.savePinnedIds({notice.id}, account);
 
-      final store = JournalTestHarness.createStore(
+      final store = JournalTestHarness.createControllers(
         sessionStore: _MemorySessionStore(account: account, password: 'pw'),
         notificationService: FakeNotificationService(
           legacyAssignmentMigrationComplete: true,
@@ -213,13 +215,13 @@ void main() {
       addTearDown(store.dispose);
 
       await store.restoreSession();
-      expect(store.isPinned(formal), isTrue);
-      expect(store.isPinned(notice), isTrue);
+      expect(store.home.isPinned(formal), isTrue);
+      expect(store.home.isPinned(notice), isTrue);
       expect(await repository.loadPinnedIds(account), {'exam:1:2:3'});
 
-      expect(await store.togglePin(formal), isTrue);
-      expect(store.isPinned(formal), isFalse);
-      expect(store.isPinned(notice), isFalse);
+      expect(await store.home.togglePin(formal), isTrue);
+      expect(store.home.isPinned(formal), isFalse);
+      expect(store.home.isPinned(notice), isFalse);
       expect(await repository.loadPinnedIds(account), isEmpty);
     },
   );
@@ -251,7 +253,7 @@ void main() {
         [endedFormal, linkedNotice],
       ]);
       final repository = LocalAssignmentRepository();
-      final store = JournalTestHarness.createStore(
+      final store = JournalTestHarness.createControllers(
         sessionStore: _MemorySessionStore(account: account, password: 'pw'),
         notificationService: FakeNotificationService(
           legacyAssignmentMigrationComplete: true,
@@ -264,25 +266,25 @@ void main() {
       addTearDown(store.dispose);
 
       await store.restoreSession();
-      await store.syncAssignments();
-      expect(await store.togglePin(unlinkedNotice), isTrue);
-      expect(await store.togglePin(linkedNotice), isTrue);
+      await store.sync.syncAssignments();
+      expect(await store.home.togglePin(unlinkedNotice), isTrue);
+      expect(await store.home.togglePin(linkedNotice), isTrue);
 
-      await store.syncAssignments();
-      expect(store.isPinned(formal), isTrue);
-      expect(store.isPinned(unlinkedNotice), isTrue);
+      await store.sync.syncAssignments();
+      expect(store.home.isPinned(formal), isTrue);
+      expect(store.home.isPinned(unlinkedNotice), isTrue);
 
       // Clear linked pin first, verify unlinked notice pin does NOT pin formal exam.
-      expect(await store.togglePin(formal), isTrue);
-      expect(store.isPinned(formal), isFalse);
-      expect(store.isPinned(unlinkedNotice), isTrue);
+      expect(await store.home.togglePin(formal), isTrue);
+      expect(store.home.isPinned(formal), isFalse);
+      expect(store.home.isPinned(unlinkedNotice), isTrue);
 
       // Re-pin linked formal exam, then let formal exam end -> pin auto-pruned.
-      expect(await store.togglePin(formal), isTrue);
-      expect(store.isPinned(formal), isTrue);
-      await store.syncAssignments();
-      expect(store.isPinned(formal), isFalse);
-      expect(store.isPinned(linkedNotice), isFalse);
+      expect(await store.home.togglePin(formal), isTrue);
+      expect(store.home.isPinned(formal), isTrue);
+      await store.sync.syncAssignments();
+      expect(store.home.isPinned(formal), isFalse);
+      expect(store.home.isPinned(linkedNotice), isFalse);
       expect(await repository.loadPinnedIds(account), {unlinkedNotice.id});
     },
   );
@@ -312,7 +314,7 @@ void main() {
         final repository = LocalAssignmentRepository(
           backgroundReminderGateway: gateway,
         );
-        final store = JournalTestHarness.createStore(
+        final store = JournalTestHarness.createControllers(
           sessionStore: _MemorySessionStore(
             account: 'student-a',
             password: 'pw',
@@ -333,19 +335,19 @@ void main() {
         await repository.mergeAndSave([work], completeSync: true);
         await store.restoreSession();
 
-        final syncFuture = store.syncAssignments();
+        final syncFuture = store.sync.syncAssignments();
         await syncStarted.future;
 
-        final pinFuture = store.togglePin(work);
-        final hideFuture = store.hideAssignment(work.id);
+        final pinFuture = store.home.togglePin(work);
+        final hideFuture = store.home.hideAssignment(work.id);
 
         final terminalFuture = switchAccount
-            ? store.loginChaoxing(
+            ? store.session.loginChaoxing(
                 account: 'student-b',
                 password: 'pw-b',
                 agreementAccepted: true,
               )
-            : store.logout();
+            : store.session.logout();
 
         syncGate.complete([work]);
         final pinSaved = await pinFuture;
@@ -355,11 +357,11 @@ void main() {
 
         expect(pinSaved, isFalse);
         expect(hideSaved, isFalse);
-        expect(store.error, isNull);
+        expect(store.session.error, isNull);
 
         if (switchAccount) {
-          expect(store.isAuthenticated, isTrue);
-          expect(store.account, 'student-b');
+          expect(store.session.isAuthenticated, isTrue);
+          expect(store.session.account, 'student-b');
           expect(await repository.loadPinnedIds('student-b'), isEmpty);
           expect(await repository.loadHiddenAssignments(), isEmpty);
 
@@ -367,8 +369,8 @@ void main() {
           expect(await repository.loadPinnedIds('student-a'), isEmpty);
           expect(await repository.loadHiddenAssignments(), isEmpty);
         } else {
-          expect(store.isAuthenticated, isFalse);
-          expect(store.isPinned(work), isFalse);
+          expect(store.session.isAuthenticated, isFalse);
+          expect(store.home.isPinned(work), isFalse);
           final prefs = await SharedPreferences.getInstance();
           await prefs.reload();
           expect(prefs.getStringList('pinned_assignment_ids_v1'), isNull);
@@ -447,7 +449,7 @@ void main() {
           ],
         );
         final widgets = _RecordingWidgetSnapshotService();
-        final store = JournalTestHarness.createStore(
+        final store = JournalTestHarness.createControllers(
           sessionStore: _MemorySessionStore(
             account: 'student-a',
             password: 'pw',
@@ -462,22 +464,24 @@ void main() {
         addTearDown(store.dispose);
         await store.restoreSession();
 
-        final syncFuture = store.syncAssignments();
+        final syncFuture = store.sync.syncAssignments();
         await timerArmed.future;
-        expect(store.homeDisplayAssignments.map((a) => a.title), ['账号A流式条目1']);
+        expect(store.home.homeDisplayAssignments.map((a) => a.title), [
+          '账号A流式条目1',
+        ]);
 
         final actionFuture = switchAccount
-            ? store.loginChaoxing(
+            ? store.session.loginChaoxing(
                 account: 'student-b',
                 password: 'pw-b',
                 agreementAccepted: true,
               )
-            : store.logout();
+            : store.session.logout();
 
         // Immediately after synchronous entry of logout/login, preview must be gone.
         expect(client.cancelledCount, greaterThan(0));
-        expect(store.homeSyncProgress, isNull);
-        expect(store.homeDisplayAssignments, isEmpty);
+        expect(store.home.homeSyncProgress, isNull);
+        expect(store.home.homeDisplayAssignments, isEmpty);
 
         // Fire a late stale progress callback & wait past the 100ms throttle timer.
         capturedOnProgress(
@@ -491,7 +495,9 @@ void main() {
         );
         await Future<void>.delayed(const Duration(milliseconds: 130));
         expect(
-          store.homeDisplayAssignments.any((a) => a.title.startsWith('账号A')),
+          store.home.homeDisplayAssignments.any(
+            (a) => a.title.startsWith('账号A'),
+          ),
           isFalse,
         );
 
@@ -501,13 +507,15 @@ void main() {
 
         if (switchAccount) {
           await Future<void>.delayed(const Duration(milliseconds: 40));
-          expect(store.account, 'student-b');
-          expect(store.homeDisplayAssignments.map((a) => a.id), [workB.id]);
-          expect(store.assignments.map((a) => a.id), [workB.id]);
+          expect(store.session.account, 'student-b');
+          expect(store.home.homeDisplayAssignments.map((a) => a.id), [
+            workB.id,
+          ]);
+          expect(store.home.assignments.map((a) => a.id), [workB.id]);
         } else {
-          expect(store.isAuthenticated, isFalse);
-          expect(store.homeDisplayAssignments, isEmpty);
-          expect(store.assignments, isEmpty);
+          expect(store.session.isAuthenticated, isFalse);
+          expect(store.home.homeDisplayAssignments, isEmpty);
+          expect(store.home.assignments, isEmpty);
           expect(widgets.lastAuthenticated, isFalse);
         }
       }
@@ -543,7 +551,7 @@ void main() {
         backgroundReminderGateway: gateway,
         writeLeaseOwner: 'fg-owner',
       );
-      final fgStore = JournalTestHarness.createStore(
+      final fgStore = JournalTestHarness.createControllers(
         sessionStore: session,
         notificationService: FakeNotificationService(
           legacyAssignmentMigrationComplete: true,
@@ -558,16 +566,16 @@ void main() {
       addTearDown(fgStore.dispose);
 
       await fgStore.restoreSession();
-      await fgStore.syncAssignments();
+      await fgStore.sync.syncAssignments();
       expect(fgClient.calls, 1);
 
       // First pin encounters an unconfirmed write-lease release: pin still persists
       // and surfaces a recovery warning cleanly.
       gateway.failNextWriteRelease = true;
-      expect(await fgStore.togglePin(pendingWork), isTrue);
+      expect(await fgStore.home.togglePin(pendingWork), isTrue);
       expect(gateway.failNextWriteRelease, isFalse);
-      expect(fgStore.error, contains('置顶状态已保存'));
-      expect(await fgStore.togglePin(completedLater), isTrue);
+      expect(fgStore.session.error, contains('置顶状态已保存'));
+      expect(await fgStore.home.togglePin(completedLater), isTrue);
       expect(await fgRepo.loadPinnedIds(account), {
         pendingWork.courseTaskKey,
         completedLater.courseTaskKey,
@@ -576,7 +584,7 @@ void main() {
       // Advance to the next daytime slot (10:00 tomorrow) so DaytimeCheckPolicy
       // considers background check due relative to fgStore's real sync timestamp.
       await Future<void>.delayed(const Duration(milliseconds: 10));
-      final fgBase = fgStore.lastSyncAt!;
+      final fgBase = fgStore.sync.lastSyncAt!;
       clockNow = DateTime(fgBase.year, fgBase.month, fgBase.day + 1, 10, 0);
       final bgClient = _QueuedClient([
         [pendingWork, completedLater.copyWith(status: 'submitted')],
@@ -585,7 +593,7 @@ void main() {
         backgroundReminderGateway: gateway,
         writeLeaseOwner: 'bg-owner',
       );
-      final bgStore = JournalTestHarness.createStore(
+      final bgStore = JournalTestHarness.createControllers(
         sessionStore: session,
         notificationService: FakeNotificationService(
           legacyAssignmentMigrationComplete: true,
@@ -610,14 +618,17 @@ void main() {
       // Foreground resumes 1 minute after background's sync timestamp: must
       // reconcile background sync from durable storage, prune the completed pin,
       // and avoid duplicate fetch.
-      final ranNetworkSync = await fgStore.runDueAutoSync(
+      final ranNetworkSync = await fgStore.sync.runDueAutoSync(
         now: clockNow.add(const Duration(minutes: 1)),
       );
       expect(ranNetworkSync, isFalse);
       expect(fgClient.calls, 1);
-      expect(fgStore.findAssignment(completedLater.id)?.status, 'submitted');
-      expect(fgStore.isPinned(pendingWork), isTrue);
-      expect(fgStore.isPinned(completedLater), isFalse);
+      expect(
+        fgStore.home.findAssignment(completedLater.id)?.status,
+        'submitted',
+      );
+      expect(fgStore.home.isPinned(pendingWork), isTrue);
+      expect(fgStore.home.isPinned(completedLater), isFalse);
       expect(await fgRepo.loadPinnedIds(account), {pendingWork.courseTaskKey});
     },
   );
@@ -674,7 +685,7 @@ void main() {
         await repo.activateAccount(account);
         await repo.mergeAndSave([workA, noticeB, workC], completeSync: true);
 
-        final store = JournalTestHarness.createStore(
+        final store = JournalTestHarness.createControllers(
           sessionStore: session,
           notificationService: FakeNotificationService(
             legacyAssignmentMigrationComplete: true,
@@ -690,12 +701,12 @@ void main() {
 
         // Pin order intentionally: workA (slot 0), noticeB (slot 1), workC (slot 2).
         // Linked noticeB shares canonical exam key with formalB.
-        final examKeyB = AssignmentStore.pinKeyOf(noticeB);
+        final examKeyB = HomeCourseworkFeed.pinKeyOf(noticeB);
         expect(examKeyB, 'exam:1:2:3');
-        expect(await store.togglePin(workA), isTrue);
-        expect(await store.togglePin(noticeB), isTrue);
-        expect(await store.togglePin(workC), isTrue);
-        expect(store.pinnedKeys, [
+        expect(await store.home.togglePin(workA), isTrue);
+        expect(await store.home.togglePin(noticeB), isTrue);
+        expect(await store.home.togglePin(workC), isTrue);
+        expect(store.home.pinnedKeys, [
           workA.courseTaskKey,
           examKeyB,
           workC.courseTaskKey,
@@ -703,18 +714,18 @@ void main() {
 
         // Reorder manually: examKeyB first, workC second, workA third.
         expect(
-          await store.reorderPinned([
+          await store.home.reorderPinned([
             examKeyB,
             workC.courseTaskKey!,
             workA.courseTaskKey!,
           ]),
           isTrue,
         );
-        expect(store.hasManualPinOrder, isTrue);
+        expect(store.home.hasManualPinOrder, isTrue);
 
         // Temporarily unfollowing workA's course must NOT purge workA's pin from disk.
-        await store.followCourse('10:20', false);
-        expect(store.isPinned(workA), isTrue);
+        await store.courses.followCourse('10:20', false);
+        expect(store.home.isPinned(workA), isTrue);
         expect((await repo.loadPinnedAssignments(account)).keys, [
           examKeyB,
           workC.courseTaskKey,
@@ -722,7 +733,7 @@ void main() {
         ]);
 
         // Partial sync missing workA also leaves disk pin intact.
-        await store.syncAssignments();
+        await store.sync.syncAssignments();
         expect((await repo.loadPinnedAssignments(account)).keys, [
           examKeyB,
           workC.courseTaskKey,
@@ -730,16 +741,16 @@ void main() {
         ]);
 
         // Refollow & next sync where formalB replaces noticeB: formalB inherits slot 0!
-        await store.followCourse('10:20', true);
-        await store.syncAssignments();
-        expect(store.pinnedKeys, [
+        await store.courses.followCourse('10:20', true);
+        await store.sync.syncAssignments();
+        expect(store.home.pinnedKeys, [
           examKeyB,
           workC.courseTaskKey,
           workA.courseTaskKey,
         ]);
 
         // Reopen cold store: manual order and all 3 pins survive restart.
-        final coldStore = JournalTestHarness.createStore(
+        final coldStore = JournalTestHarness.createControllers(
           sessionStore: session,
           notificationService: FakeNotificationService(
             legacyAssignmentMigrationComplete: true,
@@ -754,25 +765,25 @@ void main() {
         );
         addTearDown(coldStore.dispose);
         await coldStore.restoreSession();
-        expect(coldStore.hasManualPinOrder, isTrue);
-        expect(coldStore.pinnedKeys, [
+        expect(coldStore.home.hasManualPinOrder, isTrue);
+        expect(coldStore.home.pinnedKeys, [
           examKeyB,
           workC.courseTaskKey,
           workA.courseTaskKey,
         ]);
 
         // Hidden/filtered pins keep their hidden slot when reordering visible subset.
-        await coldStore.followCourse('10:20', false);
+        await coldStore.courses.followCourse('10:20', false);
         expect(
-          await coldStore.reorderPinned([workC.courseTaskKey!, examKeyB]),
+          await coldStore.home.reorderPinned([workC.courseTaskKey!, examKeyB]),
           isTrue,
         );
-        expect(coldStore.pinnedKeys, [
+        expect(coldStore.home.pinnedKeys, [
           workC.courseTaskKey,
           examKeyB,
           workA.courseTaskKey,
         ]);
-        await coldStore.followCourse('10:20', true);
+        await coldStore.courses.followCourse('10:20', true);
 
         // Legacy notice raw ID pre-seeded in slot 1 migrates in-place to examKeyB.
         final legacyRepo = LocalAssignmentRepository(
@@ -792,7 +803,7 @@ void main() {
           ),
           legacyAccount,
         );
-        final legacyStore = JournalTestHarness.createStore(
+        final legacyStore = JournalTestHarness.createControllers(
           sessionStore: _MemorySessionStore(
             account: legacyAccount,
             password: 'pw',
@@ -809,19 +820,19 @@ void main() {
         );
         addTearDown(legacyStore.dispose);
         await legacyStore.restoreSession();
-        expect(legacyStore.pinnedKeys, [
+        expect(legacyStore.home.pinnedKeys, [
           workA.courseTaskKey,
           examKeyB,
           workC.courseTaskKey,
         ]);
-        expect(legacyStore.hasManualPinOrder, isTrue);
+        expect(legacyStore.home.hasManualPinOrder, isTrue);
 
         // Stale epoch reorder or mismatched visible keys must be rejected cleanly.
         final staleSession = _MemorySessionStore(
           account: 'other',
           password: 'pw',
         );
-        final otherStore = JournalTestHarness.createStore(
+        final otherStore = JournalTestHarness.createControllers(
           sessionStore: staleSession,
           notificationService: FakeNotificationService(
             legacyAssignmentMigrationComplete: true,
@@ -836,7 +847,10 @@ void main() {
         );
         addTearDown(otherStore.dispose);
         await otherStore.restoreSession();
-        expect(await otherStore.reorderPinned([workA.courseTaskKey!]), isFalse);
+        expect(
+          await otherStore.home.reorderPinned([workA.courseTaskKey!]),
+          isFalse,
+        );
       },
     );
   });

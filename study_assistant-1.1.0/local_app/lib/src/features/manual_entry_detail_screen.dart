@@ -9,8 +9,7 @@ import '../app/journal.dart';
 import '../app/journal_motion.dart';
 import '../app/transient_feedback.dart';
 import 'package:journal_core/journal_core.dart';
-import '../services/assignment_store.dart';
-import '../services/local_notification_service.dart';
+import '../domain/scope/journal_scope.dart';
 import 'manual_entry_editor_screen.dart';
 import 'reminder_status_screen.dart';
 import 'widgets/coursework_status_pill.dart';
@@ -22,12 +21,16 @@ import 'widgets/manual_attachment_gallery.dart';
 class ManualEntryDetailScreen extends StatefulWidget {
   const ManualEntryDetailScreen({
     super.key,
-    required this.store,
+    this.notebook,
+    this.reminders,
+    this.display,
     required this.entryId,
     this.clock,
   });
 
-  final AssignmentStore store;
+  final ManualNotebookActions? notebook;
+  final ReminderSettingsActions? reminders;
+  final DisplayPreferencesActions? display;
   final String entryId;
   final DateTime Function()? clock;
 
@@ -40,6 +43,18 @@ class _ManualEntryDetailScreenState extends State<ManualEntryDetailScreen> {
   final ScrollController _scrollController = ScrollController();
   final ValueNotifier<double> _headerProgress = ValueNotifier<double>(0.0);
   bool _busy = false;
+
+  ManualNotebookActions get _notebook =>
+      widget.notebook ?? JournalScope.readNotebookOf(context);
+
+  ReminderSettingsActions? get _maybeReminders =>
+      widget.reminders ?? JournalScope.maybeReadOf(context)?.reminders;
+
+  DisplayPreferencesActions? get _maybeDisplay =>
+      widget.display ?? JournalScope.maybeReadOf(context)?.display;
+
+  DisplayPreferences get _displayPrefs =>
+      _maybeDisplay?.display ?? const DisplayPreferences();
 
   DateTime get _now => widget.clock?.call() ?? DateTime.now();
 
@@ -63,7 +78,7 @@ class _ManualEntryDetailScreenState extends State<ManualEntryDetailScreen> {
   void didUpdateWidget(covariant ManualEntryDetailScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.entryId != widget.entryId ||
-        oldWidget.store != widget.store) {
+        !identical(oldWidget.notebook, widget.notebook)) {
       if (_scrollController.hasClients) {
         _scrollController.jumpTo(0);
       }
@@ -169,7 +184,9 @@ class _ManualEntryDetailScreenState extends State<ManualEntryDetailScreen> {
     await Navigator.of(context, rootNavigator: true).push(
       MaterialPageRoute<void>(
         builder: (_) => ManualEntryEditor(
-          store: widget.store,
+          notebook: _notebook,
+          reminders: _maybeReminders,
+          display: _maybeDisplay,
           entry: entry,
           routeScope: '/agenda',
         ),
@@ -191,7 +208,7 @@ class _ManualEntryDetailScreenState extends State<ManualEntryDetailScreen> {
     await Navigator.of(context, rootNavigator: true).push(
       MaterialPageRoute<void>(
         builder: (_) => ReminderStatusScreen(
-          store: widget.store,
+          reminders: _maybeReminders,
           kind: 'manual',
           id: entry.id,
           hasUnsavedEdits: false,
@@ -201,15 +218,15 @@ class _ManualEntryDetailScreenState extends State<ManualEntryDetailScreen> {
   }
 
   Future<void> _togglePin(ManualEntry entry) async {
-    if (_busy || !widget.store.canToggleManualPin(entry)) return;
-    final epoch = widget.store.accountEpoch;
-    final pinned = !widget.store.isManualPinned(entry);
+    if (_busy || !_notebook.canToggleManualPin(entry)) return;
+    final epoch = _notebook.accountEpoch;
+    final pinned = !_notebook.isManualPinned(entry);
     setState(() => _busy = true);
     try {
-      final ok = await widget.store.toggleManualPin(entry);
+      final ok = await _notebook.toggleManualPin(entry);
       if (!mounted) return;
-      if (ok && widget.store.isManualPinned(entry) == pinned) {
-        JournalMotion.pin(widget.store.display, pinned: pinned);
+      if (ok && _notebook.isManualPinned(entry) == pinned) {
+        JournalMotion.pin(_displayPrefs, pinned: pinned);
         showJournalMessage(
           context,
           pinned ? '已置顶' : '已取消置顶',
@@ -217,17 +234,17 @@ class _ManualEntryDetailScreenState extends State<ManualEntryDetailScreen> {
             label: '撤销',
             onPressed: () {
               unawaited(() async {
-                if (widget.store.accountEpoch != epoch ||
-                    !widget.store.canToggleManualPin(entry) ||
-                    widget.store.isManualPinned(entry) != pinned) {
+                if (_notebook.accountEpoch != epoch ||
+                    !_notebook.canToggleManualPin(entry) ||
+                    _notebook.isManualPinned(entry) != pinned) {
                   return;
                 }
-                final undone = await widget.store.toggleManualPin(entry);
-                if (!mounted || widget.store.accountEpoch != epoch) return;
+                final undone = await _notebook.toggleManualPin(entry);
+                if (!mounted || _notebook.accountEpoch != epoch) return;
                 if (!undone) {
                   showJournalMessage(
                     context,
-                    widget.store.pinSaveError ?? '撤销失败，请稍后重试',
+                    _notebook.pinSaveError ?? '撤销失败，请稍后重试',
                   );
                 }
               }());
@@ -235,10 +252,7 @@ class _ManualEntryDetailScreenState extends State<ManualEntryDetailScreen> {
           ),
         );
       } else {
-        showJournalMessage(
-          context,
-          widget.store.pinSaveError ?? '置顶状态保存失败，请稍后重试',
-        );
+        showJournalMessage(context, _notebook.pinSaveError ?? '置顶状态保存失败，请稍后重试');
       }
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -247,11 +261,11 @@ class _ManualEntryDetailScreenState extends State<ManualEntryDetailScreen> {
 
   Future<void> _toggleDone(ManualEntry entry) async {
     if (_busy) return;
-    final epoch = widget.store.accountEpoch;
+    final epoch = _notebook.accountEpoch;
     setState(() => _busy = true);
     try {
       final targetDone = !entry.done;
-      final ok = await widget.store.saveNotebook(
+      final ok = await _notebook.saveNotebook(
         (n) => n.withEntries([
           for (final item in n.entries)
             item.id == entry.id ? item.completed(targetDone) : item,
@@ -260,13 +274,10 @@ class _ManualEntryDetailScreenState extends State<ManualEntryDetailScreen> {
       );
       if (!mounted) return;
       if (ok) {
-        if (targetDone) JournalMotion.complete(widget.store.display);
+        if (targetDone) JournalMotion.complete(_displayPrefs);
         showJournalMessage(context, targetDone ? '已标记为完成' : '已恢复为未完成');
       } else {
-        showJournalMessage(
-          context,
-          widget.store.operationError ?? '保存失败，请稍后重试',
-        );
+        showJournalMessage(context, _notebook.operationError ?? '保存失败，请稍后重试');
       }
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -276,7 +287,7 @@ class _ManualEntryDetailScreenState extends State<ManualEntryDetailScreen> {
   Future<void> _deleteEntry(ManualEntry entry) async {
     if (_busy) return;
     final journal = Journal.of(context);
-    final epoch = widget.store.accountEpoch;
+    final epoch = _notebook.accountEpoch;
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
@@ -302,7 +313,7 @@ class _ManualEntryDetailScreenState extends State<ManualEntryDetailScreen> {
     setState(() => _busy = true);
     var deleted = false;
     try {
-      deleted = await widget.store.saveNotebook(
+      deleted = await _notebook.saveNotebook(
         (n) => n.withEntries([
           for (final item in n.entries)
             if (item.id != entry.id) item,
@@ -314,10 +325,7 @@ class _ManualEntryDetailScreenState extends State<ManualEntryDetailScreen> {
         showJournalMessage(context, '已删除个人安排');
         _navigateBack(context);
       } else {
-        showJournalMessage(
-          context,
-          widget.store.operationError ?? '删除失败，请稍后重试',
-        );
+        showJournalMessage(context, _notebook.operationError ?? '删除失败，请稍后重试');
       }
     } finally {
       if (mounted && !deleted) setState(() => _busy = false);
@@ -325,105 +333,111 @@ class _ManualEntryDetailScreenState extends State<ManualEntryDetailScreen> {
   }
 
   @override
-  Widget build(BuildContext context) => AnimatedBuilder(
-    animation: widget.store,
-    builder: (context, _) {
-      final journal = Journal.of(context);
-      final entry = widget.store.notebook.entries
-          .where((item) => item.id == widget.entryId)
-          .firstOrNull;
-      final isExam = entry?.kind == ManualEntry.kindExam;
-      final headerTitle = entry == null
-          ? '个人安排详情'
-          : (entry.title.trim().isNotEmpty
-                ? entry.title.trim()
-                : (isExam ? '考试详情' : '待办详情'));
+  Widget build(BuildContext context) {
+    final notebook = widget.notebook ?? JournalScope.notebookOf(context);
+    final display = widget.display ?? JournalScope.maybeOf(context)?.display;
+    return AnimatedBuilder(
+      animation: display == null
+          ? notebook.listenable
+          : Listenable.merge([notebook.listenable, display.displayListenable]),
+      builder: (context, _) {
+        final journal = Journal.of(context);
+        final entry = notebook.notebook.entries
+            .where((item) => item.id == widget.entryId)
+            .firstOrNull;
+        final isExam = entry?.kind == ManualEntry.kindExam;
+        final headerTitle = entry == null
+            ? '个人安排详情'
+            : (entry.title.trim().isNotEmpty
+                  ? entry.title.trim()
+                  : (isExam ? '考试详情' : '待办详情'));
 
-      return Scaffold(
-        backgroundColor: journal.paper,
-        body: Stack(
-          children: [
-            entry == null
-                ? SafeArea(
-                    child: Center(
-                      child: Padding(
-                        padding: const EdgeInsets.all(JournalSpacing.xxl),
-                        child: ConstrainedBox(
-                          constraints: const BoxConstraints(maxWidth: 420),
-                          child: JournalGroupedCard(
-                            padding: const EdgeInsets.all(JournalSpacing.xl),
-                            children: [
-                              Column(
-                                crossAxisAlignment: CrossAxisAlignment.stretch,
-                                children: [
-                                  Text(
-                                    '未找到这条个人安排',
-                                    style: journal.section,
-                                    textAlign: TextAlign.center,
-                                  ),
-                                  const SizedBox(height: JournalSpacing.sm),
-                                  Text(
-                                    '该记录可能已被删除，或当前账号已切换。',
-                                    style: journal.metadata,
-                                    textAlign: TextAlign.center,
-                                  ),
-                                  const SizedBox(height: JournalSpacing.lg),
-                                  JournalSecondaryButton(
-                                    label: '返回',
-                                    outlined: true,
-                                    height: 48,
-                                    onPressed: () => _navigateBack(context),
-                                  ),
-                                ],
-                              ),
-                            ],
+        return Scaffold(
+          backgroundColor: journal.paper,
+          body: Stack(
+            children: [
+              entry == null
+                  ? SafeArea(
+                      child: Center(
+                        child: Padding(
+                          padding: const EdgeInsets.all(JournalSpacing.xxl),
+                          child: ConstrainedBox(
+                            constraints: const BoxConstraints(maxWidth: 420),
+                            child: JournalGroupedCard(
+                              padding: const EdgeInsets.all(JournalSpacing.xl),
+                              children: [
+                                Column(
+                                  crossAxisAlignment:
+                                      CrossAxisAlignment.stretch,
+                                  children: [
+                                    Text(
+                                      '未找到这条个人安排',
+                                      style: journal.section,
+                                      textAlign: TextAlign.center,
+                                    ),
+                                    const SizedBox(height: JournalSpacing.sm),
+                                    Text(
+                                      '该记录可能已被删除，或当前账号已切换。',
+                                      style: journal.metadata,
+                                      textAlign: TextAlign.center,
+                                    ),
+                                    const SizedBox(height: JournalSpacing.lg),
+                                    JournalSecondaryButton(
+                                      label: '返回',
+                                      outlined: true,
+                                      height: 48,
+                                      onPressed: () => _navigateBack(context),
+                                    ),
+                                  ],
+                                ),
+                              ],
+                            ),
                           ),
                         ),
                       ),
+                    )
+                  : Center(
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 540),
+                        child: _buildDetailBody(context, entry, journal),
+                      ),
                     ),
-                  )
-                : Center(
-                    child: ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 540),
-                      child: _buildDetailBody(context, entry, journal),
-                    ),
-                  ),
-            Positioned(
-              top: 0,
-              left: 0,
-              right: 0,
-              child: JournalFloatingDetailHeader(
-                backKey: const ValueKey('manual-detail-back'),
-                title: headerTitle,
-                progressListenable: _headerProgress,
-                onBack: () => _navigateBack(context),
-                trailing:
-                    entry != null && widget.store.canToggleManualPin(entry)
-                    ? ValueListenableBuilder<double>(
-                        valueListenable: _headerProgress,
-                        builder: (context, progress, _) {
-                          final pinned = widget.store.isManualPinned(entry);
-                          return JournalFloatingActionCapsule(
-                            buttonKey: const ValueKey('manual-detail-pin'),
-                            label: pinned ? '已置顶' : '置顶',
-                            icon: pinned
-                                ? Icons.push_pin_rounded
-                                : Icons.push_pin_outlined,
-                            active: pinned,
-                            enabled: !_busy,
-                            scrollProgress: progress,
-                            onPressed: () => _togglePin(entry),
-                          );
-                        },
-                      )
-                    : null,
+              Positioned(
+                top: 0,
+                left: 0,
+                right: 0,
+                child: JournalFloatingDetailHeader(
+                  backKey: const ValueKey('manual-detail-back'),
+                  title: headerTitle,
+                  progressListenable: _headerProgress,
+                  onBack: () => _navigateBack(context),
+                  trailing: entry != null && notebook.canToggleManualPin(entry)
+                      ? ValueListenableBuilder<double>(
+                          valueListenable: _headerProgress,
+                          builder: (context, progress, _) {
+                            final pinned = notebook.isManualPinned(entry);
+                            return JournalFloatingActionCapsule(
+                              buttonKey: const ValueKey('manual-detail-pin'),
+                              label: pinned ? '已置顶' : '置顶',
+                              icon: pinned
+                                  ? Icons.push_pin_rounded
+                                  : Icons.push_pin_outlined,
+                              active: pinned,
+                              enabled: !_busy,
+                              scrollProgress: progress,
+                              onPressed: () => _togglePin(entry),
+                            );
+                          },
+                        )
+                      : null,
+                ),
               ),
-            ),
-          ],
-        ),
-      );
-    },
-  );
+            ],
+          ),
+        );
+      },
+    );
+  }
 
   Widget _buildDetailBody(
     BuildContext context,
@@ -439,11 +453,11 @@ class _ManualEntryDetailScreenState extends State<ManualEntryDetailScreen> {
         : 0;
     final overdueLabel = overdueDays > 0 ? '已逾期$overdueDays天' : '已逾期';
     final quietSkipped =
-        LocalNotificationService.isManualReminderQuietHoursSkipped(
+        NotificationSchedulePolicy.isManualReminderQuietHoursSkipped(
           entry,
           now: now,
           allowUrgentNightBreakthrough:
-              widget.store.allowUrgentDeadlineNightBreakthrough,
+              _notebook.allowUrgentDeadlineNightBreakthrough,
         );
     final missedWindow =
         !quietSkipped &&
@@ -647,7 +661,7 @@ class _ManualEntryDetailScreenState extends State<ManualEntryDetailScreen> {
         ],
         ManualAttachmentGallery(
           attachments: entry.attachments,
-          service: widget.store.manualAttachmentService,
+          service: _notebook.manualAttachmentService,
         ),
         const SizedBox(height: JournalSpacing.lg),
         JournalPrimaryButton(

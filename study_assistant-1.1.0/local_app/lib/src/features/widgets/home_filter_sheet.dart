@@ -5,8 +5,7 @@ import 'package:flutter/material.dart';
 import '../../app/journal.dart';
 import '../../app/journal_motion.dart';
 import 'package:journal_core/journal_core.dart';
-import '../../services/assignment_store.dart';
-import '../../services/interaction_feedback_service.dart';
+import '../../domain/scope/journal_scope.dart';
 import 'home_action_bar.dart';
 import 'home_course_filter_row.dart';
 import 'home_course_picker_projection.dart';
@@ -34,16 +33,18 @@ class HomeFilterSelection {
 
 Future<HomeFilterSelection?> showHomeFilterSheet({
   required BuildContext context,
-  required AssignmentStore store,
+  required HomeCourseworkFeed home,
+  required DisplayPreferencesActions display,
   required HomeFilters initialFilters,
   DateTime Function()? clock,
 }) {
-  InteractionFeedback.trigger(store.display);
+  InteractionFeedback.trigger(display.display);
   return showJournalModalSheet<HomeFilterSelection>(
     context: context,
     backgroundColor: Colors.transparent,
     builder: (sheetContext) => _HomeFilterSheetBody(
-      store: store,
+      home: home,
+      display: display,
       initialFilters: initialFilters,
       clock: clock,
     ),
@@ -52,12 +53,14 @@ Future<HomeFilterSelection?> showHomeFilterSheet({
 
 class _HomeFilterSheetBody extends StatefulWidget {
   const _HomeFilterSheetBody({
-    required this.store,
+    required this.home,
+    required this.display,
     required this.initialFilters,
     this.clock,
   });
 
-  final AssignmentStore store;
+  final HomeCourseworkFeed home;
+  final DisplayPreferencesActions display;
   final HomeFilters initialFilters;
   final DateTime Function()? clock;
 
@@ -88,7 +91,7 @@ class _HomeFilterSheetBodyState extends State<_HomeFilterSheetBody> {
     _query = widget.initialFilters.query;
     final rawCourseKey = widget.initialFilters.courseKey;
     _courseKey =
-        rawCourseKey != null && widget.store.termCatalog.isBlocked(rawCourseKey)
+        rawCourseKey != null && widget.home.termCatalog.isBlocked(rawCourseKey)
         ? null
         : rawCourseKey;
     _deadline = widget.initialFilters.deadline;
@@ -103,22 +106,22 @@ class _HomeFilterSheetBodyState extends State<_HomeFilterSheetBody> {
     super.dispose();
   }
 
-  String? _effectiveCourseKey(AssignmentStore store) {
+  String? _effectiveCourseKey(HomeCourseworkFeed home) {
     final key = _courseKey;
-    if (key != null && store.termCatalog.isBlocked(key)) return null;
+    if (key != null && home.termCatalog.isBlocked(key)) return null;
     return key;
   }
 
-  HomeCoursePickerProjection _coursePickerProjection(AssignmentStore store) {
+  HomeCoursePickerProjection _coursePickerProjection(HomeCourseworkFeed home) {
     final now = widget.clock?.call() ?? DateTime.now();
     final nowMinute = now.millisecondsSinceEpoch ~/ 60000;
-    final effectiveKey = _effectiveCourseKey(store);
-    final catalog = store.homeCatalogAssignments;
-    final courses = store.courses;
-    final termCatalog = store.termCatalog;
-    final coursework = store.courseworkState;
-    final entries = store.isAuthenticated ? store.notebook.entries : null;
-    final epoch = store.accountEpoch;
+    final effectiveKey = _effectiveCourseKey(home);
+    final catalog = home.homeCatalogAssignments;
+    final courses = home.courses;
+    final termCatalog = home.termCatalog;
+    final coursework = home.courseworkState;
+    final entries = home.isAuthenticated ? home.notebook.entries : null;
+    final epoch = home.accountEpoch;
     final cached = _cachedProjection;
     if (cached != null &&
         identical(_cachedCatalog, catalog) &&
@@ -132,7 +135,7 @@ class _HomeFilterSheetBodyState extends State<_HomeFilterSheetBody> {
       return cached;
     }
     final next = computeHomeCoursePickerProjection(
-      store: store,
+      home: home,
       now: now,
       selectedCourseKey: effectiveKey,
     );
@@ -150,13 +153,17 @@ class _HomeFilterSheetBodyState extends State<_HomeFilterSheetBody> {
 
   @override
   Widget build(BuildContext context) {
-    final store = widget.store;
+    final home = widget.home;
+    final display = widget.display;
     final journal = Journal.of(context);
     return AnimatedBuilder(
-      animation: store,
+      animation: Listenable.merge(<Listenable>[
+        home.listenable,
+        display.displayListenable,
+      ]),
       builder: (context, _) {
-        final effectiveCourseKey = _effectiveCourseKey(store);
-        final courseOptions = _coursePickerProjection(store).options;
+        final effectiveCourseKey = _effectiveCourseKey(home);
+        final courseOptions = _coursePickerProjection(home).options;
         final selectedCourseLabel = effectiveCourseKey == null
             ? '全部课程'
             : courseOptions
@@ -253,7 +260,7 @@ class _HomeFilterSheetBodyState extends State<_HomeFilterSheetBody> {
               onChanged: (value) => setState(() => _query = value),
               onSubmitted: (_) => submitSelection(),
               onClear: () {
-                JournalMotion.selectionTick(store.display);
+                JournalMotion.selectionTick(display.display);
                 setState(() {
                   _query = '';
                   _controller.clear();
@@ -272,7 +279,7 @@ class _HomeFilterSheetBodyState extends State<_HomeFilterSheetBody> {
                     key: ValueKey('type-${option.name}'),
                     selected: _type == option,
                     onSelected: (_) {
-                      JournalMotion.selectionTick(store.display);
+                      JournalMotion.selectionTick(display.display);
                       setState(() => _type = option);
                     },
                     label: Text(option.label),
@@ -291,7 +298,7 @@ class _HomeFilterSheetBodyState extends State<_HomeFilterSheetBody> {
                     key: ValueKey('deadline-${filter.name}'),
                     selected: _deadline == filter,
                     onSelected: (_) {
-                      JournalMotion.selectionTick(store.display);
+                      JournalMotion.selectionTick(display.display);
                       setState(() => _deadline = filter);
                     },
                     label: Text(homeDeadlineFilterLabel(filter)),
@@ -302,15 +309,15 @@ class _HomeFilterSheetBodyState extends State<_HomeFilterSheetBody> {
             HomeCourseFilterRow(
               key: const ValueKey('home-course-filter'),
               tapKey: ValueKey(
-                'course-${store.accountEpoch}-${effectiveCourseKey ?? "all"}',
+                'course-${home.accountEpoch}-${effectiveCourseKey ?? "all"}',
               ),
               value: selectedCourseLabel,
               selected: effectiveCourseKey != null,
               onClear: () => setState(() => _courseKey = null),
               onTap: () async {
-                final initialOptions = _coursePickerProjection(store).options;
+                final initialOptions = _coursePickerProjection(home).options;
                 JournalPickerLiveSnapshot<String> buildCoursePickerSnapshot() {
-                  final projection = _coursePickerProjection(store);
+                  final projection = _coursePickerProjection(home);
                   final liveCourseOptions = projection.options;
                   final counts = projection.countsFor(_query, _type, _deadline);
                   final ordered = sortHomeCourseOptionsByCount(
@@ -338,7 +345,7 @@ class _HomeFilterSheetBodyState extends State<_HomeFilterSheetBody> {
                     ],
                     filterPredicate: (option, filterId) {
                       if (option.value.isEmpty) return true;
-                      return store.termCatalog.matchesHomeCoursePicker(
+                      return home.termCatalog.matchesHomeCoursePicker(
                         option.value,
                         filterId,
                         hasVisibleItems: (counts[option.value] ?? 0) > 0,
@@ -361,7 +368,7 @@ class _HomeFilterSheetBodyState extends State<_HomeFilterSheetBody> {
                       initialOptions.length > 5 ||
                       initialOptions.any((o) => o.teacherNames.isNotEmpty),
                   searchHint: '搜索课程或教师...',
-                  displayPrefs: store.display,
+                  displayPrefs: display.display,
                   filterOptions: const [
                     JournalPickerFilterOption(id: 'currentTerm', label: '本学期'),
                     JournalPickerFilterOption(
@@ -372,7 +379,7 @@ class _HomeFilterSheetBodyState extends State<_HomeFilterSheetBody> {
                     JournalPickerFilterOption(id: 'allTerms', label: '全部学期'),
                   ],
                   initialFilterId: 'currentTerm',
-                  refreshListenable: store,
+                  refreshListenable: home.listenable,
                   liveBuilder: buildCoursePickerSnapshot,
                 );
                 if (picked != null && mounted) {

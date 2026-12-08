@@ -1,4 +1,5 @@
 import 'dart:async';
+import '../support/test_assembler.dart';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -11,10 +12,7 @@ import 'package:study_assistant_mobile/src/features/reminder_history_screen.dart
 import 'package:study_assistant_mobile/src/features/reminder_status_screen.dart';
 import 'package:study_assistant_mobile/src/features/widgets/journal_floating_nav_bar.dart';
 import 'package:journal_core/journal_core.dart';
-import 'package:study_assistant_mobile/src/services/assignment_store.dart';
-import 'package:study_assistant_mobile/src/services/background_reminder_gateway.dart';
 import 'package:study_assistant_mobile/src/services/local_notification_service.dart';
-import '../support/fakes/test_fakes.dart';
 
 class _FakeNotificationService extends LocalNotificationService {
   ReminderHealth nextHealth = const ReminderHealth(
@@ -41,9 +39,9 @@ class _FakeNotificationService extends LocalNotificationService {
       );
 }
 
-class _ScreenTestStore extends AssignmentStore {
+class _ScreenTestStore extends TestJournalScope {
   _ScreenTestStore({_FakeNotificationService? notifications})
-    : super(
+    : super.create(
         sessionStore: FakeSecureSessionStore(
           account: 'student-a',
           displayName: '测试',
@@ -51,39 +49,30 @@ class _ScreenTestStore extends AssignmentStore {
         notificationService: notifications ?? _FakeNotificationService(),
         widgetSnapshotService: FakeWidgetSnapshotService(),
         manageBackgroundSchedule: false,
-      );
+      ) {
+    bindOverrides(
+      reminders: _HistoryRemindersView(controllers!.reminders, this),
+      notebook: _HistoryNotebookView(controllers!.notebook, this),
+      home: _HistoryHomeView(controllers!.home, this),
+      session: _HistorySessionView(controllers!.session, this),
+      sync: _HistorySyncView(controllers!.sync, this),
+    );
+  }
 
   String? _hash = 'hash-a';
   int _epoch = 1;
   int _nativeEpoch = 1;
   int _generation = 1;
-  StudyNotebook _notebook = StudyNotebook();
+  StudyNotebook _notebookData = StudyNotebook();
   Future<ReminderHistoryPage> Function(String? category)? onLoadHistory;
   Future<ReminderExplanation> Function(String kind, String id)?
   onExplainReminder;
   Future<BackgroundReminderHealth?> Function()? onInspectBackgroundHealth;
-
-  @override
-  bool get isAuthenticated => true;
-
-  @override
-  String? get accountHash => _hash;
-
-  @override
-  int get accountEpoch => _epoch;
-
-  @override
-  int get nativeSessionEpoch => _nativeEpoch;
-
-  @override
-  int get reminderHistoryGeneration => _generation;
-
-  @override
-  StudyNotebook get notebook => _notebook;
+  List<String> nextServiceWarnings = const [];
 
   void setNotebookForTest(StudyNotebook next) {
-    _notebook = next;
-    notifyListeners();
+    _notebookData = next;
+    publishForTest();
   }
 
   void switchIdentityForTest({
@@ -95,34 +84,101 @@ class _ScreenTestStore extends AssignmentStore {
     _epoch = epoch;
     _nativeEpoch = epoch;
     _generation = generation;
-    notifyListeners();
+    publishForTest();
   }
+}
 
+class _HistoryRemindersView extends DelegatingReminderSettingsActions {
+  _HistoryRemindersView(super.base, this._owner) : super(pulse: _owner.pulse);
+  final _ScreenTestStore _owner;
+
+  @override
+  bool get isAuthenticated => true;
+  @override
+  String? get accountHash => _owner._hash;
+  @override
+  int get accountEpoch => _owner._epoch;
+  @override
+  int get nativeSessionEpoch => _owner._nativeEpoch;
+  @override
+  int get reminderHistoryGeneration => _owner._generation;
+  @override
+  StudyNotebook get notebook => _owner._notebookData;
+  @override
+  List<String> get serviceWarnings => _owner.nextServiceWarnings;
   @override
   Future<ReminderHistoryPage> loadReminderHistory({
     int? snapshotMaxId,
     int? beforeId,
     String? category,
     List<ReminderSubjectRef> subjectRefs = const [],
-  }) => onLoadHistory!(category);
-
+  }) => _owner.onLoadHistory!(category);
   @override
   Future<ReminderExplanation> explainReminder({
     required String kind,
     required String id,
-  }) => onExplainReminder!(kind, id);
-
+  }) => _owner.onExplainReminder!(kind, id);
   @override
   Future<BackgroundReminderHealth?> inspectBackgroundReminderHealth() async =>
-      onInspectBackgroundHealth?.call();
-
-  List<String> nextServiceWarnings = const [];
-
-  @override
-  List<String> get serviceWarnings => nextServiceWarnings;
-
+      _owner.onInspectBackgroundHealth?.call();
   @override
   Future<void> retryReminderRecovery() async {}
+}
+
+class _HistoryNotebookView extends DelegatingManualNotebookActions {
+  _HistoryNotebookView(super.base, this._owner) : super(pulse: _owner.pulse);
+  final _ScreenTestStore _owner;
+  @override
+  bool get isAuthenticated => true;
+  @override
+  String? get accountHash => _owner._hash;
+  @override
+  int get accountEpoch => _owner._epoch;
+  @override
+  StudyNotebook get notebook => _owner._notebookData;
+  @override
+  List<String> get serviceWarnings => _owner.nextServiceWarnings;
+}
+
+class _HistoryHomeView extends DelegatingHomeCourseworkFeed {
+  _HistoryHomeView(super.base, this._owner) : super(pulse: _owner.pulse);
+  final _ScreenTestStore _owner;
+  @override
+  bool get isAuthenticated => true;
+  @override
+  String? get accountHash => _owner._hash;
+  @override
+  int get accountEpoch => _owner._epoch;
+  @override
+  StudyNotebook get notebook => _owner._notebookData;
+  @override
+  List<String> get serviceWarnings => _owner.nextServiceWarnings;
+}
+
+class _HistorySessionView extends DelegatingSessionAuthActions {
+  _HistorySessionView(super.base, this._owner) : super(pulse: _owner.pulse);
+  final _ScreenTestStore _owner;
+  @override
+  bool get isAuthenticated => true;
+  @override
+  String? get accountHash => _owner._hash;
+  @override
+  int get accountEpoch => _owner._epoch;
+  @override
+  int get nativeSessionEpoch => _owner._nativeEpoch;
+}
+
+class _HistorySyncView extends DelegatingSyncStatusFeed {
+  _HistorySyncView(super.base, this._owner) : super(pulse: _owner.pulse);
+  final _ScreenTestStore _owner;
+  @override
+  bool get isAuthenticated => true;
+  @override
+  String? get accountHash => _owner._hash;
+  @override
+  int get accountEpoch => _owner._epoch;
+  @override
+  List<String> get serviceWarnings => _owner.nextServiceWarnings;
 }
 
 ReminderHistoryItem _historyItem({
@@ -171,7 +227,10 @@ void main() {
           );
         addTearDown(store.dispose);
         await tester.pumpWidget(
-          MaterialApp(home: ReminderHistoryScreen(store: store)),
+          JournalScope(
+            data: store,
+            child: MaterialApp(home: ReminderHistoryScreen()),
+          ),
         );
         await tester.pumpAndSettle();
 
@@ -196,7 +255,10 @@ void main() {
       addTearDown(store.dispose);
 
       await tester.pumpWidget(
-        MaterialApp(home: ReminderHistoryScreen(store: store)),
+        JournalScope(
+          data: store,
+          child: MaterialApp(home: ReminderHistoryScreen()),
+        ),
       );
       await tester.pump();
 
@@ -274,7 +336,10 @@ void main() {
         addTearDown(store.dispose);
 
         await tester.pumpWidget(
-          MaterialApp(home: ReminderHistoryScreen(store: store)),
+          JournalScope(
+            data: store,
+            child: MaterialApp(home: ReminderHistoryScreen()),
+          ),
         );
         await tester.pumpAndSettle();
 
@@ -320,7 +385,10 @@ void main() {
       addTearDown(store.dispose);
 
       await tester.pumpWidget(
-        MaterialApp(home: ReminderHistoryScreen(store: store)),
+        JournalScope(
+          data: store,
+          child: MaterialApp(home: ReminderHistoryScreen()),
+        ),
       );
       await tester.pumpAndSettle();
 
@@ -337,7 +405,7 @@ void main() {
         late final _ScreenTestStore store;
         store = _ScreenTestStore(notifications: notifications);
         store.onLoadHistory = (_) async {
-          if (store.accountHash == 'hash-a') {
+          if (store.session.accountHash == 'hash-a') {
             return ReminderHistoryPage(
               items: [_historyItem(id: 1, logicalKey: 'a-key')],
               snapshotMaxId: 1,
@@ -355,7 +423,7 @@ void main() {
           );
         };
         store.onExplainReminder = (_, __) async {
-          if (store.accountHash == 'hash-a') {
+          if (store.session.accountHash == 'hash-a') {
             return ReminderExplanation(
               checkedAt: DateTime(2026, 11, 18, 12, 0),
               subjectKind: 'summary',
@@ -382,24 +450,20 @@ void main() {
         addTearDown(tester.view.resetPhysicalSize);
 
         await tester.pumpWidget(
-          MaterialApp(
-            home: Column(
-              children: [
-                Expanded(child: ReminderHistoryScreen(store: store)),
-                Expanded(
-                  child: ReminderStatusScreen(
-                    store: store,
-                    kind: 'summary',
-                    id: '0',
+          JournalScope(
+            data: store,
+            child: MaterialApp(
+              home: Column(
+                children: [
+                  Expanded(child: ReminderHistoryScreen()),
+                  Expanded(
+                    child: ReminderStatusScreen(kind: 'summary', id: '0'),
                   ),
-                ),
-                Expanded(
-                  child: ReminderSettingsScreen(
-                    assignmentStore: store,
-                    initialExpandHealth: true,
+                  Expanded(
+                    child: ReminderSettingsScreen(initialExpandHealth: true),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         );
@@ -452,8 +516,16 @@ void main() {
         store.setNotebookForTest(StudyNotebook(entries: [entry]));
 
         await tester.pumpWidget(
-          MaterialApp(
-            home: ManualEntryEditor(store: store, entry: entry),
+          JournalScope(
+            data: store,
+            child: MaterialApp(
+              home: ManualEntryEditor(
+                notebook: store.notebook,
+                reminders: store.reminders,
+                display: store.display,
+                entry: entry,
+              ),
+            ),
           ),
         );
         await tester.pumpAndSettle();
@@ -500,11 +572,10 @@ void main() {
         addTearDown(store.dispose);
 
         await tester.pumpWidget(
-          MaterialApp(
-            home: ReminderStatusScreen(
-              store: store,
-              kind: 'assignment',
-              id: 'a-1',
+          JournalScope(
+            data: store,
+            child: MaterialApp(
+              home: ReminderStatusScreen(kind: 'assignment', id: 'a-1'),
             ),
           ),
         );
@@ -549,24 +620,20 @@ void main() {
         initialLocation: '/reminder-health',
         routes: [
           ShellRoute(
-            builder: (_, __, child) =>
-                AppShell(assignmentStore: store, child: child),
+            builder: (_, __, child) => AppShell(scope: store, child: child),
             routes: [
               GoRoute(
                 path: '/reminder-health',
-                builder: (_, __) => ReminderSettingsScreen(
-                  assignmentStore: store,
-                  initialExpandHealth: true,
-                ),
+                builder: (_, __) =>
+                    ReminderSettingsScreen(initialExpandHealth: true),
               ),
               GoRoute(
                 path: '/reminder-history',
-                builder: (_, __) => ReminderHistoryScreen(store: store),
+                builder: (_, __) => ReminderHistoryScreen(),
               ),
               GoRoute(
                 path: '/reminder-status/:kind/:id',
                 builder: (_, s) => ReminderStatusScreen(
-                  store: store,
                   kind: s.pathParameters['kind']!,
                   id: s.pathParameters['id']!,
                 ),
@@ -581,7 +648,12 @@ void main() {
       );
       addTearDown(router.dispose);
 
-      await tester.pumpWidget(MaterialApp.router(routerConfig: router));
+      await tester.pumpWidget(
+        JournalScope(
+          data: store,
+          child: MaterialApp.router(routerConfig: router),
+        ),
+      );
       await tester.pumpAndSettle();
 
       final target = find.text('提醒记录与原因');
@@ -627,11 +699,10 @@ void main() {
         addTearDown(store.dispose);
 
         await tester.pumpWidget(
-          MaterialApp(
-            home: ReminderStatusScreen(
-              store: store,
-              kind: 'assignment',
-              id: 'a-1',
+          JournalScope(
+            data: store,
+            child: MaterialApp(
+              home: ReminderStatusScreen(kind: 'assignment', id: 'a-1'),
             ),
           ),
         );
@@ -667,7 +738,6 @@ void main() {
             GoRoute(
               path: '/reminder-status/:kind/:id',
               builder: (_, s) => ReminderStatusScreen(
-                store: store,
                 kind: s.pathParameters['kind']!,
                 id: s.pathParameters['id']!,
               ),
@@ -685,7 +755,12 @@ void main() {
         );
         addTearDown(router.dispose);
 
-        await tester.pumpWidget(MaterialApp.router(routerConfig: router));
+        await tester.pumpWidget(
+          JournalScope(
+            data: store,
+            child: MaterialApp.router(routerConfig: router),
+          ),
+        );
         await tester.pumpAndSettle();
         expect(calls, 1);
 
@@ -727,14 +802,18 @@ void main() {
           routes: [
             GoRoute(
               path: '/agenda',
-              builder: (_, __) => ManualEntryEditor(store: store, entry: entry),
+              builder: (_, __) => ManualEntryEditor(
+                notebook: store.notebook,
+                reminders: store.reminders,
+                display: store.display,
+                entry: entry,
+              ),
             ),
             GoRoute(
               path: '/reminder-status/:kind/:id',
               builder: (_, s) {
                 pushedLocation = s.uri.toString();
                 return ReminderStatusScreen(
-                  store: store,
                   kind: s.pathParameters['kind']!,
                   id: s.pathParameters['id']!,
                   hasUnsavedEdits: s.uri.queryParameters['unsaved'] == '1',
@@ -745,7 +824,12 @@ void main() {
         );
         addTearDown(router.dispose);
 
-        await tester.pumpWidget(MaterialApp.router(routerConfig: router));
+        await tester.pumpWidget(
+          JournalScope(
+            data: store,
+            child: MaterialApp.router(routerConfig: router),
+          ),
+        );
         await tester.pumpAndSettle();
 
         await tester.enterText(find.byType(TextFormField).first, '未保存的新标题');

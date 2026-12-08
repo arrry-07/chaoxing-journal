@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:study_assistant_mobile/src/local/local_assignment_repository.dart';
 import 'package:flutter/semantics.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
@@ -11,7 +12,6 @@ import 'package:study_assistant_mobile/src/features/widgets/journal_floating_nav
 import 'package:study_assistant_mobile/src/features/widgets/journal_grouped_card.dart';
 import 'package:journal_core/journal_core.dart';
 import 'package:study_assistant_mobile/src/services/local_notification_service.dart';
-import 'package:study_assistant_mobile/src/services/local_record_query.dart';
 import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
 import 'package:study_assistant_mobile/src/services/widget_snapshot_service.dart';
 import '../support/core_test_fakes.dart' as f;
@@ -34,7 +34,7 @@ void main() {
     (t) async {
       final semantics = t.ensureSemantics();
       final now = DateTime.utc(2026, 11, 10, 2);
-      final store = JournalTestHarness.createStore(
+      final store = JournalTestHarness.createControllers(
         sessionStore: SecureSessionStore(),
         notificationService: LocalNotificationService(),
         widgetSnapshotService: WidgetSnapshotService(),
@@ -48,10 +48,11 @@ void main() {
       ]);
 
       await t.pumpWidget(
-        MaterialApp(
-          theme: StudyAssistantTheme.light,
-          home: Scaffold(
-            body: StatsScreen(store: store, clock: () => now),
+        JournalScope(
+          data: store,
+          child: MaterialApp(
+            theme: StudyAssistantTheme.light,
+            home: Scaffold(body: StatsScreen(clock: () => now)),
           ),
         ),
       );
@@ -107,7 +108,7 @@ void main() {
   testWidgets('status rows separate expired from unknown inside one card', (
     t,
   ) async {
-    final store = JournalTestHarness.createStore(
+    final store = JournalTestHarness.createControllers(
       sessionStore: SecureSessionStore(),
       notificationService: LocalNotificationService(),
       widgetSnapshotService: WidgetSnapshotService(),
@@ -120,9 +121,12 @@ void main() {
       work(3, 'unknown'),
     ]);
     await t.pumpWidget(
-      MaterialApp(
-        theme: StudyAssistantTheme.light,
-        home: Scaffold(body: StatsScreen(store: store)),
+      JournalScope(
+        data: store,
+        child: MaterialApp(
+          theme: StudyAssistantTheme.light,
+          home: Scaffold(body: StatsScreen()),
+        ),
       ),
     );
     await t.pumpAndSettle();
@@ -148,7 +152,7 @@ void main() {
       t.view.devicePixelRatio = 1;
       addTearDown(t.view.resetPhysicalSize);
       addTearDown(t.view.resetDevicePixelRatio);
-      final store = JournalTestHarness.createStore(
+      final store = JournalTestHarness.createControllers(
         sessionStore: SecureSessionStore(),
         notificationService: LocalNotificationService(),
         widgetSnapshotService: WidgetSnapshotService(),
@@ -156,15 +160,18 @@ void main() {
       addTearDown(store.dispose);
       store.replaceAssignmentsForTest([work(0, 'pending'), work(1, 'unknown')]);
       await t.pumpWidget(
-        MaterialApp(
-          theme: StudyAssistantTheme.light,
-          builder: (context, child) => MediaQuery(
-            data: MediaQuery.of(
-              context,
-            ).copyWith(textScaler: TextScaler.linear(scale)),
-            child: child!,
+        JournalScope(
+          data: store,
+          child: MaterialApp(
+            theme: StudyAssistantTheme.light,
+            builder: (context, child) => MediaQuery(
+              data: MediaQuery.of(
+                context,
+              ).copyWith(textScaler: TextScaler.linear(scale)),
+              child: child!,
+            ),
+            home: Scaffold(body: StatsScreen()),
           ),
-          home: Scaffold(body: StatsScreen(store: store)),
         ),
       );
       await t.pumpAndSettle();
@@ -181,7 +188,7 @@ void main() {
   testWidgets(
     'unknown-only stats do not present a definite zero completion rate while pending-only renders real 0%',
     (t) async {
-      final store = JournalTestHarness.createStore(
+      final store = JournalTestHarness.createControllers(
         sessionStore: SecureSessionStore(),
         notificationService: LocalNotificationService(),
         widgetSnapshotService: WidgetSnapshotService(),
@@ -190,9 +197,12 @@ void main() {
       store.replaceAssignmentsForTest([work(0, 'unknown')]);
 
       await t.pumpWidget(
-        MaterialApp(
-          theme: StudyAssistantTheme.light,
-          home: Scaffold(body: StatsScreen(store: store)),
+        JournalScope(
+          data: store,
+          child: MaterialApp(
+            theme: StudyAssistantTheme.light,
+            home: Scaffold(body: StatsScreen()),
+          ),
         ),
       );
       await t.pumpAndSettle();
@@ -205,9 +215,12 @@ void main() {
         work(1, 'pending', due: DateTime(2026, 12, 2)),
       ]);
       await t.pumpWidget(
-        MaterialApp(
-          theme: StudyAssistantTheme.light,
-          home: Scaffold(body: StatsScreen(store: store)),
+        JournalScope(
+          data: store,
+          child: MaterialApp(
+            theme: StudyAssistantTheme.light,
+            home: Scaffold(body: StatsScreen()),
+          ),
         ),
       );
       await t.pumpAndSettle();
@@ -222,7 +235,7 @@ void main() {
     'multi-segment stats bar renders proportional segment widths and light/dark palette colors',
     (t) async {
       final now = DateTime.utc(2026, 11, 10, 2);
-      final store = JournalTestHarness.createStore(
+      final store = JournalTestHarness.createControllers(
         sessionStore: SecureSessionStore(),
         notificationService: LocalNotificationService(),
         widgetSnapshotService: WidgetSnapshotService(),
@@ -237,10 +250,13 @@ void main() {
 
       for (final dark in [false, true]) {
         await t.pumpWidget(
-          MaterialApp(
-            theme: dark ? StudyAssistantTheme.dark : StudyAssistantTheme.light,
-            home: Scaffold(
-              body: StatsScreen(store: store, clock: () => now),
+          JournalScope(
+            data: store,
+            child: MaterialApp(
+              theme: dark
+                  ? StudyAssistantTheme.dark
+                  : StudyAssistantTheme.light,
+              home: Scaffold(body: StatsScreen(clock: () => now)),
             ),
           ),
         );
@@ -279,16 +295,19 @@ void main() {
   testWidgets('empty statistics keep the empty card and no overview bar', (
     t,
   ) async {
-    final store = JournalTestHarness.createStore(
+    final store = JournalTestHarness.createControllers(
       sessionStore: SecureSessionStore(),
       notificationService: LocalNotificationService(),
       widgetSnapshotService: WidgetSnapshotService(),
     );
     addTearDown(store.dispose);
     await t.pumpWidget(
-      MaterialApp(
-        theme: StudyAssistantTheme.light,
-        home: Scaffold(body: StatsScreen(store: store)),
+      JournalScope(
+        data: store,
+        child: MaterialApp(
+          theme: StudyAssistantTheme.light,
+          home: Scaffold(body: StatsScreen()),
+        ),
       ),
     );
     expect(find.byKey(const ValueKey('stats-overview-card')), findsNothing);
@@ -299,7 +318,7 @@ void main() {
   testWidgets('three primary rows remain visible when unknown is zero', (
     t,
   ) async {
-    final store = JournalTestHarness.createStore(
+    final store = JournalTestHarness.createControllers(
       sessionStore: SecureSessionStore(),
       notificationService: LocalNotificationService(),
       widgetSnapshotService: WidgetSnapshotService(),
@@ -307,9 +326,12 @@ void main() {
     addTearDown(store.dispose);
     store.replaceAssignmentsForTest([work(0, 'submitted')]);
     await t.pumpWidget(
-      MaterialApp(
-        theme: StudyAssistantTheme.light,
-        home: Scaffold(body: StatsScreen(store: store)),
+      JournalScope(
+        data: store,
+        child: MaterialApp(
+          theme: StudyAssistantTheme.light,
+          home: Scaffold(body: StatsScreen()),
+        ),
       ),
     );
     await t.pumpAndSettle();
@@ -324,7 +346,7 @@ void main() {
   testWidgets('FB-001 account exam without course key renders its own row', (
     t,
   ) async {
-    final store = JournalTestHarness.createStore(
+    final store = JournalTestHarness.createControllers(
       sessionStore: SecureSessionStore(),
       notificationService: LocalNotificationService(),
       widgetSnapshotService: WidgetSnapshotService(),
@@ -346,9 +368,12 @@ void main() {
     ]);
 
     await t.pumpWidget(
-      MaterialApp(
-        theme: StudyAssistantTheme.light,
-        home: Scaffold(body: StatsScreen(store: store)),
+      JournalScope(
+        data: store,
+        child: MaterialApp(
+          theme: StudyAssistantTheme.light,
+          home: Scaffold(body: StatsScreen()),
+        ),
       ),
     );
     await t.pumpAndSettle();
@@ -365,7 +390,7 @@ void main() {
     (t) async {
       TestStorageSeeder.autoSyncDisabled();
       final now = DateTime.utc(2026, 11, 10, 2); // Beijing 10:00
-      final store = JournalTestHarness.createStore(
+      final store = JournalTestHarness.createControllers(
         sessionStore: f.Session(),
         notificationService: f.Notifications(),
         widgetSnapshotService: f.WidgetService(),
@@ -379,7 +404,10 @@ void main() {
         query: '保留首页搜索',
       );
       expect(
-        await store.saveHomeFilters(initialFilters, store.accountEpoch),
+        await store.home.saveHomeFilters(
+          initialFilters,
+          store.session.accountEpoch,
+        ),
         isTrue,
       );
 
@@ -421,17 +449,15 @@ void main() {
         initialLocation: '/stats',
         routes: [
           ShellRoute(
-            builder: (_, __, child) =>
-                AppShell(assignmentStore: store, child: child),
+            builder: (_, __, child) => AppShell(scope: store, child: child),
             routes: [
               GoRoute(
                 path: '/stats',
-                builder: (_, __) => StatsScreen(store: store, clock: () => now),
+                builder: (_, __) => StatsScreen(clock: () => now),
               ),
               GoRoute(
                 path: '/records',
                 builder: (_, state) => LocalRecordsScreen(
-                  store: store,
                   initialFilter: LocalRecordFilterSpec.fromQueryParameters(
                     state.uri.queryParameters,
                   ),
@@ -449,9 +475,12 @@ void main() {
       addTearDown(t.view.reset);
 
       await t.pumpWidget(
-        MaterialApp.router(
-          theme: StudyAssistantTheme.light,
-          routerConfig: router,
+        JournalScope(
+          data: store,
+          child: MaterialApp.router(
+            theme: StudyAssistantTheme.light,
+            routerConfig: router,
+          ),
         ),
       );
       await t.pumpAndSettle();
@@ -527,9 +556,9 @@ void main() {
       expect(find.text('账号级测试考试'), findsOneWidget);
 
       // Verify HomeFilters were untouched.
-      expect(store.homeFilters.deadline, initialFilters.deadline);
-      expect(store.homeFilters.type, initialFilters.type);
-      expect(store.homeFilters.query, initialFilters.query);
+      expect(store.home.homeFilters.deadline, initialFilters.deadline);
+      expect(store.home.homeFilters.type, initialFilters.type);
+      expect(store.home.homeFilters.query, initialFilters.query);
     },
   );
 
@@ -538,58 +567,61 @@ void main() {
     (t) async {
       TestStorageSeeder.autoSyncDisabled();
       final now = DateTime.utc(2026, 11, 20, 4); // 2026-2027 fall
-      final store = JournalTestHarness.createStore(
+      final store = JournalTestHarness.createControllers(
         sessionStore: f.Session(),
         notificationService: f.Notifications(),
         widgetSnapshotService: f.WidgetService(),
         clock: () => now,
       );
       addTearDown(store.dispose);
-      await store.repository.activateAccount('A');
-      await store.repository.saveCourses(const [
-        CourseRef(
-          courseId: '1',
-          clazzId: '10',
-          name: '本学期算法',
-          folderName: '2026年秋',
-        ),
-        CourseRef(
-          courseId: '2',
-          clazzId: '20',
-          name: '往期微积分',
-          folderName: '2025年秋',
-        ),
-      ], account: 'A');
-      await store.repository.mergeAndSave([
-        Assignment(
-          id: 'cx:work:1:10:1',
-          courseName: '本学期算法',
-          title: '在学作业',
-          deadlineAt: now.add(const Duration(days: 2)),
-          requirementsText: '',
-          status: 'pending',
-          lastSyncedAt: now,
-        ),
-        Assignment(
-          id: 'cx:work:2:20:1',
-          courseName: '往期微积分',
-          title: '去年已完成作业',
-          deadlineAt: DateTime.utc(2025, 11, 10),
-          requirementsText: '',
-          status: 'submitted',
-          lastSyncedAt: now,
-        ),
-        // Pending future extension recalls course 2:20 cleanly for currentTerm only.
-        Assignment(
-          id: 'cx:work:2:20:2',
-          courseName: '往期微积分',
-          title: '补交扩展任务',
-          deadlineAt: now.add(const Duration(days: 3)),
-          requirementsText: '',
-          status: 'pending',
-          lastSyncedAt: now,
-        ),
-      ], completeSync: true);
+      await (store.accountSessionRepository as LocalAssignmentRepository)
+          .activateAccount('A');
+      await (store.accountSessionRepository as LocalAssignmentRepository)
+          .saveCourses(const [
+            CourseRef(
+              courseId: '1',
+              clazzId: '10',
+              name: '本学期算法',
+              folderName: '2026年秋',
+            ),
+            CourseRef(
+              courseId: '2',
+              clazzId: '20',
+              name: '往期微积分',
+              folderName: '2025年秋',
+            ),
+          ], account: 'A');
+      await (store.accountSessionRepository as LocalAssignmentRepository)
+          .mergeAndSave([
+            Assignment(
+              id: 'cx:work:1:10:1',
+              courseName: '本学期算法',
+              title: '在学作业',
+              deadlineAt: now.add(const Duration(days: 2)),
+              requirementsText: '',
+              status: 'pending',
+              lastSyncedAt: now,
+            ),
+            Assignment(
+              id: 'cx:work:2:20:1',
+              courseName: '往期微积分',
+              title: '去年已完成作业',
+              deadlineAt: DateTime.utc(2025, 11, 10),
+              requirementsText: '',
+              status: 'submitted',
+              lastSyncedAt: now,
+            ),
+            // Pending future extension recalls course 2:20 cleanly for currentTerm only.
+            Assignment(
+              id: 'cx:work:2:20:2',
+              courseName: '往期微积分',
+              title: '补交扩展任务',
+              deadlineAt: now.add(const Duration(days: 3)),
+              requirementsText: '',
+              status: 'pending',
+              lastSyncedAt: now,
+            ),
+          ], completeSync: true);
       await store.restoreSession();
 
       final router = GoRouter(
@@ -597,12 +629,11 @@ void main() {
         routes: [
           GoRoute(
             path: '/stats',
-            builder: (_, __) => StatsScreen(store: store, clock: () => now),
+            builder: (_, __) => StatsScreen(clock: () => now),
           ),
           GoRoute(
             path: '/records',
             builder: (_, state) => LocalRecordsScreen(
-              store: store,
               initialFilter: LocalRecordFilterSpec.fromQueryParameters(
                 state.uri.queryParameters,
               ),
@@ -613,9 +644,12 @@ void main() {
       );
       addTearDown(router.dispose);
       await t.pumpWidget(
-        MaterialApp.router(
-          theme: StudyAssistantTheme.light,
-          routerConfig: router,
+        JournalScope(
+          data: store,
+          child: MaterialApp.router(
+            theme: StudyAssistantTheme.light,
+            routerConfig: router,
+          ),
         ),
       );
       await t.pumpAndSettle();
@@ -676,21 +710,22 @@ void main() {
 
       TestStorageSeeder.autoSyncDisabled();
       final now = DateTime.utc(2026, 11, 20, 4);
-      final s = f.makeStore(f.Session());
+      final s = f.makeControllers(f.Session());
       addTearDown(s.dispose);
       await s.restoreSession();
 
       await t.pumpWidget(
-        MaterialApp(
-          theme: StudyAssistantTheme.light,
-          builder: (context, child) => MediaQuery(
-            data: MediaQuery.of(
-              context,
-            ).copyWith(textScaler: const TextScaler.linear(2.0)),
-            child: child!,
-          ),
-          home: Scaffold(
-            body: StatsScreen(store: s, clock: () => now),
+        JournalScope(
+          data: s,
+          child: MaterialApp(
+            theme: StudyAssistantTheme.light,
+            builder: (context, child) => MediaQuery(
+              data: MediaQuery.of(
+                context,
+              ).copyWith(textScaler: const TextScaler.linear(2.0)),
+              child: child!,
+            ),
+            home: Scaffold(body: StatsScreen(clock: () => now)),
           ),
         ),
       );
@@ -718,107 +753,110 @@ void main() {
     (t) async {
       TestStorageSeeder.autoSyncDisabled();
       final now = DateTime.utc(2026, 11, 20, 4); // 2026-2027 fall
-      final store = JournalTestHarness.createStore(
+      final store = JournalTestHarness.createControllers(
         sessionStore: f.Session(),
         notificationService: f.Notifications(),
         widgetSnapshotService: f.WidgetService(),
         clock: () => now,
       );
       addTearDown(store.dispose);
-      await store.repository.activateAccount('A');
-      await store.repository.saveCourses(const [
-        CourseRef(
-          courseId: '1',
-          clazzId: '10',
-          name: '本学期操作系统',
-          folderName: '2026年秋',
-        ),
-        CourseRef(
-          courseId: '2',
-          clazzId: '20',
-          name: '上学期大学物理',
-          folderName: '2026年春',
-        ),
-      ], account: 'A');
-      await store.repository.mergeAndSave([
-        // Current term formal work: 1 completed + 1 overdue
-        Assignment(
-          id: 'cx:work:1:10:1',
-          courseName: '本学期操作系统',
-          title: '进程调度实验',
-          deadlineAt: now.add(const Duration(days: 2)),
-          requirementsText: '',
-          status: 'submitted',
-          lastSyncedAt: now,
-        ),
-        Assignment(
-          id: 'cx:work:1:10:2',
-          courseName: '本学期操作系统',
-          title: '内存管理作业',
-          deadlineAt: now.subtract(const Duration(days: 1)),
-          requirementsText: '',
-          status: 'pending',
-          lastSyncedAt: now,
-        ),
-        // Tier 1: unkeyed exam with past startAt (2026 spring)
-        Assignment(
-          id: 'cx:exam:account:account:101',
-          source: AssignmentSource.exam,
-          courseName: '账号考试',
-          title: '往期时间戳考试',
-          deadlineAt: null,
-          requirementsText: '',
-          status: 'unknown',
-          lastSyncedAt: now,
-          exam: ExamInfo(
-            examId: '101',
-            startAt: DateTime.utc(2026, 6, 10, 2),
-            startTrusted: true,
-            lifecycle: 'ended',
-          ),
-        ),
-        // Tier 2: unkeyed exam with explicit term text only (no timestamps)
-        Assignment(
-          id: 'cx:exam:account:account:102',
-          source: AssignmentSource.exam,
-          courseName: '账号考试',
-          title: '2025-2026-2 线性代数期末考试',
-          deadlineAt: null,
-          requirementsText: '',
-          status: 'unknown',
-          lastSyncedAt: now,
-          exam: const ExamInfo(examId: '102'),
-        ),
-        // Tier 3: unkeyed exam matching archived same-name course
-        Assignment(
-          id: 'cx:exam:account:account:103',
-          source: AssignmentSource.exam,
-          courseName: '上学期大学物理',
-          title: '期末无时间考试',
-          deadlineAt: null,
-          requirementsText: '',
-          status: 'unknown',
-          lastSyncedAt: now,
-          exam: const ExamInfo(examId: '103'),
-        ),
-        // Current-term pure broadcast noticeOnly exam: excluded from overview/status buckets, kept in LocalRecords(all)
-        Assignment(
-          id: 'cx:examNotice:inbox:notice999',
-          source: AssignmentSource.exam,
-          courseName: '本学期操作系统',
-          title: '期中考试通知广播',
-          deadlineAt: null,
-          requirementsText: '2026年11月25日开考通知',
-          status: 'unknown',
-          publishedAt: now.subtract(const Duration(days: 1)),
-          lastSyncedAt: now,
-          exam: const ExamInfo(examId: 'notice999', noticeOnly: true),
-        ),
-      ], completeSync: true);
+      await (store.accountSessionRepository as LocalAssignmentRepository)
+          .activateAccount('A');
+      await (store.accountSessionRepository as LocalAssignmentRepository)
+          .saveCourses(const [
+            CourseRef(
+              courseId: '1',
+              clazzId: '10',
+              name: '本学期操作系统',
+              folderName: '2026年秋',
+            ),
+            CourseRef(
+              courseId: '2',
+              clazzId: '20',
+              name: '上学期大学物理',
+              folderName: '2026年春',
+            ),
+          ], account: 'A');
+      await (store.accountSessionRepository as LocalAssignmentRepository)
+          .mergeAndSave([
+            // Current term formal work: 1 completed + 1 overdue
+            Assignment(
+              id: 'cx:work:1:10:1',
+              courseName: '本学期操作系统',
+              title: '进程调度实验',
+              deadlineAt: now.add(const Duration(days: 2)),
+              requirementsText: '',
+              status: 'submitted',
+              lastSyncedAt: now,
+            ),
+            Assignment(
+              id: 'cx:work:1:10:2',
+              courseName: '本学期操作系统',
+              title: '内存管理作业',
+              deadlineAt: now.subtract(const Duration(days: 1)),
+              requirementsText: '',
+              status: 'pending',
+              lastSyncedAt: now,
+            ),
+            // Tier 1: unkeyed exam with past startAt (2026 spring)
+            Assignment(
+              id: 'cx:exam:account:account:101',
+              source: AssignmentSource.exam,
+              courseName: '账号考试',
+              title: '往期时间戳考试',
+              deadlineAt: null,
+              requirementsText: '',
+              status: 'unknown',
+              lastSyncedAt: now,
+              exam: ExamInfo(
+                examId: '101',
+                startAt: DateTime.utc(2026, 6, 10, 2),
+                startTrusted: true,
+                lifecycle: 'ended',
+              ),
+            ),
+            // Tier 2: unkeyed exam with explicit term text only (no timestamps)
+            Assignment(
+              id: 'cx:exam:account:account:102',
+              source: AssignmentSource.exam,
+              courseName: '账号考试',
+              title: '2025-2026-2 线性代数期末考试',
+              deadlineAt: null,
+              requirementsText: '',
+              status: 'unknown',
+              lastSyncedAt: now,
+              exam: const ExamInfo(examId: '102'),
+            ),
+            // Tier 3: unkeyed exam matching archived same-name course
+            Assignment(
+              id: 'cx:exam:account:account:103',
+              source: AssignmentSource.exam,
+              courseName: '上学期大学物理',
+              title: '期末无时间考试',
+              deadlineAt: null,
+              requirementsText: '',
+              status: 'unknown',
+              lastSyncedAt: now,
+              exam: const ExamInfo(examId: '103'),
+            ),
+            // Current-term pure broadcast noticeOnly exam: excluded from overview/status buckets, kept in LocalRecords(all)
+            Assignment(
+              id: 'cx:examNotice:inbox:notice999',
+              source: AssignmentSource.exam,
+              courseName: '本学期操作系统',
+              title: '期中考试通知广播',
+              deadlineAt: null,
+              requirementsText: '2026年11月25日开考通知',
+              status: 'unknown',
+              publishedAt: now.subtract(const Duration(days: 1)),
+              lastSyncedAt: now,
+              exam: const ExamInfo(examId: 'notice999', noticeOnly: true),
+            ),
+          ], completeSync: true);
       await store.restoreSession();
 
       // 1. Current term stats scope drops the 3 past unkeyed exams, keeps noticeOnly in underlying store list.
-      final currentScoped = store.statsAssignmentsForScope(
+      final currentScoped = store.home.statsAssignmentsForScope(
         CourseTermScope.currentTerm,
         now: now,
       );
@@ -831,7 +869,7 @@ void main() {
         ]),
       );
       // Past terms scope receives all 3 inferred past unkeyed exams.
-      final pastScoped = store.statsAssignmentsForScope(
+      final pastScoped = store.home.statsAssignmentsForScope(
         CourseTermScope.pastTerms,
         now: now,
       );
@@ -846,7 +884,7 @@ void main() {
 
       // 2. LocalRecords (status=all) keeps noticeOnly visible; status=unknown excludes noticeOnly (1:1 with StatsScreen).
       final allRecords = LocalRecordQuery.query(
-        store,
+        store.home,
         const LocalRecordFilterSpec(
           scope: LocalRecordScopeFilter.followedStats,
           termScope: CourseTermScope.currentTerm,
@@ -859,7 +897,7 @@ void main() {
         contains('cx:examNotice:inbox:notice999'),
       );
       final unknownRecords = LocalRecordQuery.query(
-        store,
+        store.home,
         const LocalRecordFilterSpec(
           scope: LocalRecordScopeFilter.followedStats,
           termScope: CourseTermScope.currentTerm,
@@ -875,16 +913,17 @@ void main() {
       addTearDown(t.view.reset);
 
       await t.pumpWidget(
-        MaterialApp(
-          theme: StudyAssistantTheme.light,
-          builder: (context, child) => MediaQuery(
-            data: MediaQuery.of(
-              context,
-            ).copyWith(textScaler: const TextScaler.linear(1.3)),
-            child: child!,
-          ),
-          home: Scaffold(
-            body: StatsScreen(store: store, clock: () => now),
+        JournalScope(
+          data: store,
+          child: MaterialApp(
+            theme: StudyAssistantTheme.light,
+            builder: (context, child) => MediaQuery(
+              data: MediaQuery.of(
+                context,
+              ).copyWith(textScaler: const TextScaler.linear(1.3)),
+              child: child!,
+            ),
+            home: Scaffold(body: StatsScreen(clock: () => now)),
           ),
         ),
       );
@@ -1012,7 +1051,7 @@ void main() {
     'pending uses warm terracotta, completed uses pine green, unknown uses ochre hollow ring, and dark segmented range uses elevated thumb border',
     (tester) async {
       final now = DateTime.utc(2026, 11, 10, 2);
-      final store = JournalTestHarness.createStore(
+      final store = JournalTestHarness.createControllers(
         sessionStore: SecureSessionStore(),
         notificationService: LocalNotificationService(),
         widgetSnapshotService: WidgetSnapshotService(),
@@ -1040,11 +1079,12 @@ void main() {
         expect(colors[3], palette.ochre, reason: label);
 
         await tester.pumpWidget(
-          MaterialApp(
-            theme: theme,
-            themeAnimationDuration: Duration.zero,
-            home: Scaffold(
-              body: StatsScreen(store: store, clock: () => now),
+          JournalScope(
+            data: store,
+            child: MaterialApp(
+              theme: theme,
+              themeAnimationDuration: Duration.zero,
+              home: Scaffold(body: StatsScreen(clock: () => now)),
             ),
           ),
         );
@@ -1101,7 +1141,7 @@ void main() {
     (t) async {
       final semantics = t.ensureSemantics();
       final now = DateTime.utc(2026, 11, 10, 2);
-      final store = JournalTestHarness.createStore(
+      final store = JournalTestHarness.createControllers(
         sessionStore: SecureSessionStore(),
         notificationService: LocalNotificationService(),
         widgetSnapshotService: WidgetSnapshotService(),
@@ -1117,10 +1157,11 @@ void main() {
       ]);
 
       await t.pumpWidget(
-        MaterialApp(
-          theme: StudyAssistantTheme.light,
-          home: Scaffold(
-            body: StatsScreen(store: store, clock: () => now),
+        JournalScope(
+          data: store,
+          child: MaterialApp(
+            theme: StudyAssistantTheme.light,
+            home: Scaffold(body: StatsScreen(clock: () => now)),
           ),
         ),
       );

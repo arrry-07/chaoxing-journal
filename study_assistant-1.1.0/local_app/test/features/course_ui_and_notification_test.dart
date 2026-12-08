@@ -157,7 +157,7 @@ void main() {
           'deadline_notification_channel_v1',
           'assignment_deadlines_v2',
         );
-        final store = JournalTestHarness.createStore(
+        final store = JournalTestHarness.createControllers(
           repository: repo,
           sessionStore: _LegacySession('legacy-user'),
           notificationService: LocalNotificationService(),
@@ -169,7 +169,7 @@ void main() {
 
         await store.restoreSession();
         expect(
-          store.activeDeadlineChannelId,
+          store.reminders.activeDeadlineChannelId,
           LocalNotificationService.assignmentV3Channel,
         );
         expect(
@@ -178,12 +178,12 @@ void main() {
         );
 
         // Subsequent explicit downgrade stays respected because one-time marker is recorded.
-        await store.saveDeadlineChannelId(
+        await store.reminders.saveDeadlineChannelId(
           LocalNotificationService.assignmentChannel,
         );
         await store.restoreSession();
         expect(
-          store.activeDeadlineChannelId,
+          store.reminders.activeDeadlineChannelId,
           LocalNotificationService.assignmentChannel,
         );
       },
@@ -387,7 +387,7 @@ void main() {
           // savedDeadlineChannel remains null in SharedPreferences.
           expect(await repo.loadDeadlineChannelId('null-saved-user'), isNull);
 
-          final store = JournalTestHarness.createStore(
+          final store = JournalTestHarness.createControllers(
             repository: repo,
             sessionStore: _LegacySession('null-saved-user'),
             notificationService: LocalNotificationService(clock: () => now),
@@ -473,7 +473,7 @@ void main() {
               };
             });
 
-        final store = JournalTestHarness.createStore(
+        final store = JournalTestHarness.createControllers(
           sessionStore: FakeSecureSessionStore(),
           notificationService: LocalNotificationService(
             clock: () => DateTime(2030, 11, 20, 10, 0),
@@ -487,7 +487,7 @@ void main() {
         addTearDown(store.dispose);
         await store.restoreSession();
 
-        final outcome = await store.sendTestDeadlineNotification();
+        final outcome = await store.reminders.sendTestDeadlineNotification();
         expect(outcome.status, TestDeadlineNotificationStatus.posted);
         expect(outcome.channelId, LocalNotificationService.assignmentV3Channel);
         expect(shownChannels, [LocalNotificationService.assignmentV3Channel]);
@@ -707,7 +707,7 @@ void main() {
           backgroundReminderGateway: gateway,
         );
         await repo.activateAccount('native-unverified-user');
-        final store = JournalTestHarness.createStore(
+        final store = JournalTestHarness.createControllers(
           repository: repo,
           sessionStore: _LegacySession('native-unverified-user'),
           notificationService: FakeNotificationService(
@@ -1026,7 +1026,7 @@ void main() {
           TestStorageSeeder.seedSecureStorage();
           final repo = LocalAssignmentRepository();
           await repo.activateAccount('m8-agenda');
-          final store = JournalTestHarness.createStore(
+          final store = JournalTestHarness.createControllers(
             repository: repo,
             sessionStore: _LegacySession('m8-agenda'),
             notificationService: _NoopAgendaNotif(),
@@ -1037,7 +1037,7 @@ void main() {
           );
           addTearDown(store.dispose);
           await store.restoreSession();
-          await store.saveNotebook(
+          await store.notebook.saveNotebook(
             (n) => n.withEntries([
               ManualEntry(
                 id: 'm-done',
@@ -1047,22 +1047,24 @@ void main() {
                 at: now.add(const Duration(hours: 2)),
               ),
             ]),
-            store.accountEpoch,
+            store.session.accountEpoch,
           );
 
           await tester.pumpWidget(
-            MaterialApp(
-              theme: StudyAssistantTheme.light,
-              builder: (context, child) => MediaQuery(
-                data: MediaQuery.of(
-                  context,
-                ).copyWith(disableAnimations: reduced),
-                child: child!,
-              ),
-              home: ManualAgendaScreen(
-                key: ValueKey('agenda-$reduced'),
-                store: store,
-                clock: () => now,
+            JournalScope(
+              data: store,
+              child: MaterialApp(
+                theme: StudyAssistantTheme.light,
+                builder: (context, child) => MediaQuery(
+                  data: MediaQuery.of(
+                    context,
+                  ).copyWith(disableAnimations: reduced),
+                  child: child!,
+                ),
+                home: ManualAgendaScreen(
+                  key: ValueKey('agenda-$reduced'),
+                  clock: () => now,
+                ),
               ),
             ),
           );

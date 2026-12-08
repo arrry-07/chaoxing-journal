@@ -821,6 +821,18 @@ class ReminderController extends ChangeNotifier {
     }
   }
 
+  Future<bool> showTestManualNotification({Duration delay = Duration.zero}) =>
+      notificationService.showTestManualNotification(delay: delay);
+
+  Future<NotificationChimePreviewResult> previewNotificationChime() =>
+      notificationService.previewNotificationChime();
+
+  Future<ReminderHealth> inspectNotificationHealth() =>
+      notificationService.inspectHealth();
+
+  Future<bool> requestNotificationsPermission() =>
+      notificationService.requestNotificationsPermission();
+
   // --- Reminder history & observations ---
   Future<void> recordBackgroundCheckObservation(
     BackgroundSyncTrigger trigger,

@@ -10,7 +10,6 @@ import 'package:study_assistant_mobile/src/features/widgets/home_timeline_list.d
 import 'package:study_assistant_mobile/src/features/widgets/journal_pixel_buddy.dart';
 import 'package:study_assistant_mobile/src/local/local_assignment_repository.dart';
 import 'package:journal_core/journal_core.dart';
-import 'package:study_assistant_mobile/src/services/assignment_store.dart';
 import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
 import '../support/test_assembler.dart';
 
@@ -83,16 +82,17 @@ Assignment _work(
   lastSyncedAt: syncedAt,
 );
 
-Future<AssignmentStore> _authenticatedStore(List<Assignment> items) async {
+Future<JournalControllers> _authenticatedStore(List<Assignment> items) async {
   TestStorageSeeder.autoSyncDisabled();
   TestStorageSeeder.seedSecureStorage();
-  final store = JournalTestHarness.createStore(
+  final store = JournalTestHarness.createControllers(
     sessionStore: _MemorySessionStore(),
     notificationService: FakeNotificationService(),
     widgetSnapshotService: FakeWidgetSnapshotService(),
   );
   await store.restoreSession();
-  await store.repository.mergeAndSave(items);
+  await (store.accountSessionRepository as LocalAssignmentRepository)
+      .mergeAndSave(items);
   await store.restoreSession();
   return store;
 }
@@ -117,10 +117,13 @@ void main() {
       addTearDown(store.dispose);
 
       await tester.pumpWidget(
-        MaterialApp(
-          theme: StudyAssistantTheme.light,
-          home: Scaffold(
-            body: AssignmentListScreen(store: store, clock: () => fixedMorning),
+        JournalScope(
+          data: store,
+          child: MaterialApp(
+            theme: StudyAssistantTheme.light,
+            home: Scaffold(
+              body: AssignmentListScreen(clock: () => fixedMorning),
+            ),
           ),
         ),
       );
@@ -135,7 +138,7 @@ void main() {
 
       final day = PersonalWorkspace.dayKey(fixedMorning);
       expect(
-        store.personal.plans
+        store.notebook.personal.plans
             .where((p) => p.day == day && p.assignmentId == item.id)
             .single
             .minutes,
@@ -147,7 +150,7 @@ void main() {
       await tester.drag(tile, const Offset(140, 0));
       await tester.pumpAndSettle();
       expect(
-        store.personal.plans.where(
+        store.notebook.personal.plans.where(
           (p) => p.day == day && p.assignmentId == item.id,
         ),
         isEmpty,
@@ -157,12 +160,12 @@ void main() {
       // Left swipe beyond -68dp threshold pins and then unpins.
       await tester.drag(tile, const Offset(-140, 0));
       await tester.pumpAndSettle();
-      expect(store.isPinned(item), isTrue);
+      expect(store.home.isPinned(item), isTrue);
       expect(find.text('置顶'), findsOneWidget);
 
       await tester.drag(tile, const Offset(-140, 0));
       await tester.pumpAndSettle();
-      expect(store.isPinned(item), isFalse);
+      expect(store.home.isPinned(item), isFalse);
     },
   );
 
@@ -181,10 +184,11 @@ void main() {
     addTearDown(store.dispose);
 
     await tester.pumpWidget(
-      MaterialApp(
-        theme: StudyAssistantTheme.light,
-        home: Scaffold(
-          body: AssignmentListScreen(store: store, clock: () => fixedMorning),
+      JournalScope(
+        data: store,
+        child: MaterialApp(
+          theme: StudyAssistantTheme.light,
+          home: Scaffold(body: AssignmentListScreen(clock: () => fixedMorning)),
         ),
       ),
     );
@@ -225,13 +229,14 @@ void main() {
     );
     final store = await _authenticatedStore([item]);
     addTearDown(store.dispose);
-    await store.saveDisplay(const DisplayPreferences(countdown: true));
+    await store.display.saveDisplay(const DisplayPreferences(countdown: true));
 
     await tester.pumpWidget(
-      MaterialApp(
-        theme: StudyAssistantTheme.light,
-        home: Scaffold(
-          body: AssignmentListScreen(store: store, clock: () => now),
+      JournalScope(
+        data: store,
+        child: MaterialApp(
+          theme: StudyAssistantTheme.light,
+          home: Scaffold(body: AssignmentListScreen(clock: () => now)),
         ),
       ),
     );
@@ -243,7 +248,7 @@ void main() {
     expect(find.text('剩3小时'), findsOneWidget);
 
     // Pin the item and check merged single metadata line in pinned section.
-    await store.togglePin(item);
+    await store.home.togglePin(item);
     await tester.pumpAndSettle();
     expect(find.text('置顶'), findsOneWidget);
     expect(
@@ -258,14 +263,17 @@ void main() {
 
     // Standalone AssignmentCard with showFullDeadline=true still keeps '今天截止'.
     await tester.pumpWidget(
-      MaterialApp(
-        theme: StudyAssistantTheme.light,
-        home: Scaffold(
-          body: AssignmentCard(
-            assignment: item,
-            now: now,
-            showFullDeadline: true,
-            onTap: () {},
+      JournalScope(
+        data: store,
+        child: MaterialApp(
+          theme: StudyAssistantTheme.light,
+          home: Scaffold(
+            body: AssignmentCard(
+              assignment: item,
+              now: now,
+              showFullDeadline: true,
+              onTap: () {},
+            ),
           ),
         ),
       ),
@@ -316,10 +324,10 @@ void main() {
         );
         final store = await _authenticatedStore([w1, w2]);
         addTearDown(store.dispose);
-        await store.togglePin(w1);
-        await store.togglePin(w2);
-        final k1 = AssignmentStore.pinKeyOf(w1);
-        final k2 = AssignmentStore.pinKeyOf(w2);
+        await store.home.togglePin(w1);
+        await store.home.togglePin(w2);
+        final k1 = HomeCourseworkFeed.pinKeyOf(w1);
+        final k2 = HomeCourseworkFeed.pinKeyOf(w2);
 
         var pushedDetails = false;
         final router = GoRouter(
@@ -328,10 +336,7 @@ void main() {
             GoRoute(
               path: '/',
               builder: (_, __) => Scaffold(
-                body: AssignmentListScreen(
-                  store: store,
-                  clock: () => fixedMorning,
-                ),
+                body: AssignmentListScreen(clock: () => fixedMorning),
               ),
             ),
             GoRoute(
@@ -346,9 +351,12 @@ void main() {
         addTearDown(router.dispose);
 
         await tester.pumpWidget(
-          MaterialApp.router(
-            theme: StudyAssistantTheme.light,
-            routerConfig: router,
+          JournalScope(
+            data: store,
+            child: MaterialApp.router(
+              theme: StudyAssistantTheme.light,
+              routerConfig: router,
+            ),
           ),
         );
         await tester.pumpAndSettle();
@@ -388,7 +396,7 @@ void main() {
           tester.getTopLeft(card2).dy,
           lessThan(tester.getTopLeft(card1).dy),
         );
-        expect(store.pinnedKeys.take(2).toList(), [k2, k1]);
+        expect(store.home.pinnedKeys.take(2).toList(), [k2, k1]);
 
         // Center drag on w2 brings w1 back to first, then verify cold-reload persistence.
         await dragHandleByOffset(
@@ -399,15 +407,15 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        expect(store.pinnedKeys.take(2).toList(), [k1, k2]);
-        final reloaded = JournalTestHarness.createStore(
+        expect(store.home.pinnedKeys.take(2).toList(), [k1, k2]);
+        final reloaded = JournalTestHarness.createControllers(
           sessionStore: _MemorySessionStore(),
           notificationService: FakeNotificationService(),
           widgetSnapshotService: FakeWidgetSnapshotService(),
         );
         addTearDown(reloaded.dispose);
         await reloaded.restoreSession();
-        expect(reloaded.pinnedKeys.take(2).toList(), [k1, k2]);
+        expect(reloaded.home.pinnedKeys.take(2).toList(), [k1, k2]);
       },
     );
 
@@ -447,29 +455,31 @@ void main() {
 
         final store = await _authenticatedStore([overdue, normalDue]);
         addTearDown(store.dispose);
-        await store.saveDisplay(const DisplayPreferences(compact: true));
-        await store.saveNotebook(
-          (_) => StudyNotebook(entries: [m1, m2]),
-          store.accountEpoch,
+        await store.display.saveDisplay(
+          const DisplayPreferences(compact: true),
         );
-        await store.toggleManualPin(m1);
-        await store.toggleManualPin(m2);
-        final mk1 = AssignmentStore.manualPinKeyOf(m1);
-        final mk2 = AssignmentStore.manualPinKeyOf(m2);
+        await store.notebook.saveNotebook(
+          (_) => StudyNotebook(entries: [m1, m2]),
+          store.session.accountEpoch,
+        );
+        await store.home.toggleManualPin(m1);
+        await store.home.toggleManualPin(m2);
+        final mk1 = HomeCourseworkFeed.manualPinKeyOf(m1);
+        final mk2 = HomeCourseworkFeed.manualPinKeyOf(m2);
 
         // Pump in compact + largeText mode (textScale 1.6 puts handle inside Wrap).
         await tester.pumpWidget(
-          MaterialApp(
-            theme: StudyAssistantTheme.light,
-            home: MediaQuery(
-              data: const MediaQueryData(
-                size: Size(412, 915),
-                textScaler: TextScaler.linear(1.6),
-              ),
-              child: Scaffold(
-                body: AssignmentListScreen(
-                  store: store,
-                  clock: () => fixedMorning,
+          JournalScope(
+            data: store,
+            child: MaterialApp(
+              theme: StudyAssistantTheme.light,
+              home: MediaQuery(
+                data: const MediaQueryData(
+                  size: Size(412, 915),
+                  textScaler: TextScaler.linear(1.6),
+                ),
+                child: Scaffold(
+                  body: AssignmentListScreen(clock: () => fixedMorning),
                 ),
               ),
             ),
@@ -494,7 +504,7 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(tester.getTopLeft(mc2).dy, lessThan(tester.getTopLeft(mc1).dy));
-        expect(store.pinnedKeys.take(2).toList(), [mk2, mk1]);
+        expect(store.home.pinnedKeys.take(2).toList(), [mk2, mk1]);
 
         // Long-press context menu "置顶下移" moves m2 back below m1.
         await tester.longPress(find.text('手动置顶二'));
@@ -502,7 +512,7 @@ void main() {
         expect(find.text('置顶下移'), findsOneWidget);
         await tester.tap(find.text('置顶下移'));
         await tester.pumpAndSettle();
-        expect(store.pinnedKeys.take(2).toList(), [mk1, mk2]);
+        expect(store.home.pinnedKeys.take(2).toList(), [mk1, mk2]);
 
         // FB-005 non-pinned invariant: normal future item stays above overdue item.
         // The overdue tier is collapsed by default; expand it to measure cards.
@@ -553,7 +563,7 @@ void main() {
           due: fixedMorning.add(const Duration(hours: 8)),
           syncedAt: fixedMorning,
         );
-        final store = JournalTestHarness.createStore(
+        final store = JournalTestHarness.createControllers(
           repository: repo,
           sessionStore: session,
           notificationService: FakeNotificationService(),
@@ -563,18 +573,18 @@ void main() {
         await store.restoreSession();
         await repo.mergeAndSave([w1, w2]);
         await store.restoreSession();
-        await store.togglePin(w1);
-        await store.togglePin(w2);
-        final k1 = AssignmentStore.pinKeyOf(w1);
-        final k2 = AssignmentStore.pinKeyOf(w2);
+        await store.home.togglePin(w1);
+        await store.home.togglePin(w2);
+        final k1 = HomeCourseworkFeed.pinKeyOf(w1);
+        final k2 = HomeCourseworkFeed.pinKeyOf(w2);
 
         await tester.pumpWidget(
-          MaterialApp(
-            theme: StudyAssistantTheme.light,
-            home: Scaffold(
-              body: AssignmentListScreen(
-                store: store,
-                clock: () => fixedMorning,
+          JournalScope(
+            data: store,
+            child: MaterialApp(
+              theme: StudyAssistantTheme.light,
+              home: Scaffold(
+                body: AssignmentListScreen(clock: () => fixedMorning),
               ),
             ),
           ),
@@ -605,9 +615,9 @@ void main() {
         await failStarted.future;
         await tester.pump();
 
-        expect(store.pinnedKeys.take(2).toList(), [k2, k1]);
+        expect(store.home.pinnedKeys.take(2).toList(), [k2, k1]);
         expect((await repo.loadPinnedAssignments('student-1')).keys, [k1, k2]);
-        expect(store.isLoading, isFalse);
+        expect(store.session.isLoading, isFalse);
         expect(find.byType(CircularProgressIndicator), findsNothing);
         final buddies = tester.widgetList<JournalPixelBuddy>(
           find.byType(JournalPixelBuddy),
@@ -624,7 +634,7 @@ void main() {
 
         failGate.complete();
         await tester.pumpAndSettle();
-        expect(store.pinnedKeys.take(2).toList(), [k1, k2]);
+        expect(store.home.pinnedKeys.take(2).toList(), [k1, k2]);
         expect(
           tester.getTopLeft(card1).dy,
           lessThan(tester.getTopLeft(card2).dy),
@@ -667,7 +677,7 @@ void main() {
         firstSave.complete();
         await secondSaveStarted.future;
         await tester.pump();
-        expect(store.pinnedKeys.take(2).toList(), [k1, k2]);
+        expect(store.home.pinnedKeys.take(2).toList(), [k1, k2]);
         expect((await repo.loadPinnedAssignments('student-1')).keys, [k2, k1]);
         expect(
           tester.getTopLeft(card1).dy,
@@ -675,7 +685,7 @@ void main() {
         );
         secondSave.complete();
         await tester.pumpAndSettle();
-        expect(store.pinnedKeys.take(2).toList(), [k1, k2]);
+        expect(store.home.pinnedKeys.take(2).toList(), [k1, k2]);
 
         // Hold save pending and switch/logout account.
         final switchStarted = Completer<void>();
@@ -698,11 +708,11 @@ void main() {
           lessThan(tester.getTopLeft(card1).dy),
         );
 
-        final logoutFuture = store.logout();
+        final logoutFuture = store.session.logout();
         switchGate.complete();
         await logoutFuture;
         await tester.pumpAndSettle();
-        expect(store.isAuthenticated, isFalse);
+        expect(store.session.isAuthenticated, isFalse);
         expect(tester.takeException(), isNull);
       },
     );
@@ -725,7 +735,7 @@ void main() {
               syncedAt: fixedMorning,
             ),
         ];
-        final store = JournalTestHarness.createStore(
+        final store = JournalTestHarness.createControllers(
           repository: repo,
           sessionStore: _MemorySessionStore(),
           notificationService: FakeNotificationService(),
@@ -736,16 +746,16 @@ void main() {
         await repo.mergeAndSave(entries);
         await store.restoreSession();
         for (final entry in entries) {
-          await store.togglePin(entry);
+          await store.home.togglePin(entry);
         }
-        final keys = entries.map(AssignmentStore.pinKeyOf).toList();
+        final keys = entries.map(HomeCourseworkFeed.pinKeyOf).toList();
         await tester.pumpWidget(
-          MaterialApp(
-            theme: StudyAssistantTheme.light,
-            home: Scaffold(
-              body: AssignmentListScreen(
-                store: store,
-                clock: () => fixedMorning,
+          JournalScope(
+            data: store,
+            child: MaterialApp(
+              theme: StudyAssistantTheme.light,
+              home: Scaffold(
+                body: AssignmentListScreen(clock: () => fixedMorning),
               ),
             ),
           ),
@@ -777,7 +787,7 @@ void main() {
         await tester.tap(find.byKey(const ValueKey('home-filter-pill-clear')));
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 350));
-        expect(store.pinnedKeys, [keys[2], keys[1], keys[0]]);
+        expect(store.home.pinnedKeys, [keys[2], keys[1], keys[0]]);
         expect((await repo.loadPinnedAssignments('student-1')).keys, keys);
         final coordinates = [
           for (final card in cards) tester.getTopLeft(card).dy,
@@ -786,7 +796,7 @@ void main() {
         expect(coordinates[1], lessThan(coordinates[0]));
         save.complete();
         await tester.pumpAndSettle();
-        expect(store.pinnedKeys, [keys[2], keys[1], keys[0]]);
+        expect(store.home.pinnedKeys, [keys[2], keys[1], keys[0]]);
       },
     );
   });

@@ -9,32 +9,49 @@ import 'package:study_assistant_mobile/src/features/assignment_list_screen.dart'
 import 'package:study_assistant_mobile/src/features/calendar_screen.dart';
 import 'package:study_assistant_mobile/src/features/widgets/assignment_card.dart';
 import 'package:journal_core/journal_core.dart';
-import 'package:study_assistant_mobile/src/services/assignment_store.dart';
 
 import '../support/test_assembler.dart';
 
-class _Store extends AssignmentStore {
+class _Store extends TestJournalScope {
   _Store(this.records)
-    : super(
+    : super.create(
         sessionStore: SecureSessionStore(),
         notificationService: LocalNotificationService(),
         widgetSnapshotService: WidgetSnapshotService(),
-      );
+      ) {
+    bindOverrides(
+      home: _LayoutHomeView(controllers!.home, this),
+      courses: _LayoutCoursesView(controllers!.courses, this),
+    );
+  }
   final List<Assignment> records;
   int saves = 0;
+}
+
+class _LayoutHomeView extends DelegatingHomeCourseworkFeed {
+  _LayoutHomeView(super.base, this._owner) : super(pulse: _owner.pulse);
+  final _Store _owner;
+
   @override
-  List<Assignment> get homeDisplayAssignments => records;
+  List<Assignment> get homeDisplayAssignments => _owner.records;
   @override
-  List<Assignment> get courseAssignments => records;
+  List<Assignment> get courseAssignments => _owner.records;
   @override
-  List<Assignment> get homeCatalogAssignments => records;
+  List<Assignment> get homeCatalogAssignments => _owner.records;
   @override
   Future<bool> saveHomeFilters(HomeFilters next, int expectedEpoch) async {
-    saves++;
-    homeFilters = next;
-    notifyListeners();
+    _owner.saves++;
+    _owner.replaceHomeFiltersForTest(next);
     return true;
   }
+}
+
+class _LayoutCoursesView extends DelegatingCourseCatalogActions {
+  _LayoutCoursesView(super.base, this._owner) : super(pulse: _owner.pulse);
+  final _Store _owner;
+
+  @override
+  List<Assignment> get courseAssignments => _owner.records;
 }
 
 Assignment _exam(String id, {DateTime? start, String course = 'A'}) =>
@@ -74,15 +91,16 @@ Future<void> _home(
   DateTime Function()? clock,
 }) async {
   await tester.pumpWidget(
-    MaterialApp(
-      builder: (context, child) => MediaQuery(
-        data: MediaQuery.of(
-          context,
-        ).copyWith(textScaler: TextScaler.linear(scale)),
-        child: child!,
-      ),
-      home: Scaffold(
-        body: AssignmentListScreen(store: store, clock: clock),
+    JournalScope(
+      data: store,
+      child: MaterialApp(
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(
+            context,
+          ).copyWith(textScaler: TextScaler.linear(scale)),
+          child: child!,
+        ),
+        home: Scaffold(body: AssignmentListScreen(clock: clock)),
       ),
     ),
   );
@@ -144,7 +162,7 @@ void main() {
         _exam('unknown'),
         _work('work', deadline: later),
         _exam('dated', start: later.subtract(const Duration(days: 1))),
-      ])..homeFilters = HomeFilters(sortOrder: sort);
+      ])..replaceHomeFiltersForTest(HomeFilters(sortOrder: sort));
       addTearDown(store.dispose);
       await _home(tester, store);
       expect(find.textContaining('考试时间未知'), findsNothing);
@@ -167,14 +185,17 @@ void main() {
   }
 
   testWidgets('course order precedes date certainty', (tester) async {
-    final store = _Store([
-      _exam(
-        'dated-B',
-        course: 'B',
-        start: DateTime.now().add(const Duration(days: 1)),
-      ),
-      _exam('unknown-A'),
-    ])..homeFilters = const HomeFilters(sortOrder: HomeSortOrder.courseName);
+    final store =
+        _Store([
+          _exam(
+            'dated-B',
+            course: 'B',
+            start: DateTime.now().add(const Duration(days: 1)),
+          ),
+          _exam('unknown-A'),
+        ])..replaceHomeFiltersForTest(
+          const HomeFilters(sortOrder: HomeSortOrder.courseName),
+        );
     addTearDown(store.dispose);
     await _home(tester, store);
     expect(
@@ -191,31 +212,33 @@ void main() {
     (tester) async {
       final store =
           _Store([
-              _exam('unknown'),
-              _exam(
-                'dated',
-                start: DateTime.now().add(const Duration(days: 1)),
-              ),
-              _work('work'),
-            ])
-            ..homeFilters = const HomeFilters(
+            _exam('unknown'),
+            _exam('dated', start: DateTime.now().add(const Duration(days: 1))),
+            _work('work'),
+          ])..replaceHomeFiltersForTest(
+            const HomeFilters(
               query: 'saved-search',
               type: AssignmentTypeFilter.homework,
-            );
+            ),
+          );
       addTearDown(store.dispose);
-      final saved = store.homeFilters.encode();
+      final saved = store.home.homeFilters.encode();
       final router = GoRouter(
         initialLocation: '/assignments?scope=examUnknown',
         routes: [
           GoRoute(
             path: '/assignments',
-            builder: (_, __) =>
-                Scaffold(body: AssignmentListScreen(store: store)),
+            builder: (_, __) => Scaffold(body: AssignmentListScreen()),
           ),
         ],
       );
       addTearDown(router.dispose);
-      await tester.pumpWidget(MaterialApp.router(routerConfig: router));
+      await tester.pumpWidget(
+        JournalScope(
+          data: store,
+          child: MaterialApp.router(routerConfig: router),
+        ),
+      );
       await tester.pumpAndSettle();
       final header = find.byKey(const ValueKey('assignment-recovery-scope'));
       expect(
@@ -236,7 +259,7 @@ void main() {
       await tester.tap(find.text('返回全部'));
       await tester.pumpAndSettle();
       expect(header, findsNothing);
-      expect(store.homeFilters.encode(), saved);
+      expect(store.home.homeFilters.encode(), saved);
       expect(store.saves, 0);
       await tester.pumpWidget(const SizedBox.shrink());
     },
@@ -257,8 +280,7 @@ void main() {
         routes: [
           GoRoute(
             path: '/assignments',
-            builder: (_, __) =>
-                Scaffold(body: AssignmentListScreen(store: store)),
+            builder: (_, __) => Scaffold(body: AssignmentListScreen()),
           ),
         ],
       );
@@ -266,7 +288,10 @@ void main() {
       await tester.pumpWidget(
         MediaQuery(
           data: const MediaQueryData(textScaler: TextScaler.linear(2)),
-          child: MaterialApp.router(routerConfig: router),
+          child: JournalScope(
+            data: store,
+            child: MaterialApp.router(routerConfig: router),
+          ),
         ),
       );
       await tester.pumpAndSettle();
@@ -297,8 +322,9 @@ void main() {
       final store = _Store([_exam('unknown'), _work('uncertain')]);
       addTearDown(store.dispose);
       await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(body: CalendarScreen(store: store)),
+        JournalScope(
+          data: store,
+          child: MaterialApp(home: Scaffold(body: CalendarScreen())),
         ),
       );
       await tester.pumpAndSettle();
@@ -328,14 +354,16 @@ void main() {
         addTearDown(tester.view.resetDevicePixelRatio);
         final today = PersonalWorkspace.dayKey(DateTime.now());
         final store = _Store([])
-          ..personal = PersonalWorkspace(
-            plans: [
-              DailyPlanItem('a', today, 20, done: completed >= 1),
-              DailyPlanItem('b', today, 30, done: completed >= 2),
-              const DailyPlanItem('past', '2000-01-01', 15),
-            ],
+          ..replacePersonalForTest(
+            PersonalWorkspace(
+              plans: [
+                DailyPlanItem('a', today, 20, done: completed >= 1),
+                DailyPlanItem('b', today, 30, done: completed >= 2),
+                const DailyPlanItem('past', '2000-01-01', 15),
+              ],
+            ),
           )
-          ..homeFilters = const HomeFilters(query: 'unmatched');
+          ..replaceHomeFiltersForTest(const HomeFilters(query: 'unmatched'));
         addTearDown(store.dispose);
         await _home(tester, store, scale: 2);
         expect(find.text('今日计划 · 已完成$completed/2'), findsOneWidget);
@@ -359,8 +387,7 @@ void main() {
         routes: [
           GoRoute(
             path: '/assignments',
-            builder: (_, __) =>
-                Scaffold(body: AssignmentListScreen(store: store)),
+            builder: (_, __) => Scaffold(body: AssignmentListScreen()),
           ),
           GoRoute(
             path: '/agenda',
@@ -376,7 +403,12 @@ void main() {
         ],
       );
       addTearDown(router.dispose);
-      await tester.pumpWidget(MaterialApp.router(routerConfig: router));
+      await tester.pumpWidget(
+        JournalScope(
+          data: store,
+          child: MaterialApp.router(routerConfig: router),
+        ),
+      );
       await tester.pumpAndSettle();
       final entry = find.byKey(const ValueKey('home-agenda-entry'));
       expect(tester.getSize(entry).width, greaterThanOrEqualTo(48));
@@ -410,8 +442,7 @@ void main() {
         routes: [
           GoRoute(
             path: '/assignments',
-            builder: (_, __) =>
-                Scaffold(body: AssignmentListScreen(store: store)),
+            builder: (_, __) => Scaffold(body: AssignmentListScreen()),
           ),
           GoRoute(
             path: '/agenda',
@@ -424,7 +455,12 @@ void main() {
       );
       addTearDown(router.dispose);
 
-      await tester.pumpWidget(MaterialApp.router(routerConfig: router));
+      await tester.pumpWidget(
+        JournalScope(
+          data: store,
+          child: MaterialApp.router(routerConfig: router),
+        ),
+      );
       await tester.pumpAndSettle();
 
       await tester.drag(find.byType(Scrollable).first, const Offset(0, -180));
@@ -448,14 +484,18 @@ void main() {
         routes: [
           GoRoute(
             path: '/assignments',
-            builder: (_, __) =>
-                Scaffold(body: AssignmentListScreen(store: recoveryStore)),
+            builder: (_, __) => Scaffold(body: AssignmentListScreen()),
           ),
         ],
       );
       addTearDown(recoveryRouter.dispose);
 
-      await tester.pumpWidget(MaterialApp.router(routerConfig: recoveryRouter));
+      await tester.pumpWidget(
+        JournalScope(
+          data: recoveryStore,
+          child: MaterialApp.router(routerConfig: recoveryRouter),
+        ),
+      );
       await tester.pumpAndSettle();
       await tester.drag(find.byType(Scrollable).first, const Offset(0, -180));
       await tester.pumpAndSettle();

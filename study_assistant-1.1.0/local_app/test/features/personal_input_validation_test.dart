@@ -1,17 +1,18 @@
 import 'package:flutter/material.dart';
+import 'package:study_assistant_mobile/src/local/local_assignment_repository.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:study_assistant_mobile/src/features/personal_work_screen.dart';
-import 'package:study_assistant_mobile/src/services/assignment_store.dart';
 import 'package:journal_core/journal_core.dart';
 import '../support/core_test_fakes.dart' as f;
 
 import '../support/test_assembler.dart';
 
-Future<AssignmentStore> setup() async {
+Future<JournalControllers> setup() async {
   TestStorageSeeder.autoSyncDisabled();
-  final store = f.makeStore(f.Session());
+  final store = f.makeControllers(f.Session());
   await store.restoreSession();
-  await store.repository.mergeAndSave([f.sample('shared')]);
+  await (store.accountSessionRepository as LocalAssignmentRepository)
+      .mergeAndSave([f.sample('shared')]);
   await store.refreshAssignments();
   return store;
 }
@@ -22,21 +23,21 @@ void main() {
   ) async {
     final store = await setup();
     addTearDown(store.dispose);
-    await store.savePersonal(
+    await store.notebook.savePersonal(
       (w) => w.withWork(
         'cx:work:1:2:shared',
         const PersonalWork(
           steps: [PersonalStep('QA step'), PersonalStep('Keep this step')],
         ),
       ),
-      store.accountEpoch,
+      store.session.accountEpoch,
     );
     final handle = tester.ensureSemantics();
     await tester.pumpWidget(
-      MaterialApp(
-        home: PersonalWorkScreen(
-          store: store,
-          assignmentId: 'cx:work:1:2:shared',
+      JournalScope(
+        data: store,
+        child: MaterialApp(
+          home: PersonalWorkScreen(assignmentId: 'cx:work:1:2:shared'),
         ),
       ),
     );
@@ -85,7 +86,9 @@ void main() {
     await tester.tap(save);
     await tester.pumpAndSettle();
     expect(
-      store.personal.work['cx:work:1:2:shared']!.steps.map((s) => s.text),
+      store.notebook.personal.work['cx:work:1:2:shared']!.steps.map(
+        (s) => s.text,
+      ),
       ['Keep this step'],
     );
   });
@@ -95,10 +98,10 @@ void main() {
       final store = await setup();
       addTearDown(store.dispose);
       await tester.pumpWidget(
-        MaterialApp(
-          home: PersonalWorkScreen(
-            store: store,
-            assignmentId: 'cx:work:1:2:shared',
+        JournalScope(
+          data: store,
+          child: MaterialApp(
+            home: PersonalWorkScreen(assignmentId: 'cx:work:1:2:shared'),
           ),
         ),
       );
@@ -120,7 +123,7 @@ void main() {
         find.descendant(of: dialog, matching: find.text('请输入不含账号信息的 HTTPS 链接')),
         findsOneWidget,
       );
-      expect(store.personal.work, isEmpty);
+      expect(store.notebook.personal.work, isEmpty);
       await tester.enterText(fields.at(1), 'https://example.com');
       await tester.tap(submit);
       await tester.pumpAndSettle();
@@ -136,7 +139,7 @@ void main() {
       await tester.tap(save);
       await tester.pumpAndSettle();
       expect(
-        store.personal.work['cx:work:1:2:shared']!.links.single.url,
+        store.notebook.personal.work['cx:work:1:2:shared']!.links.single.url,
         'https://example.com',
       );
       await tester.pump(const Duration(milliseconds: 400));
@@ -148,10 +151,10 @@ void main() {
       final store = await setup();
       addTearDown(store.dispose);
       await tester.pumpWidget(
-        MaterialApp(
-          home: PersonalWorkScreen(
-            store: store,
-            assignmentId: 'cx:work:1:2:shared',
+        JournalScope(
+          data: store,
+          child: MaterialApp(
+            home: PersonalWorkScreen(assignmentId: 'cx:work:1:2:shared'),
           ),
         ),
       );
@@ -164,7 +167,7 @@ void main() {
         find.descendant(of: dialog, matching: find.text('请填写要做的事')),
         findsOneWidget,
       );
-      expect(store.personal.work, isEmpty);
+      expect(store.notebook.personal.work, isEmpty);
       await tester.tap(find.text('取消'));
       await tester.pumpAndSettle();
       await tester.pump(const Duration(milliseconds: 400));

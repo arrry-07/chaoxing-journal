@@ -1,7 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:journal_core/journal_core.dart';
-import 'package:study_assistant_mobile/src/services/assignment_store.dart';
 import 'package:study_assistant_mobile/src/services/local_notification_service.dart';
 import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
 import '../support/test_assembler.dart';
@@ -43,7 +42,7 @@ void main() {
         'notification_details_v1': false,
       });
       final n = Notifications();
-      final s = AssignmentStore(
+      final s = JournalTestHarness.createControllers(
         sessionStore: SecureSessionStore(),
         notificationService: n,
         widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -51,11 +50,11 @@ void main() {
       addTearDown(s.dispose);
       await s.restoreSession();
       expect(n.showDetails, false);
-      expect(s.notificationPrivacyPending, true);
+      expect(s.reminders.notificationPrivacyPending, true);
       expect(n.policies, isEmpty);
       n.fail = false;
       await s.refreshAssignments();
-      expect(s.notificationPrivacyPending, false);
+      expect(s.reminders.notificationPrivacyPending, false);
       expect(n.policies, [false]);
     },
   );
@@ -64,23 +63,23 @@ void main() {
     () async {
       SharedPreferences.setMockInitialValues({'notification_details_v1': true});
       final n = Notifications()..showDetails = true;
-      final s = AssignmentStore(
+      final s = JournalTestHarness.createControllers(
         sessionStore: SecureSessionStore(),
         notificationService: n,
         widgetSnapshotService: FakeWidgetSnapshotService(),
       );
       addTearDown(s.dispose);
-      await s.saveNotificationDetails(false);
-      expect(s.notificationDetails, true);
-      expect(s.error, contains('尚未关闭'));
+      await s.reminders.saveNotificationDetails(false);
+      expect(s.reminders.notificationDetails, true);
+      expect(s.reminders.error, contains('尚未关闭'));
       final prefs = await SharedPreferences.getInstance();
       expect(prefs.getBool('notification_details_v1'), true);
       n.fail = false;
-      await s.saveNotificationDetails(false);
-      expect(s.notificationDetails, false);
+      await s.reminders.saveNotificationDetails(false);
+      expect(s.reminders.notificationDetails, false);
       expect(prefs.getBool('notification_details_v1'), false);
       expect(n.cleared, 1);
-      expect(s.error, isNull);
+      expect(s.reminders.error, isNull);
     },
   );
 
@@ -91,7 +90,7 @@ void main() {
         'notification_details_v1': false,
       });
       final firstNotifications = Notifications()..fail = false;
-      final firstStore = AssignmentStore(
+      final firstStore = JournalTestHarness.createControllers(
         sessionStore: SecureSessionStore(),
         notificationService: firstNotifications,
         widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -102,7 +101,7 @@ void main() {
 
       // Second cold start with verified hidden state must not wipe schedules again.
       final secondNotifications = Notifications()..fail = false;
-      final secondStore = AssignmentStore(
+      final secondStore = JournalTestHarness.createControllers(
         sessionStore: SecureSessionStore(),
         notificationService: secondNotifications,
         widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -113,7 +112,7 @@ void main() {
 
       // Headless background worker must not set or repeat startup privacy cleanup.
       final headlessNotifications = Notifications()..fail = false;
-      final headlessStore = AssignmentStore(
+      final headlessStore = JournalTestHarness.createControllers(
         sessionStore: SecureSessionStore(),
         notificationService: headlessNotifications,
         widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -121,12 +120,12 @@ void main() {
       );
       addTearDown(headlessStore.dispose);
       await headlessStore.restoreSession();
-      expect(headlessStore.notificationPrivacyPending, isFalse);
+      expect(headlessStore.reminders.notificationPrivacyPending, isFalse);
 
       // Turning details on and back off triggers cleanup again.
-      await secondStore.saveNotificationDetails(true);
+      await secondStore.reminders.saveNotificationDetails(true);
       secondNotifications.cleared = 0;
-      await secondStore.saveNotificationDetails(false);
+      await secondStore.reminders.saveNotificationDetails(false);
       expect(secondNotifications.cleared, 1);
     },
   );
@@ -141,7 +140,7 @@ void main() {
       final notifications = Notifications()
         ..fail = false
         ..showDetails = false;
-      final store = JournalTestHarness.createStore(
+      final store = JournalTestHarness.createControllers(
         sessionStore: FakeSecureSessionStore(),
         notificationService: notifications,
         widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -152,8 +151,8 @@ void main() {
       await store.restoreSession();
 
       expect(notifications.showDetails, isTrue);
-      expect(store.notificationDetails, isTrue);
-      expect(store.error, isNull);
+      expect(store.reminders.notificationDetails, isTrue);
+      expect(store.reminders.error, isNull);
     },
   );
 }

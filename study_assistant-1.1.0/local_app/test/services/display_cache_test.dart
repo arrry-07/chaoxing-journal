@@ -81,7 +81,7 @@ void main() {
   test(
     'store keeps its display index across status notifications and replaces it on data change',
     () {
-      final store = JournalTestHarness.createStore(
+      final store = JournalTestHarness.createControllers(
         sessionStore: SecureSessionStore(),
         notificationService: LocalNotificationService(),
         widgetSnapshotService: WidgetSnapshotService(),
@@ -100,12 +100,12 @@ void main() {
       ];
 
       store.replaceAssignmentsForTest(rows);
-      final first = store.homeDisplayIndex;
-      store.notifyListeners();
-      expect(identical(store.homeDisplayIndex, first), isTrue);
+      final first = store.home.homeDisplayIndex;
+      store.publishForTest();
+      expect(identical(store.home.homeDisplayIndex, first), isTrue);
 
       store.replaceAssignmentsForTest(List<Assignment>.of(rows));
-      expect(identical(store.homeDisplayIndex, first), isFalse);
+      expect(identical(store.home.homeDisplayIndex, first), isFalse);
     },
   );
 }

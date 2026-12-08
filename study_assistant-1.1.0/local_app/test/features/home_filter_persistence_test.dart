@@ -10,7 +10,6 @@ import 'package:study_assistant_mobile/src/app/app_shell.dart';
 import 'package:study_assistant_mobile/src/features/assignment_list_screen.dart';
 import 'package:study_assistant_mobile/src/local/local_assignment_repository.dart';
 import 'package:journal_core/journal_core.dart';
-import 'package:study_assistant_mobile/src/services/assignment_store.dart';
 import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
 import '../support/test_assembler.dart';
 
@@ -37,11 +36,12 @@ class FailingPreferences extends InMemorySharedPreferencesStore {
       : super.setValue(type, key, value);
 }
 
-AssignmentStore makeStore(Session session) => JournalTestHarness.createStore(
-  sessionStore: session,
-  notificationService: FakeNotificationService(),
-  widgetSnapshotService: FakeWidgetSnapshotService(),
-);
+JournalControllers makeStore(Session session) =>
+    JournalTestHarness.createControllers(
+      sessionStore: session,
+      notificationService: FakeNotificationService(),
+      widgetSnapshotService: FakeWidgetSnapshotService(),
+    );
 Assignment work(DateTime due) => Assignment(
   id: 'cx:work:c:k:1',
   courseName: '数学',
@@ -72,26 +72,26 @@ void main() {
       addTearDown(a.dispose);
       await a.restoreSession();
       expect(
-        await a.saveHomeFilters(
+        await a.home.saveHomeFilters(
           const HomeFilters(
             query: '数学',
             courseKey: 'c:k',
             deadline: AssignmentDeadlineFilter.notExpired,
             sortOrder: HomeSortOrder.deadlineDesc,
           ),
-          a.accountEpoch,
+          a.session.accountEpoch,
         ),
         true,
       );
       final restored = makeStore(session);
       addTearDown(restored.dispose);
       await restored.restoreSession();
-      expect(restored.homeFilters.query, '数学');
+      expect(restored.home.homeFilters.query, '数学');
       expect(
-        restored.homeFilters.deadline,
+        restored.home.homeFilters.deadline,
         AssignmentDeadlineFilter.notExpired,
       );
-      expect(restored.homeFilters.sortOrder, HomeSortOrder.deadlineDesc);
+      expect(restored.home.homeFilters.sortOrder, HomeSortOrder.deadlineDesc);
       final repo = LocalAssignmentRepository();
       expect(
         (await repo.loadHomeFilters()).sortOrder,
@@ -105,23 +105,23 @@ void main() {
       await repo.activateAccount('B');
       session.account = 'B';
       await restored.restoreSession();
-      expect(restored.homeFilters.query, '');
-      await restored.saveHomeFilters(
+      expect(restored.home.homeFilters.query, '');
+      await restored.home.saveHomeFilters(
         const HomeFilters(query: '英语', sortOrder: HomeSortOrder.courseName),
-        restored.accountEpoch,
+        restored.session.accountEpoch,
       );
       await repo.activateAccount('A');
       session.account = 'A';
       await restored.restoreSession();
-      expect(restored.homeFilters.query, '数学');
+      expect(restored.home.homeFilters.query, '数学');
       expect(
-        restored.homeFilters.deadline,
+        restored.home.homeFilters.deadline,
         AssignmentDeadlineFilter.notExpired,
       );
-      expect(restored.homeFilters.sortOrder, HomeSortOrder.deadlineDesc);
-      await restored.logout();
-      expect(restored.homeFilters.query, '');
-      expect(restored.homeFilters.sortOrder, HomeSortOrder.deadlineAsc);
+      expect(restored.home.homeFilters.sortOrder, HomeSortOrder.deadlineDesc);
+      await restored.session.logout();
+      expect(restored.home.homeFilters.query, '');
+      expect(restored.home.homeFilters.sortOrder, HomeSortOrder.deadlineAsc);
       await repo.activateAccount('B');
       expect((await repo.loadHomeFilters()).query, '');
       expect(
@@ -216,25 +216,28 @@ void main() {
     addTearDown(store.dispose);
     await store.restoreSession();
     expect(
-      await store.saveHomeFilters(
+      await store.home.saveHomeFilters(
         const HomeFilters(deadline: AssignmentDeadlineFilter.next7Days),
-        store.accountEpoch,
+        store.session.accountEpoch,
       ),
       isTrue,
     );
-    expect(store.homeFilters.deadline, AssignmentDeadlineFilter.next7Days);
+    expect(store.home.homeFilters.deadline, AssignmentDeadlineFilter.next7Days);
     final reopened = makeStore(session);
     addTearDown(reopened.dispose);
     await reopened.restoreSession();
-    expect(reopened.homeFilters.deadline, AssignmentDeadlineFilter.next7Days);
     expect(
-      await reopened.saveHomeFilters(
+      reopened.home.homeFilters.deadline,
+      AssignmentDeadlineFilter.next7Days,
+    );
+    expect(
+      await reopened.home.saveHomeFilters(
         const HomeFilters(deadline: AssignmentDeadlineFilter.all),
-        reopened.accountEpoch,
+        reopened.session.accountEpoch,
       ),
       isTrue,
     );
-    expect(reopened.homeFilters.deadline, AssignmentDeadlineFilter.all);
+    expect(reopened.home.homeFilters.deadline, AssignmentDeadlineFilter.all);
   });
 
   test(
@@ -243,24 +246,24 @@ void main() {
       final s = makeStore(Session());
       addTearDown(s.dispose);
       await s.restoreSession();
-      await s.saveHomeFilters(
+      await s.home.saveHomeFilters(
         const HomeFilters(query: '原条件', sortOrder: HomeSortOrder.courseName),
-        s.accountEpoch,
+        s.session.accountEpoch,
       );
       final prefs = await SharedPreferences.getInstance();
       SharedPreferencesStorePlatform.instance = FailingPreferences({
         for (final key in prefs.getKeys()) 'flutter.$key': prefs.get(key)!,
       });
       expect(
-        await s.saveHomeFilters(
+        await s.home.saveHomeFilters(
           const HomeFilters(query: '新条件', sortOrder: HomeSortOrder.title),
-          s.accountEpoch,
+          s.session.accountEpoch,
         ),
         false,
       );
-      expect(s.homeFilters.query, '原条件');
-      expect(s.homeFilters.sortOrder, HomeSortOrder.courseName);
-      expect(s.error, isNotNull);
+      expect(s.home.homeFilters.query, '原条件');
+      expect(s.home.homeFilters.sortOrder, HomeSortOrder.courseName);
+      expect(s.session.error, isNotNull);
       expect(
         (await LocalAssignmentRepository().loadHomeFilters()).query,
         '原条件',
@@ -278,10 +281,10 @@ void main() {
       final s = makeStore(Session());
       addTearDown(s.dispose);
       await s.restoreSession();
-      final epoch = s.accountEpoch;
-      await s.logout();
+      final epoch = s.session.accountEpoch;
+      await s.session.logout();
       expect(
-        await s.saveHomeFilters(const HomeFilters(query: 'stale'), epoch),
+        await s.home.saveHomeFilters(const HomeFilters(query: 'stale'), epoch),
         false,
       );
       final now = DateTime(2026, 11, 10, 12);
@@ -311,17 +314,18 @@ void main() {
     final s = makeStore(Session());
     addTearDown(s.dispose);
     await s.restoreSession();
-    await s.saveHomeFilters(
+    await s.home.saveHomeFilters(
       const HomeFilters(query: '原条件', courseKey: 'private:class'),
-      s.accountEpoch,
+      s.session.accountEpoch,
     );
     final prefs = await SharedPreferences.getInstance();
     SharedPreferencesStorePlatform.instance = FailingPreferences({
       for (final key in prefs.getKeys()) 'flutter.$key': prefs.get(key)!,
     });
     await t.pumpWidget(
-      MaterialApp(
-        home: Scaffold(body: AssignmentListScreen(store: s)),
+      JournalScope(
+        data: s,
+        child: MaterialApp(home: Scaffold(body: AssignmentListScreen())),
       ),
     );
     await t.pumpAndSettle();
@@ -333,8 +337,8 @@ void main() {
     await t.testTextInput.receiveAction(TextInputAction.done);
     await t.pumpAndSettle();
     expect(find.text('搜索、筛选与排序未能保存，请重试；原偏好已保留'), findsOneWidget);
-    expect(s.homeFilters.query, '原条件');
-    expect(s.homeFilters.courseKey, 'private:class');
+    expect(s.home.homeFilters.query, '原条件');
+    expect(s.home.homeFilters.courseKey, 'private:class');
     await t.pumpWidget(const SizedBox.shrink());
   });
 
@@ -352,10 +356,13 @@ void main() {
       work(DateTime.now().add(const Duration(days: 1))),
     ]);
     await tester.pumpWidget(
-      MaterialApp(
-        home: MediaQuery(
-          data: const MediaQueryData(textScaler: TextScaler.linear(2)),
-          child: Scaffold(body: AssignmentListScreen(store: store)),
+      JournalScope(
+        data: store,
+        child: MaterialApp(
+          home: MediaQuery(
+            data: const MediaQueryData(textScaler: TextScaler.linear(2)),
+            child: Scaffold(body: AssignmentListScreen()),
+          ),
         ),
       ),
     );
@@ -381,8 +388,9 @@ void main() {
     addTearDown(store.dispose);
     await store.restoreSession();
     await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(body: AssignmentListScreen(store: store)),
+      JournalScope(
+        data: store,
+        child: MaterialApp(home: Scaffold(body: AssignmentListScreen())),
       ),
     );
     await tester.tap(find.text('搜索与筛选'));
@@ -420,12 +428,11 @@ void main() {
         initialLocation: '/assignments',
         routes: [
           ShellRoute(
-            builder: (_, __, child) =>
-                AppShell(assignmentStore: s, child: child),
+            builder: (_, __, child) => AppShell(scope: s, child: child),
             routes: [
               GoRoute(
                 path: '/assignments',
-                builder: (_, __) => AssignmentListScreen(store: s),
+                builder: (_, __) => AssignmentListScreen(),
               ),
               for (final path in ['/calendar', '/stats', '/profile'])
                 GoRoute(path: path, builder: (_, __) => const SizedBox()),
@@ -444,9 +451,12 @@ void main() {
       );
       addTearDown(router.dispose);
       await t.pumpWidget(
-        MaterialApp.router(
-          theme: StudyAssistantTheme.light,
-          routerConfig: router,
+        JournalScope(
+          data: s,
+          child: MaterialApp.router(
+            theme: StudyAssistantTheme.light,
+            routerConfig: router,
+          ),
         ),
       );
       await t.pumpAndSettle();
@@ -456,7 +466,7 @@ void main() {
       await tapSheetOption(t, '未逾期');
       await tapSheetOption(t, '时间：远到近（考试按开考）');
       await tapSheetOption(t, '应用');
-      expect(s.homeFilters.sortOrder, HomeSortOrder.deadlineDesc);
+      expect(s.home.homeFilters.sortOrder, HomeSortOrder.deadlineDesc);
       expect(find.byKey(const ValueKey('current-home-sort')), findsOneWidget);
       expect(find.text('时间远到近'), findsOneWidget);
       for (final tab in ['日历', '统计', '我的']) {
@@ -465,8 +475,8 @@ void main() {
         await t.tap(find.text('首页'));
         await t.pumpAndSettle();
         expect(find.text('已筛选 (2)'), findsOneWidget);
-        expect(s.homeFilters.query, '数学');
-        expect(s.homeFilters.sortOrder, HomeSortOrder.deadlineDesc);
+        expect(s.home.homeFilters.query, '数学');
+        expect(s.home.homeFilters.sortOrder, HomeSortOrder.deadlineDesc);
       }
       unawaited(router.push('/assignments/test'));
       await t.pumpAndSettle();
@@ -474,27 +484,27 @@ void main() {
       await t.pumpAndSettle();
       await s.refreshAssignments();
       await t.pumpAndSettle();
-      expect(s.homeFilters.deadline, AssignmentDeadlineFilter.notExpired);
-      expect(s.homeFilters.sortOrder, HomeSortOrder.deadlineDesc);
+      expect(s.home.homeFilters.deadline, AssignmentDeadlineFilter.notExpired);
+      expect(s.home.homeFilters.sortOrder, HomeSortOrder.deadlineDesc);
       s.replaceAssignmentsForTest([]);
       await t.pump();
-      expect(s.homeFilters.query, '数学');
+      expect(s.home.homeFilters.query, '数学');
       await t.tap(find.byKey(const ValueKey('home-filter-pill-label')));
       await t.pumpAndSettle();
       await t.enterText(find.byType(TextField), '不保存');
       await tapSheetOption(t, '按课程');
       await tapSheetOption(t, '清空筛选');
       await tapSheetOption(t, '取消');
-      expect(s.homeFilters.query, '数学');
-      expect(s.homeFilters.deadline, AssignmentDeadlineFilter.notExpired);
-      expect(s.homeFilters.sortOrder, HomeSortOrder.deadlineDesc);
+      expect(s.home.homeFilters.query, '数学');
+      expect(s.home.homeFilters.deadline, AssignmentDeadlineFilter.notExpired);
+      expect(s.home.homeFilters.sortOrder, HomeSortOrder.deadlineDesc);
       await t.tap(find.byKey(const ValueKey('home-filter-pill-label')));
       await t.pumpAndSettle();
       await tapSheetOption(t, '清空筛选');
       await tapSheetOption(t, '应用');
-      expect(s.homeFilters.query, '');
-      expect(s.homeFilters.deadline, AssignmentDeadlineFilter.all);
-      expect(s.homeFilters.sortOrder, HomeSortOrder.deadlineDesc);
+      expect(s.home.homeFilters.query, '');
+      expect(s.home.homeFilters.deadline, AssignmentDeadlineFilter.all);
+      expect(s.home.homeFilters.sortOrder, HomeSortOrder.deadlineDesc);
       await t.pumpWidget(const SizedBox.shrink());
     },
   );
@@ -506,13 +516,14 @@ void main() {
       final s = makeStore(session);
       addTearDown(s.dispose);
       await s.restoreSession();
-      await s.saveHomeFilters(
+      await s.home.saveHomeFilters(
         const HomeFilters(sortOrder: HomeSortOrder.courseName),
-        s.accountEpoch,
+        s.session.accountEpoch,
       );
       await t.pumpWidget(
-        MaterialApp(
-          home: Scaffold(body: AssignmentListScreen(store: s)),
+        JournalScope(
+          data: s,
+          child: MaterialApp(home: Scaffold(body: AssignmentListScreen())),
         ),
       );
       await t.pumpAndSettle();
@@ -525,10 +536,10 @@ void main() {
       session.account = 'B';
       await s.restoreSession();
       await t.pumpAndSettle();
-      expect(s.homeFilters.sortOrder, HomeSortOrder.deadlineAsc);
+      expect(s.home.homeFilters.sortOrder, HomeSortOrder.deadlineAsc);
 
       await tapSheetOption(t, '应用');
-      expect(s.homeFilters.sortOrder, HomeSortOrder.deadlineAsc);
+      expect(s.home.homeFilters.sortOrder, HomeSortOrder.deadlineAsc);
 
       final repo = LocalAssignmentRepository();
       await repo.activateAccount('A');
@@ -545,7 +556,7 @@ void main() {
     (t) async {
       var now = DateTime.utc(2026, 11, 16, 2);
       final session = Session();
-      final s = JournalTestHarness.createStore(
+      final s = JournalTestHarness.createControllers(
         sessionStore: session,
         notificationService: FakeNotificationService(),
         widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -585,12 +596,12 @@ void main() {
         lastSyncedAt: now,
       );
       s.replaceAssignmentsForTest([math, englishSoon, englishLater]);
-      await s.saveHomeFilters(
+      await s.home.saveHomeFilters(
         const HomeFilters(
           courseKey: '1:1',
           deadline: AssignmentDeadlineFilter.notExpired,
         ),
-        s.accountEpoch,
+        s.session.accountEpoch,
       );
 
       final prefs = await SharedPreferences.getInstance();
@@ -598,11 +609,11 @@ void main() {
         for (final key in prefs.getKeys()) 'flutter.$key': prefs.get(key)!,
       });
       expect(
-        await s.setCourseBlockMode('1:1', CourseBlockMode.blocked),
+        await s.courses.setCourseBlockMode('1:1', CourseBlockMode.blocked),
         isTrue,
       );
-      expect(s.termCatalog.isBlocked('1:1'), isTrue);
-      expect(s.homeFilters.courseKey, '1:1');
+      expect(s.home.termCatalog.isBlocked('1:1'), isTrue);
+      expect(s.home.homeFilters.courseKey, '1:1');
 
       final updatedPrefs = await SharedPreferences.getInstance();
       SharedPreferencesStorePlatform.instance =
@@ -612,9 +623,10 @@ void main() {
           });
 
       await t.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: AssignmentListScreen(store: s, clock: () => now),
+        JournalScope(
+          data: s,
+          child: MaterialApp(
+            home: Scaffold(body: AssignmentListScreen(clock: () => now)),
           ),
         ),
       );
@@ -624,7 +636,7 @@ void main() {
       await t.pumpAndSettle();
       expect(find.text('全部课程'), findsOneWidget);
       await tapSheetOption(t, '应用');
-      expect(s.homeFilters.courseKey, isNull);
+      expect(s.home.homeFilters.courseKey, isNull);
 
       await t.tap(find.byKey(const ValueKey('home-filter-pill-label')));
       await t.pumpAndSettle();
@@ -675,13 +687,14 @@ void main() {
       final s = makeStore(session);
       addTearDown(s.dispose);
       await s.restoreSession();
-      await s.saveHomeFilters(
+      await s.home.saveHomeFilters(
         const HomeFilters(sortOrder: HomeSortOrder.courseName),
-        s.accountEpoch,
+        s.session.accountEpoch,
       );
       await t.pumpWidget(
-        MaterialApp(
-          home: Scaffold(body: AssignmentListScreen(store: s)),
+        JournalScope(
+          data: s,
+          child: MaterialApp(home: Scaffold(body: AssignmentListScreen())),
         ),
       );
       await t.pumpAndSettle();
@@ -692,13 +705,13 @@ void main() {
       await t.tap(find.byKey(const ValueKey('current-home-sort')));
       await t.pumpAndSettle();
       expect(find.text('时间：远到近'), findsNothing);
-      expect(s.homeFilters.sortOrder, HomeSortOrder.deadlineAsc);
+      expect(s.home.homeFilters.sortOrder, HomeSortOrder.deadlineAsc);
 
       // Menu opens on account A, then account switches to B before selection: neither A nor B is polluted.
       session.account = 'A';
       await s.restoreSession();
       await t.pumpAndSettle();
-      expect(s.homeFilters.sortOrder, HomeSortOrder.courseName);
+      expect(s.home.homeFilters.sortOrder, HomeSortOrder.courseName);
 
       await t.tap(find.byKey(const ValueKey('current-home-sort')));
       await t.pumpAndSettle();
@@ -707,11 +720,11 @@ void main() {
       session.account = 'B';
       await s.restoreSession();
       await t.pumpAndSettle();
-      expect(s.homeFilters.sortOrder, HomeSortOrder.deadlineAsc);
+      expect(s.home.homeFilters.sortOrder, HomeSortOrder.deadlineAsc);
 
       await t.tap(find.text('时间：远到近'));
       await t.pumpAndSettle();
-      expect(s.homeFilters.sortOrder, HomeSortOrder.deadlineAsc);
+      expect(s.home.homeFilters.sortOrder, HomeSortOrder.deadlineAsc);
 
       final repo = LocalAssignmentRepository();
       await repo.activateAccount('A');
@@ -773,15 +786,16 @@ void main() {
         lastSyncedAt: now,
       );
       s.replaceAssignmentsForTest([math1, englishSoon, englishLater]);
-      await s.saveHomeFilters(
+      await s.home.saveHomeFilters(
         const HomeFilters(deadline: AssignmentDeadlineFilter.notExpired),
-        s.accountEpoch,
+        s.session.accountEpoch,
       );
 
       await t.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: AssignmentListScreen(store: s, clock: () => now),
+        JournalScope(
+          data: s,
+          child: MaterialApp(
+            home: Scaffold(body: AssignmentListScreen(clock: () => now)),
           ),
         ),
       );
@@ -843,7 +857,7 @@ void main() {
       await t.tap(find.byKey(const ValueKey('course-option-1:1')));
       await t.pumpAndSettle();
       await tapSheetOption(t, '应用');
-      expect(s.homeFilters.courseKey, '1:1');
+      expect(s.home.homeFilters.courseKey, '1:1');
       expect(t.takeException(), isNull);
       await t.pumpWidget(const SizedBox.shrink());
     },
@@ -855,13 +869,14 @@ void main() {
       final s = makeStore(Session());
       addTearDown(s.dispose);
       await s.restoreSession();
-      await s.saveHomeFilters(
+      await s.home.saveHomeFilters(
         const HomeFilters(deadline: AssignmentDeadlineFilter.next7Days),
-        s.accountEpoch,
+        s.session.accountEpoch,
       );
       await t.pumpWidget(
-        MaterialApp(
-          home: Scaffold(body: AssignmentListScreen(store: s)),
+        JournalScope(
+          data: s,
+          child: MaterialApp(home: Scaffold(body: AssignmentListScreen())),
         ),
       );
       await t.pumpAndSettle();
@@ -886,8 +901,9 @@ void main() {
       addTearDown(s.dispose);
       await s.restoreSession();
       await t.pumpWidget(
-        MaterialApp(
-          home: Scaffold(body: AssignmentListScreen(store: s)),
+        JournalScope(
+          data: s,
+          child: MaterialApp(home: Scaffold(body: AssignmentListScreen())),
         ),
       );
       await t.pumpAndSettle();
@@ -906,12 +922,12 @@ void main() {
   );
 }
 
-class _LiveCourseStore extends AssignmentStore {
+class _LiveCourseStore extends TestJournalScope {
   _LiveCourseStore({required super.sessionStore, required super.clock})
-    : super(
+    : super.create(
         notificationService: FakeNotificationService(),
         widgetSnapshotService: FakeWidgetSnapshotService(),
       );
 
-  void emitChange() => notifyListeners();
+  void emitChange() => publishForTest();
 }

@@ -8,7 +8,6 @@ import 'package:study_assistant_mobile/src/domain/serial_operation_queue.dart';
 import 'package:study_assistant_mobile/src/domain/session/session_controller.dart';
 import 'package:study_assistant_mobile/src/local/local_assignment_repository.dart';
 import 'package:study_assistant_mobile/src/local/shared_prefs_reminder_settings_direct_writes_repository.dart';
-import 'package:study_assistant_mobile/src/services/backup_service.dart';
 
 import '../../support/test_assembler.dart';
 

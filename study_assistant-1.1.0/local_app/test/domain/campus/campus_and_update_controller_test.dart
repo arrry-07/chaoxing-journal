@@ -4,13 +4,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:journal_core/journal_core.dart';
 import 'package:journal_data/journal_data.dart';
-import 'package:study_assistant_mobile/src/domain/campus/campus_controller.dart';
-import 'package:study_assistant_mobile/src/domain/update/app_update_controller.dart';
 import 'package:study_assistant_mobile/src/platform/campus_credential_store.dart';
-import 'package:study_assistant_mobile/src/services/app_update_controller.dart'
-    as legacy_update;
-import 'package:study_assistant_mobile/src/services/app_update_service.dart';
-import 'package:study_assistant_mobile/src/services/external_link_service.dart';
 
 import '../../support/test_assembler.dart';
 
@@ -387,11 +381,11 @@ void main() {
     );
 
     test(
-      'transitional services/app_update_controller.dart persists ignored release across controller restart and keeps dialog state fresh in snapshot',
+      'createLocalAppUpdateController persists ignored release across controller restart and keeps dialog state fresh in snapshot',
       () async {
         TestStorageSeeder.empty();
         final service = _StubUpdateService();
-        final first = legacy_update.AppUpdateController(service: service);
+        final first = createLocalAppUpdateController(service: service);
         expect(await first.checkOnStartup(), isTrue);
         first.dialogIsOpen = true;
         first.hasShownDialog = true;
@@ -403,7 +397,7 @@ void main() {
         expect(first.state.hasShownDialog, isTrue);
         first.dispose();
 
-        final restarted = legacy_update.AppUpdateController(service: service);
+        final restarted = createLocalAppUpdateController(service: service);
         addTearDown(restarted.dispose);
         expect(await restarted.checkOnStartup(), isFalse);
       },

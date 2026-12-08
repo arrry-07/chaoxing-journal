@@ -60,6 +60,7 @@ export 'src/services/home_course_filter.dart';
 export 'src/services/home_manual_timeline.dart';
 export 'src/services/home_sync_presentation.dart';
 export 'src/services/home_upcoming_exam.dart';
+export 'src/services/local_record_query.dart';
 export 'src/services/notification_schedule_policy.dart';
 export 'src/services/privacy_redactor.dart';
 export 'src/services/reminder_explanation.dart';

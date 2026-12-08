@@ -10,7 +10,6 @@ import 'package:study_assistant_mobile/src/features/widgets/assignment_card.dart
 import 'package:study_assistant_mobile/src/features/widgets/home_timeline_list.dart';
 import 'package:study_assistant_mobile/src/local/local_assignment_repository.dart';
 import 'package:journal_core/journal_core.dart';
-import 'package:study_assistant_mobile/src/services/assignment_store.dart';
 import 'package:study_assistant_mobile/src/services/local_notification_service.dart';
 import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
 import 'package:study_assistant_mobile/src/services/widget_snapshot_service.dart';
@@ -19,22 +18,28 @@ import '../support/core_test_fakes.dart' as f;
 
 import '../support/test_assembler.dart';
 
-class _Store extends AssignmentStore {
+class _Store extends TestJournalScope {
   _Store()
-    : super(
+    : super.create(
         sessionStore: SecureSessionStore(),
         notificationService: LocalNotificationService(),
         widgetSnapshotService: WidgetSnapshotService(),
-      );
+      ) {
+    bindOverrides(home: _TimelineHomeView(controllers!.home, this));
+  }
+
+  void changed() => publishForTest();
+}
+
+class _TimelineHomeView extends DelegatingHomeCourseworkFeed {
+  _TimelineHomeView(super.base, this._owner) : super(pulse: _owner.pulse);
+  final _Store _owner;
 
   @override
   Future<bool> saveHomeFilters(HomeFilters next, int expectedEpoch) async {
-    homeFilters = next;
-    notifyListeners();
+    _owner.replaceHomeFiltersForTest(next);
     return true;
   }
-
-  void changed() => notifyListeners();
 }
 
 Assignment _work(
@@ -115,8 +120,9 @@ void main() {
       addTearDown(tester.view.resetDevicePixelRatio);
       addTearDown(tester.view.resetPhysicalSize);
       await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(body: AssignmentListScreen(store: store)),
+        JournalScope(
+          data: store,
+          child: MaterialApp(home: Scaffold(body: AssignmentListScreen())),
         ),
       );
 
@@ -144,7 +150,7 @@ void main() {
       };
 
       for (final entry in expected.entries) {
-        store.homeFilters = HomeFilters(sortOrder: entry.key);
+        store.replaceHomeFiltersForTest(HomeFilters(sortOrder: entry.key));
         store.changed();
         await tester.pump();
 
@@ -186,8 +192,9 @@ void main() {
       ]);
     addTearDown(store.dispose);
     await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(body: AssignmentListScreen(store: store)),
+      JournalScope(
+        data: store,
+        child: MaterialApp(home: Scaffold(body: AssignmentListScreen())),
       ),
     );
 
@@ -234,14 +241,17 @@ void main() {
         addTearDown(store.dispose);
         tester.view.physicalSize = Size(width, 900);
         await tester.pumpWidget(
-          MaterialApp(
-            builder: (context, child) => MediaQuery(
-              data: MediaQuery.of(
-                context,
-              ).copyWith(textScaler: TextScaler.linear(scale)),
-              child: child!,
+          JournalScope(
+            data: store,
+            child: MaterialApp(
+              builder: (context, child) => MediaQuery(
+                data: MediaQuery.of(
+                  context,
+                ).copyWith(textScaler: TextScaler.linear(scale)),
+                child: child!,
+              ),
+              home: Scaffold(body: AssignmentListScreen()),
             ),
-            home: Scaffold(body: AssignmentListScreen(store: store)),
           ),
         );
         await tester.pumpAndSettle();
@@ -291,8 +301,9 @@ void main() {
       tester.view.physicalSize = const Size(390, 1400);
       addTearDown(tester.view.reset);
       await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(body: AssignmentListScreen(store: store)),
+        JournalScope(
+          data: store,
+          child: MaterialApp(home: Scaffold(body: AssignmentListScreen())),
         ),
       );
 
@@ -448,12 +459,14 @@ void main() {
           due: null,
           trusted: false,
         );
-        await store.repository.activateAccount('A');
-        await store.repository.mergeAndSave([far, unknown, today]);
+        await (store.accountSessionRepository as LocalAssignmentRepository)
+            .activateAccount('A');
+        await (store.accountSessionRepository as LocalAssignmentRepository)
+            .mergeAndSave([far, unknown, today]);
         await store.restoreSession();
 
         // Single pin: no drag handle shown, left rail shows 3 lines with accent color (red reserved for overdue).
-        await store.togglePin(today);
+        await store.home.togglePin(today);
         await _mountRoutedHomeWithClock(tester, store, () => now);
         expect(find.byIcon(Icons.drag_indicator_rounded), findsNothing);
         expect(find.text('今天'), findsOneWidget);
@@ -463,8 +476,8 @@ void main() {
         expect(todayText.style?.color, JournalPalette.light.accent);
 
         // Pin two more -> auto order: today, far, unknown; drag handle appears.
-        await store.togglePin(unknown);
-        await store.togglePin(far);
+        await store.home.togglePin(unknown);
+        await store.home.togglePin(far);
         await tester.pumpAndSettle();
         expect(find.byIcon(Icons.drag_indicator_rounded), findsNWidgets(3));
 
@@ -481,9 +494,9 @@ void main() {
         await tester.tap(find.text('置顶下移'));
         await tester.pumpAndSettle();
 
-        expect(store.hasManualPinOrder, isTrue);
+        expect(store.home.hasManualPinOrder, isTrue);
         expect(topOf(far.title), lessThan(topOf(today.title)));
-        expect(store.pinnedKeys, [
+        expect(store.home.pinnedKeys, [
           far.courseTaskKey,
           today.courseTaskKey,
           unknown.courseTaskKey,
@@ -501,7 +514,7 @@ void main() {
           const Duration(milliseconds: 300),
         );
         await tester.pumpAndSettle();
-        expect(store.pinnedKeys, [
+        expect(store.home.pinnedKeys, [
           unknown.courseTaskKey,
           far.courseTaskKey,
           today.courseTaskKey,
@@ -539,14 +552,14 @@ void main() {
       addTearDown(store.dispose);
       await store.restoreSession();
       expect(
-        await store.setManualDeadline(
+        await store.home.setManualDeadline(
           futureUntrusted,
           now.add(const Duration(days: 1)),
         ),
         isTrue,
       );
       expect(
-        await store.setManualDeadline(
+        await store.home.setManualDeadline(
           pastUntrusted,
           now.subtract(const Duration(hours: 3)),
         ),
@@ -611,21 +624,21 @@ void main() {
         beforeDeadlineUtc: now.add(const Duration(days: 5)),
         afterDeadlineUtc: now.add(const Duration(days: 1)),
       );
-      store.changes = [event];
+      store.replaceChangesForTest([event]);
 
       await _mountRoutedHomeWithClock(tester, store, () => now);
       expect(find.text('时间变更'), findsOneWidget);
 
-      await store.setLocallyCompleted(work, true);
+      await store.home.setLocallyCompleted(work, true);
       await tester.pumpAndSettle();
       expect(find.text('时间变更'), findsNothing);
 
-      await store.setLocallyCompleted(work, false);
+      await store.home.setLocallyCompleted(work, false);
       await tester.pumpAndSettle();
       expect(find.text('时间变更'), findsOneWidget);
 
       expect(
-        await store.acknowledgeDeadlineAlert(event.effectiveChangeId),
+        await store.home.acknowledgeDeadlineAlert(event.effectiveChangeId),
         isTrue,
       );
       await tester.pumpAndSettle();
@@ -694,9 +707,11 @@ void main() {
 
       store
         ..replaceAssignmentsForTest([mathExam, staleNotice, otherCourseWork])
-        ..homeFilters = const HomeFilters(
-          courseKey: '1:2',
-          deadline: AssignmentDeadlineFilter.notExpired,
+        ..replaceHomeFiltersForTest(
+          const HomeFilters(
+            courseKey: '1:2',
+            deadline: AssignmentDeadlineFilter.notExpired,
+          ),
         );
 
       await _mountRoutedHomeWithClock(tester, store, () => now);
@@ -708,20 +723,23 @@ void main() {
 
       await tester.tap(find.byKey(const ValueKey('home-upcoming-exam-strip')));
       await tester.pumpAndSettle();
-      expect(store.homeFilters.type, AssignmentTypeFilter.exam);
-      expect(store.homeFilters.courseKey, '1:2');
+      expect(store.home.homeFilters.type, AssignmentTypeFilter.exam);
+      expect(store.home.homeFilters.courseKey, '1:2');
 
       // Return restores previous deadline filter + clears exam type.
       await tester.tap(find.byKey(const ValueKey('home-upcoming-exam-strip')));
       await tester.pumpAndSettle();
-      expect(store.homeFilters.type, AssignmentTypeFilter.all);
-      expect(store.homeFilters.courseKey, '1:2');
-      expect(store.homeFilters.deadline, AssignmentDeadlineFilter.notExpired);
+      expect(store.home.homeFilters.type, AssignmentTypeFilter.all);
+      expect(store.home.homeFilters.courseKey, '1:2');
+      expect(
+        store.home.homeFilters.deadline,
+        AssignmentDeadlineFilter.notExpired,
+      );
 
       // Selecting unrelated course removes the strip with zero placeholder.
-      await store.saveHomeFilters(
+      await store.home.saveHomeFilters(
         const HomeFilters(courseKey: '9:9'),
-        store.accountEpoch,
+        store.session.accountEpoch,
       );
       await tester.pumpAndSettle();
       expect(
@@ -771,12 +789,14 @@ void main() {
 
       store
         ..replaceAssignmentsForTest([mathExam, mathWork])
-        ..homeFilters = const HomeFilters(
-          query: '高数',
-          courseKey: '1:2',
-          deadline: AssignmentDeadlineFilter.notExpired,
-          type: AssignmentTypeFilter.all,
-          sortOrder: HomeSortOrder.deadlineAsc,
+        ..replaceHomeFiltersForTest(
+          const HomeFilters(
+            query: '高数',
+            courseKey: '1:2',
+            deadline: AssignmentDeadlineFilter.notExpired,
+            type: AssignmentTypeFilter.all,
+            sortOrder: HomeSortOrder.deadlineAsc,
+          ),
         );
 
       await _mountRoutedHomeWithClock(tester, store, () => now);
@@ -787,24 +807,27 @@ void main() {
 
       await tester.tap(find.byKey(const ValueKey('home-upcoming-exam-strip')));
       await tester.pumpAndSettle();
-      expect(store.homeFilters.type, AssignmentTypeFilter.exam);
-      expect(store.homeFilters.deadline, AssignmentDeadlineFilter.all);
-      expect(store.homeFilters.courseKey, '1:2');
-      expect(store.homeFilters.query, '高数');
+      expect(store.home.homeFilters.type, AssignmentTypeFilter.exam);
+      expect(store.home.homeFilters.deadline, AssignmentDeadlineFilter.all);
+      expect(store.home.homeFilters.courseKey, '1:2');
+      expect(store.home.homeFilters.query, '高数');
 
       await tester.tap(find.byKey(const ValueKey('current-home-sort')));
       await tester.pumpAndSettle();
       await tester.tap(find.text('时间：远到近'));
       await tester.pumpAndSettle();
-      expect(store.homeFilters.sortOrder, HomeSortOrder.deadlineDesc);
+      expect(store.home.homeFilters.sortOrder, HomeSortOrder.deadlineDesc);
 
       await tester.tap(find.byKey(const ValueKey('home-upcoming-exam-strip')));
       await tester.pumpAndSettle();
-      expect(store.homeFilters.type, AssignmentTypeFilter.all);
-      expect(store.homeFilters.query, '高数');
-      expect(store.homeFilters.courseKey, '1:2');
-      expect(store.homeFilters.deadline, AssignmentDeadlineFilter.notExpired);
-      expect(store.homeFilters.sortOrder, HomeSortOrder.deadlineDesc);
+      expect(store.home.homeFilters.type, AssignmentTypeFilter.all);
+      expect(store.home.homeFilters.query, '高数');
+      expect(store.home.homeFilters.courseKey, '1:2');
+      expect(
+        store.home.homeFilters.deadline,
+        AssignmentDeadlineFilter.notExpired,
+      );
+      expect(store.home.homeFilters.sortOrder, HomeSortOrder.deadlineDesc);
       expect(find.text('时间远到近'), findsOneWidget);
       expect(tester.takeException(), isNull);
     },
@@ -854,12 +877,14 @@ void main() {
 
       store
         ..replaceAssignmentsForTest([mathExam, mathWork])
-        ..homeFilters = const HomeFilters(
-          query: '高数',
-          courseKey: '1:2',
-          deadline: AssignmentDeadlineFilter.notExpired,
-          type: AssignmentTypeFilter.all,
-          sortOrder: HomeSortOrder.deadlineAsc,
+        ..replaceHomeFiltersForTest(
+          const HomeFilters(
+            query: '高数',
+            courseKey: '1:2',
+            deadline: AssignmentDeadlineFilter.notExpired,
+            type: AssignmentTypeFilter.all,
+            sortOrder: HomeSortOrder.deadlineAsc,
+          ),
         );
 
       await _mountRoutedHomeWithClock(tester, store, () => now);
@@ -869,7 +894,7 @@ void main() {
       // Enter upcoming exam view (completes normally).
       await tester.tap(find.byKey(const ValueKey('home-upcoming-exam-strip')));
       await tester.pumpAndSettle();
-      expect(store.homeFilters.type, AssignmentTypeFilter.exam);
+      expect(store.home.homeFilters.type, AssignmentTypeFilter.exam);
 
       // Block subsequent saveHomeFilters writes with Completer gates.
       store.gateWrites = true;
@@ -880,7 +905,7 @@ void main() {
       await tester.tap(find.text('时间：远到近'));
       await tester.pumpAndSettle();
       expect(store.gates, hasLength(1));
-      expect(store.homeFilters.sortOrder, HomeSortOrder.deadlineAsc);
+      expect(store.home.homeFilters.sortOrder, HomeSortOrder.deadlineAsc);
 
       // Immediately tap upcoming exam strip to exit before sort write settles.
       await tester.tap(find.byKey(const ValueKey('home-upcoming-exam-strip')));
@@ -893,11 +918,14 @@ void main() {
       store.gates[1].complete();
       await tester.pumpAndSettle();
 
-      expect(store.homeFilters.sortOrder, HomeSortOrder.deadlineDesc);
-      expect(store.homeFilters.type, AssignmentTypeFilter.all);
-      expect(store.homeFilters.query, '高数');
-      expect(store.homeFilters.courseKey, '1:2');
-      expect(store.homeFilters.deadline, AssignmentDeadlineFilter.notExpired);
+      expect(store.home.homeFilters.sortOrder, HomeSortOrder.deadlineDesc);
+      expect(store.home.homeFilters.type, AssignmentTypeFilter.all);
+      expect(store.home.homeFilters.query, '高数');
+      expect(store.home.homeFilters.courseKey, '1:2');
+      expect(
+        store.home.homeFilters.deadline,
+        AssignmentDeadlineFilter.notExpired,
+      );
       expect(find.text('时间远到近'), findsOneWidget);
       expect(tester.takeException(), isNull);
     },
@@ -906,7 +934,7 @@ void main() {
 
 Future<GoRouter> _mountRoutedHomeWithClock(
   WidgetTester tester,
-  AssignmentStore store,
+  JournalScopeData store,
   DateTime Function() clock,
 ) async {
   final router = GoRouter(
@@ -914,9 +942,7 @@ Future<GoRouter> _mountRoutedHomeWithClock(
     routes: [
       GoRoute(
         path: '/assignments',
-        builder: (_, __) => Scaffold(
-          body: AssignmentListScreen(store: store, clock: clock),
-        ),
+        builder: (_, __) => Scaffold(body: AssignmentListScreen(clock: clock)),
       ),
     ],
   );
@@ -925,51 +951,69 @@ Future<GoRouter> _mountRoutedHomeWithClock(
   tester.view.physicalSize = const Size(390, 1400);
   addTearDown(tester.view.reset);
   await tester.pumpWidget(
-    MaterialApp.router(theme: StudyAssistantTheme.light, routerConfig: router),
+    JournalScope(
+      data: store,
+      child: MaterialApp.router(
+        theme: StudyAssistantTheme.light,
+        routerConfig: router,
+      ),
+    ),
   );
   await tester.pumpAndSettle();
   return router;
 }
 
-class _PinTimelineStore extends AssignmentStore {
+class _PinTimelineStore extends TestJournalScope {
   _PinTimelineStore({required super.sessionStore, required super.clock})
-    : super(
+    : super.create(
         notificationService: f.Notifications(),
         widgetSnapshotService: f.WidgetService(),
         chaoxingClient: f.Client(),
-      );
+      ) {
+    bindOverrides(sync: _PinNoAutoSyncView(controllers!.sync, pulse: pulse));
+  }
+}
 
+class _PinNoAutoSyncView extends DelegatingSyncStatusFeed {
+  _PinNoAutoSyncView(super.base, {super.pulse});
   @override
   Future<bool> runDueAutoSync({DateTime? now}) async => false;
 }
 
 class _PendingSortStore extends _PinTimelineStore {
-  _PendingSortStore({required super.sessionStore, required super.clock});
+  _PendingSortStore({required super.sessionStore, required super.clock}) {
+    bindOverrides(home: _PendingSortHomeView(controllers!.home, this));
+  }
 
   bool gateWrites = false;
   final List<Completer<void>> gates = <Completer<void>>[];
+}
+
+class _PendingSortHomeView extends DelegatingHomeCourseworkFeed {
+  _PendingSortHomeView(super.base, this._owner) : super(pulse: _owner.pulse);
+  final _PendingSortStore _owner;
 
   @override
   Future<bool> saveHomeFilters(HomeFilters next, int expectedEpoch) async {
-    if (gateWrites) {
+    if (_owner.gateWrites) {
       final gate = Completer<void>();
-      gates.add(gate);
+      _owner.gates.add(gate);
       await gate.future;
     }
-    return super.saveHomeFilters(next, expectedEpoch);
+    return base.saveHomeFilters(next, expectedEpoch);
   }
 }
 
 Future<GoRouter> _mountRoutedHome(
   WidgetTester tester,
-  AssignmentStore store,
+  JournalScopeData store,
 ) async {
   final router = GoRouter(
     initialLocation: '/assignments',
     routes: [
       GoRoute(
         path: '/assignments',
-        builder: (_, __) => Scaffold(body: AssignmentListScreen(store: store)),
+        builder: (_, __) => Scaffold(body: AssignmentListScreen()),
       ),
     ],
   );
@@ -977,7 +1021,12 @@ Future<GoRouter> _mountRoutedHome(
   tester.view.devicePixelRatio = 1;
   tester.view.physicalSize = const Size(390, 1400);
   addTearDown(tester.view.reset);
-  await tester.pumpWidget(MaterialApp.router(routerConfig: router));
+  await tester.pumpWidget(
+    JournalScope(
+      data: store,
+      child: MaterialApp.router(routerConfig: router),
+    ),
+  );
   await tester.pumpAndSettle();
   return router;
 }

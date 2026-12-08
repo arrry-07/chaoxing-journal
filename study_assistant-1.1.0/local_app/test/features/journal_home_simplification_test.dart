@@ -1,32 +1,61 @@
 import 'package:flutter/material.dart';
+import '../support/test_assembler.dart';
 import 'package:journal_core/journal_core.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:study_assistant_mobile/src/app/app_shell.dart';
 import 'package:study_assistant_mobile/src/features/assignment_list_screen.dart';
 import 'package:study_assistant_mobile/src/features/widgets/assignment_card.dart';
 import 'package:study_assistant_mobile/src/features/widgets/home_timeline_list.dart';
-import 'package:study_assistant_mobile/src/services/assignment_store.dart';
 import 'package:study_assistant_mobile/src/services/local_notification_service.dart';
 import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
 import 'package:study_assistant_mobile/src/services/widget_snapshot_service.dart';
 
-class _Store extends AssignmentStore {
+class _Store extends TestJournalScope {
   _Store({this.authenticated = false})
-    : super(
+    : super.create(
         sessionStore: SecureSessionStore(),
         notificationService: LocalNotificationService(),
         widgetSnapshotService: WidgetSnapshotService(),
-      );
+      ) {
+    bindOverrides(
+      session: _SimpleSessionView(controllers!.session, this),
+      home: _SimpleHomeView(controllers!.home, this),
+      sync: _SimpleSyncView(controllers!.sync, this),
+    );
+  }
   final bool authenticated;
   int calls = 0;
   String? warning;
+}
+
+class _SimpleSessionView extends DelegatingSessionAuthActions {
+  _SimpleSessionView(super.base, this._owner) : super(pulse: _owner.pulse);
+  final _Store _owner;
   @override
-  bool get isAuthenticated => authenticated;
+  bool get isAuthenticated => _owner.authenticated;
   @override
-  String? get error => warning ?? super.error;
+  String? get error => _owner.warning ?? base.error;
+}
+
+class _SimpleHomeView extends DelegatingHomeCourseworkFeed {
+  _SimpleHomeView(super.base, this._owner) : super(pulse: _owner.pulse);
+  final _Store _owner;
+  @override
+  bool get isAuthenticated => _owner.authenticated;
+  @override
+  String? get error => _owner.warning ?? base.error;
+}
+
+class _SimpleSyncView extends DelegatingSyncStatusFeed {
+  _SimpleSyncView(super.base, this._owner) : super(pulse: _owner.pulse);
+  final _Store _owner;
+  @override
+  bool get isAuthenticated => _owner.authenticated;
+  @override
+  String? get error => _owner.warning ?? base.error;
   @override
   Future<void> syncAssignments() async {
-    calls++;
+    _owner.calls++;
   }
 }
 
@@ -37,12 +66,13 @@ void main() {
     t,
   ) async {
     final s = _Store()
-      ..syncReport = const SyncReport(phase: SyncPhase.success)
+      ..replaceSyncReportForTest(const SyncReport(phase: SyncPhase.success))
       ..warning = '提醒权限需要处理';
     addTearDown(s.dispose);
     await t.pumpWidget(
-      MaterialApp(
-        home: Scaffold(body: AssignmentListScreen(store: s)),
+      JournalScope(
+        data: s,
+        child: MaterialApp(home: Scaffold(body: AssignmentListScreen())),
       ),
     );
     await t.tap(find.byTooltip('刷新作业'));
@@ -77,9 +107,12 @@ void main() {
         ]);
       addTearDown(s.dispose);
       await t.pumpWidget(
-        MaterialApp(
-          theme: StudyAssistantTheme.light,
-          home: Scaffold(body: AssignmentListScreen(store: s)),
+        JournalScope(
+          data: s,
+          child: MaterialApp(
+            theme: StudyAssistantTheme.light,
+            home: Scaffold(body: AssignmentListScreen()),
+          ),
         ),
       );
       expect(find.byType(RefreshIndicator), findsOneWidget);
@@ -94,7 +127,10 @@ void main() {
         '下一份作业',
       );
       expect(
-        AssignmentQuery.nextActionable(s.courseAssignments, now: now)?.title,
+        AssignmentQuery.nextActionable(
+          s.home.courseAssignments,
+          now: now,
+        )?.title,
         '下一份作业',
       );
       final list = find.byType(Scrollable).first;
@@ -120,8 +156,9 @@ void main() {
     final s = _Store();
     addTearDown(s.dispose);
     await t.pumpWidget(
-      MaterialApp(
-        home: Scaffold(body: AssignmentListScreen(store: s)),
+      JournalScope(
+        data: s,
+        child: MaterialApp(home: Scaffold(body: AssignmentListScreen())),
       ),
     );
     await t.drag(find.byType(CustomScrollView), const Offset(0, 350));

@@ -1101,6 +1101,12 @@ class SessionController extends ChangeNotifier implements SessionReadPort {
         syncContextNotifierOnly();
       });
 
+  Future<BackupSnapshot> createBackupSnapshot(String account) =>
+      _accountSessionRepository.createBackupSnapshot(account);
+
+  Future<void> validateBackupOwner(BackupSnapshot snapshot, String account) =>
+      _accountSessionRepository.validateBackupOwner(snapshot, account);
+
   Future<bool> restoreLocalBackup(BackupSnapshot snapshot) async {
     final generation = _epoch;
     final currentAccount = AssignmentSessionCoordinator.backupRestoreAccount(

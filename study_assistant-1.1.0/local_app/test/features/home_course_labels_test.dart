@@ -4,7 +4,6 @@ import 'package:study_assistant_mobile/src/app/app_shell.dart';
 import 'package:study_assistant_mobile/src/features/assignment_list_screen.dart';
 import 'package:study_assistant_mobile/src/local/local_assignment_repository.dart';
 import 'package:journal_core/journal_core.dart';
-import 'package:study_assistant_mobile/src/services/assignment_store.dart';
 import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
 import '../support/test_assembler.dart';
 
@@ -22,27 +21,52 @@ class _Session extends SecureSessionStore {
   }
 }
 
-class _Store extends AssignmentStore {
+class _Store extends TestJournalScope {
   _Store({this.catalog = const []})
-    : super(
+    : super.create(
         sessionStore: _Session(),
         notificationService: FakeNotificationService(),
         widgetSnapshotService: FakeWidgetSnapshotService(),
-      );
+      ) {
+    bindOverrides(
+      home: _LabelsHomeView(controllers!.home, this),
+      courses: _LabelsCoursesView(controllers!.courses, this),
+      notebook: _LabelsNotebookView(controllers!.notebook, this),
+    );
+  }
 
   final List<CourseRef> catalog;
   int saveCalls = 0;
+}
+
+class _LabelsHomeView extends DelegatingHomeCourseworkFeed {
+  _LabelsHomeView(super.base, this._owner) : super(pulse: _owner.pulse);
+  final _Store _owner;
 
   @override
-  List<CourseRef> get courses => List.unmodifiable(catalog);
-
+  List<CourseRef> get courses => List<CourseRef>.unmodifiable(_owner.catalog);
   @override
   Future<bool> saveHomeFilters(HomeFilters next, int expectedEpoch) async {
-    saveCalls++;
-    homeFilters = next;
-    notifyListeners();
+    _owner.saveCalls++;
+    _owner.replaceHomeFiltersForTest(next);
     return true;
   }
+}
+
+class _LabelsCoursesView extends DelegatingCourseCatalogActions {
+  _LabelsCoursesView(super.base, this._owner) : super(pulse: _owner.pulse);
+  final _Store _owner;
+
+  @override
+  List<CourseRef> get courses => List<CourseRef>.unmodifiable(_owner.catalog);
+}
+
+class _LabelsNotebookView extends DelegatingManualNotebookActions {
+  _LabelsNotebookView(super.base, this._owner) : super(pulse: _owner.pulse);
+  final _Store _owner;
+
+  @override
+  List<CourseRef> get courses => List<CourseRef>.unmodifiable(_owner.catalog);
 }
 
 Assignment _work({
@@ -96,11 +120,14 @@ Future<void> _pump(
   addTearDown(tester.view.resetPhysicalSize);
   addTearDown(tester.view.resetDevicePixelRatio);
   await tester.pumpWidget(
-    MaterialApp(
-      theme: StudyAssistantTheme.light,
-      home: MediaQuery(
-        data: MediaQueryData(textScaler: TextScaler.linear(scale)),
-        child: Scaffold(body: AssignmentListScreen(store: store)),
+    JournalScope(
+      data: store,
+      child: MaterialApp(
+        theme: StudyAssistantTheme.light,
+        home: MediaQuery(
+          data: MediaQueryData(textScaler: TextScaler.linear(scale)),
+          child: Scaffold(body: AssignmentListScreen()),
+        ),
       ),
     ),
   );
@@ -183,9 +210,11 @@ void main() {
     tester,
   ) async {
     final store = _Store(catalog: _sameNameCatalog())
-      ..homeFilters = const HomeFilters(
-        courseKey: '2:k2',
-        sortOrder: HomeSortOrder.deadlineDesc,
+      ..replaceHomeFiltersForTest(
+        const HomeFilters(
+          courseKey: '2:k2',
+          sortOrder: HomeSortOrder.deadlineDesc,
+        ),
       )
       ..replaceAssignmentsForTest([
         _work(workId: 'w', courseId: '1', classId: 'k1'),
@@ -226,8 +255,8 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('应用'));
     await tester.pumpAndSettle();
-    expect(store.homeFilters.courseKey, '1:k1');
-    expect(store.homeFilters.sortOrder, HomeSortOrder.deadlineDesc);
+    expect(store.home.homeFilters.courseKey, '1:k1');
+    expect(store.home.homeFilters.sortOrder, HomeSortOrder.deadlineDesc);
     expect(find.text('课程：同名课程 · 班级 k1'), findsOneWidget);
   });
 
@@ -235,9 +264,11 @@ void main() {
     tester,
   ) async {
     final store = _Store(catalog: _sameNameCatalog())
-      ..homeFilters = const HomeFilters(
-        courseKey: '3:k3',
-        sortOrder: HomeSortOrder.deadlineDesc,
+      ..replaceHomeFiltersForTest(
+        const HomeFilters(
+          courseKey: '3:k3',
+          sortOrder: HomeSortOrder.deadlineDesc,
+        ),
       )
       ..replaceAssignmentsForTest([
         _work(workId: 'w', courseId: '1', classId: 'k1'),
@@ -252,14 +283,14 @@ void main() {
 
     await tester.tap(find.text('查看全部课程'));
     await tester.pumpAndSettle();
-    expect(store.homeFilters.courseKey, isNull);
-    expect(store.homeFilters.sortOrder, HomeSortOrder.deadlineDesc);
+    expect(store.home.homeFilters.courseKey, isNull);
+    expect(store.home.homeFilters.sortOrder, HomeSortOrder.deadlineDesc);
     expect(find.text('这门课暂无作业和考试'), findsNothing);
   });
 
   testWidgets('course filter row clears the selection inline', (tester) async {
     final store = _Store(catalog: _sameNameCatalog())
-      ..homeFilters = const HomeFilters(courseKey: '1:k1')
+      ..replaceHomeFiltersForTest(const HomeFilters(courseKey: '1:k1'))
       ..replaceAssignmentsForTest([
         _work(workId: 'w', courseId: '1', classId: 'k1'),
       ]);
@@ -287,7 +318,7 @@ void main() {
     expect(clear, findsNothing);
     await tester.tap(find.text('应用'));
     await tester.pumpAndSettle();
-    expect(store.homeFilters.courseKey, isNull);
+    expect(store.home.homeFilters.courseKey, isNull);
   });
 
   testWidgets('long course names truncate on one line at 320dp and 2x', (
@@ -301,7 +332,7 @@ void main() {
               CourseRef(courseId: '2', clazzId: 'k2', name: longName),
             ],
           )
-          ..homeFilters = const HomeFilters(courseKey: '1:k1')
+          ..replaceHomeFiltersForTest(const HomeFilters(courseKey: '1:k1'))
           ..replaceAssignmentsForTest([
             _work(
               workId: 'w',
@@ -343,7 +374,7 @@ void main() {
         'A',
       );
 
-      AssignmentStore makeStore() => JournalTestHarness.createStore(
+      JournalControllers makeStore() => JournalTestHarness.createControllers(
         sessionStore: session,
         notificationService: FakeNotificationService(),
         widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -355,15 +386,15 @@ void main() {
       first.replaceAssignmentsForTest([
         _work(workId: 'w', courseId: '1', classId: 'k1'),
       ]);
-      List<String> labelsOf(AssignmentStore store) =>
+      List<String> labelsOf(JournalScopeData store) =>
           buildHomeCourseFilterOptions(
-            assignments: store.homeDisplayAssignments,
-            catalog: store.courses,
-            records: store.assignments,
-            selectedCourseKey: store.homeFilters.courseKey,
+            assignments: store.home.homeDisplayAssignments,
+            catalog: store.courses.courses,
+            records: store.home.assignments,
+            selectedCourseKey: store.home.homeFilters.courseKey,
           ).map((option) => option.label).toList();
       expect(labelsOf(first), ['同名课程 · 班级 k1']);
-      expect(first.homeFilters.sortOrder, HomeSortOrder.courseName);
+      expect(first.home.homeFilters.sortOrder, HomeSortOrder.courseName);
 
       final restarted = makeStore();
       addTearDown(restarted.dispose);
@@ -372,13 +403,13 @@ void main() {
         _work(workId: 'w', courseId: '1', classId: 'k1'),
       ]);
       expect(labelsOf(restarted), ['同名课程 · 班级 k1']);
-      expect(restarted.homeFilters.courseKey, '1:k1');
+      expect(restarted.home.homeFilters.courseKey, '1:k1');
 
       session.account = 'B';
       await restarted.restoreSession();
-      expect(restarted.courses, isEmpty);
-      expect(restarted.homeFilters.courseKey, isNull);
-      expect(restarted.homeFilters.sortOrder, HomeSortOrder.deadlineAsc);
+      expect(restarted.courses.courses, isEmpty);
+      expect(restarted.home.homeFilters.courseKey, isNull);
+      expect(restarted.home.homeFilters.sortOrder, HomeSortOrder.deadlineAsc);
 
       session.account = 'A';
       await restarted.restoreSession();
@@ -386,7 +417,7 @@ void main() {
         _work(workId: 'w', courseId: '1', classId: 'k1'),
       ]);
       expect(labelsOf(restarted), ['同名课程 · 班级 k1']);
-      expect(restarted.homeFilters.courseKey, '1:k1');
+      expect(restarted.home.homeFilters.courseKey, '1:k1');
     },
   );
 
@@ -506,10 +537,11 @@ void main() {
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
       await tester.pumpWidget(
-        MaterialApp(
-          theme: StudyAssistantTheme.light,
-          home: Scaffold(
-            body: AssignmentListScreen(store: store, clock: () => now),
+        JournalScope(
+          data: store,
+          child: MaterialApp(
+            theme: StudyAssistantTheme.light,
+            home: Scaffold(body: AssignmentListScreen(clock: () => now)),
           ),
         ),
       );
@@ -567,10 +599,11 @@ void main() {
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
       await tester.pumpWidget(
-        MaterialApp(
-          theme: StudyAssistantTheme.light,
-          home: Scaffold(
-            body: AssignmentListScreen(store: store, clock: () => now),
+        JournalScope(
+          data: store,
+          child: MaterialApp(
+            theme: StudyAssistantTheme.light,
+            home: Scaffold(body: AssignmentListScreen(clock: () => now)),
           ),
         ),
       );

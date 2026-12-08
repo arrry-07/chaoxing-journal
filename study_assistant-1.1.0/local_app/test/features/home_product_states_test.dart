@@ -5,14 +5,13 @@ import 'package:study_assistant_mobile/src/features/help_feedback_screen.dart';
 import 'package:study_assistant_mobile/src/features/open_source_screen.dart';
 import 'package:study_assistant_mobile/src/features/widgets/update_dialog.dart';
 import 'package:journal_core/journal_core.dart';
-import 'package:study_assistant_mobile/src/services/assignment_store.dart';
 import 'package:study_assistant_mobile/src/services/local_notification_service.dart';
 import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
 import 'package:study_assistant_mobile/src/services/widget_snapshot_service.dart';
 import '../support/test_assembler.dart';
 
 void main() {
-  AssignmentStore store() => JournalTestHarness.createStore(
+  JournalControllers store() => JournalTestHarness.createControllers(
     sessionStore: SecureSessionStore(),
     notificationService: LocalNotificationService(),
     widgetSnapshotService: WidgetSnapshotService(),
@@ -20,11 +19,13 @@ void main() {
   testWidgets('failed first sync never claims cached or empty success', (
     t,
   ) async {
-    final s = store()..syncReport = const SyncReport(phase: SyncPhase.failed);
+    final s = store()
+      ..replaceSyncReportForTest(const SyncReport(phase: SyncPhase.failed));
     addTearDown(s.dispose);
     await t.pumpWidget(
-      MaterialApp(
-        home: Scaffold(body: AssignmentListScreen(store: s)),
+      JournalScope(
+        data: s,
+        child: MaterialApp(home: Scaffold(body: AssignmentListScreen())),
       ),
     );
     expect(find.text('本次尚未取得作业，请刷新后继续。'), findsOneWidget);
@@ -42,8 +43,9 @@ void main() {
       ),
     ]);
     await t.pumpWidget(
-      MaterialApp(
-        home: Scaffold(body: AssignmentListScreen(store: s)),
+      JournalScope(
+        data: s,
+        child: MaterialApp(home: Scaffold(body: AssignmentListScreen())),
       ),
     );
     expect(find.text('查看全部本地记录'), findsOneWidget);

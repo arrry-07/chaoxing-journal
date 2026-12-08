@@ -24,7 +24,7 @@ void main() {
       t.view.physicalSize = const Size(320, 720);
       addTearDown(t.view.resetDevicePixelRatio);
       addTearDown(t.view.resetPhysicalSize);
-      final store = JournalTestHarness.createStore(
+      final store = JournalTestHarness.createControllers(
         sessionStore: SecureSessionStore(),
         notificationService: LocalNotificationService(),
         widgetSnapshotService: WidgetSnapshotService(),
@@ -50,30 +50,31 @@ void main() {
       ]);
       Future<void> show(Widget page) async {
         await t.pumpWidget(
-          MaterialApp(
-            home: MediaQuery(
-              data: const MediaQueryData(textScaler: TextScaler.linear(1.8)),
-              child: Scaffold(body: page),
+          JournalScope(
+            data: store,
+            child: MaterialApp(
+              home: MediaQuery(
+                data: const MediaQueryData(textScaler: TextScaler.linear(1.8)),
+                child: Scaffold(body: page),
+              ),
             ),
           ),
         );
         await t.pumpAndSettle();
       }
 
-      await show(AssignmentListScreen(store: store));
+      await show(AssignmentListScreen());
       expect(find.text('下一份要交'), findsNothing);
       await t.scrollUntilVisible(find.text(title), 150);
       await t.pumpAndSettle();
       expect(find.text(title), findsOneWidget);
       expect(find.textContaining('已退回'), findsOneWidget);
       expect(t.takeException(), isNull);
-      await show(
-        AssignmentDetailScreen(store: store, assignmentId: 'cx:work:1:2:task'),
-      );
+      await show(AssignmentDetailScreen(assignmentId: 'cx:work:1:2:task'));
       expect(find.text('无截止日期'), findsOneWidget);
       expect(find.textContaining('已退回'), findsOneWidget);
       expect(t.takeException(), isNull);
-      await show(CalendarScreen(store: store));
+      await show(CalendarScreen());
       await t.scrollUntilVisible(
         find.text('所选范围没有已知日期的课业'),
         180,
@@ -82,7 +83,7 @@ void main() {
       expect(find.text('所选范围没有已知日期的课业'), findsOneWidget);
       expect(find.text(title), findsNothing);
       expect(t.takeException(), isNull);
-      await show(StatsScreen(store: store));
+      await show(StatsScreen());
       expect(
         find.descendant(
           of: find.byKey(const ValueKey('stats-overview-card')),
@@ -98,14 +99,12 @@ void main() {
           deadlineReadFailed: true,
         ),
       ]);
-      await show(AssignmentListScreen(store: store));
+      await show(AssignmentListScreen());
       await t.scrollUntilVisible(find.textContaining('截止时间为上次读取记录'), 150);
       expect(find.textContaining('截止时间为上次读取记录'), findsWidgets);
-      await show(
-        AssignmentDetailScreen(store: store, assignmentId: 'cx:work:1:2:task'),
-      );
+      await show(AssignmentDetailScreen(assignmentId: 'cx:work:1:2:task'));
       expect(find.textContaining('截止时间为上次读取记录'), findsOneWidget);
-      await show(CalendarScreen(store: store));
+      await show(CalendarScreen());
       expect(find.text(title), findsNothing);
     },
   );

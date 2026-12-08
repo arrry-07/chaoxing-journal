@@ -5,10 +5,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:study_assistant_mobile/src/local/local_assignment_repository.dart';
 import 'package:journal_core/journal_core.dart';
-import 'package:study_assistant_mobile/src/services/assignment_store.dart';
-import 'package:study_assistant_mobile/src/services/manual_attachment_service.dart';
 
 import '../support/core_test_fakes.dart' as core;
+import '../support/test_assembler.dart';
 
 ManualAttachment _att(String id, {String kind = ManualAttachment.kindImage}) =>
     ManualAttachment(
@@ -212,7 +211,7 @@ void main() {
     );
   });
 
-  group('AssignmentStore attachment lifecycle cleanup', () {
+  group('JournalControllers attachment lifecycle cleanup', () {
     test(
       'saveNotebook deletes only unreferenced files, skips on stale failure, and cleans up on logout and account switch',
       () async {
@@ -223,7 +222,7 @@ void main() {
         final client = core.Client();
         final repo = _StaleSaveRepo();
         final attachments = _RecordingAttachmentService();
-        final store = AssignmentStore(
+        final store = JournalTestHarness.createControllers(
           sessionStore: session,
           notificationService: core.Notifications(),
           widgetSnapshotService: core.WidgetService(),
@@ -240,7 +239,7 @@ void main() {
 
         // Add entry with 3 attachments.
         expect(
-          await store.saveNotebook(
+          await store.notebook.saveNotebook(
             (_) => StudyNotebook(
               entries: [
                 ManualEntry(
@@ -251,7 +250,7 @@ void main() {
                 ),
               ],
             ),
-            store.accountEpoch,
+            store.session.accountEpoch,
           ),
           isTrue,
         );
@@ -259,11 +258,11 @@ void main() {
 
         // Remove img2 while keeping img1 and file1.
         expect(
-          await store.saveNotebook(
+          await store.notebook.saveNotebook(
             (n) => n.withEntries([
               n.entries.single.copyWith(attachments: [img1, file1]),
             ]),
-            store.accountEpoch,
+            store.session.accountEpoch,
           ),
           isTrue,
         );
@@ -274,15 +273,21 @@ void main() {
         // Stale failure on delete must NOT clean existing files.
         repo.failNextNotebookSave = true;
         expect(
-          await store.saveNotebook((_) => StudyNotebook(), store.accountEpoch),
+          await store.notebook.saveNotebook(
+            (_) => StudyNotebook(),
+            store.session.accountEpoch,
+          ),
           isFalse,
         );
-        expect(store.notebook.entries, hasLength(1));
+        expect(store.notebook.notebook.entries, hasLength(1));
         expect(attachments.deletedBatches, hasLength(1));
 
         // Actual delete of entry cleans remaining img1 & doc1.
         expect(
-          await store.saveNotebook((_) => StudyNotebook(), store.accountEpoch),
+          await store.notebook.saveNotebook(
+            (_) => StudyNotebook(),
+            store.session.accountEpoch,
+          ),
           isTrue,
         );
         expect(attachments.deletedBatches.last, [
@@ -292,7 +297,7 @@ void main() {
 
         // Re-login same account must NOT delete all attachments.
         client.cookieOwner = 'A';
-        await store.loginChaoxing(
+        await store.session.loginChaoxing(
           account: 'A',
           password: 'pw',
           agreementAccepted: true,
@@ -300,7 +305,7 @@ void main() {
         expect(attachments.deleteAllCount, 0);
 
         // Switching to account B cleans all attachments.
-        await store.loginChaoxing(
+        await store.session.loginChaoxing(
           account: 'B',
           password: 'pw',
           agreementAccepted: true,
@@ -308,15 +313,15 @@ void main() {
         expect(attachments.deleteAllCount, 1);
 
         // Logout also cleans all attachments.
-        await store.logout();
+        await store.session.logout();
         expect(attachments.deleteAllCount, 2);
 
         // Even if deleteAll throws, logout still completes cleanly.
         attachments.throwOnDelete = true;
         session.account = 'C';
         await store.restoreSession();
-        await store.logout();
-        expect(store.isAuthenticated, isFalse);
+        await store.session.logout();
+        expect(store.session.isAuthenticated, isFalse);
       },
     );
   });

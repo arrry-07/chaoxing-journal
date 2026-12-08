@@ -1,11 +1,10 @@
 import 'dart:async';
+import 'package:study_assistant_mobile/src/local/local_assignment_repository.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:study_assistant_mobile/src/features/backup_screen.dart';
 import 'package:journal_core/journal_core.dart';
-import 'package:study_assistant_mobile/src/services/assignment_store.dart';
-import 'package:study_assistant_mobile/src/services/backup_service.dart';
 import 'package:study_assistant_mobile/src/services/local_notification_service.dart';
 import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
 import 'package:study_assistant_mobile/src/services/widget_snapshot_service.dart';
@@ -19,13 +18,17 @@ void main() {
       TestStorageSeeder.empty();
       final store = _Store();
       addTearDown(store.dispose);
-      await store.repository.activateAccount('alice');
-      final snapshot = await store.repository.createBackupSnapshot('alice');
+      await (store.accountSessionRepository as LocalAssignmentRepository)
+          .activateAccount('alice');
+      final snapshot =
+          await (store.accountSessionRepository as LocalAssignmentRepository)
+              .createBackupSnapshot('alice');
       final prefs = await SharedPreferences.getInstance();
       final before = {for (final k in prefs.getKeys()) k: prefs.get(k)};
       await t.pumpWidget(
-        MaterialApp(
-          home: BackupScreen(store: store, service: _Service(snapshot)),
+        JournalScope(
+          data: store,
+          child: MaterialApp(home: BackupScreen(service: _Service(snapshot))),
         ),
       );
       await t.enterText(find.byType(TextField).first, 'password');
@@ -60,8 +63,9 @@ void main() {
     addTearDown(store.dispose);
     final service = _PendingService();
     await t.pumpWidget(
-      MaterialApp(
-        home: BackupScreen(store: store, service: service),
+      JournalScope(
+        data: store,
+        child: MaterialApp(home: BackupScreen(service: service)),
       ),
     );
     await t.enterText(find.byType(TextField).first, 'password');
@@ -77,11 +81,15 @@ void main() {
     TestStorageSeeder.empty();
     final store = _Store();
     addTearDown(store.dispose);
-    await store.repository.activateAccount('alice');
-    final snapshot = await store.repository.createBackupSnapshot('alice');
+    await (store.accountSessionRepository as LocalAssignmentRepository)
+        .activateAccount('alice');
+    final snapshot =
+        await (store.accountSessionRepository as LocalAssignmentRepository)
+            .createBackupSnapshot('alice');
     await t.pumpWidget(
-      MaterialApp(
-        home: BackupScreen(store: store, service: _Service(snapshot)),
+      JournalScope(
+        data: store,
+        child: MaterialApp(home: BackupScreen(service: _Service(snapshot))),
       ),
     );
     await t.enterText(find.byType(TextField).first, 'password');
@@ -100,13 +108,15 @@ void main() {
     TestStorageSeeder.empty();
     final store = _Store();
     addTearDown(store.dispose);
-    await store.repository.activateAccount('alice');
+    await (store.accountSessionRepository as LocalAssignmentRepository)
+        .activateAccount('alice');
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString('personal_workspace_v1', '{personal-broken');
     final service = _ExportService();
     await t.pumpWidget(
-      MaterialApp(
-        home: BackupScreen(store: store, service: service),
+      JournalScope(
+        data: store,
+        child: MaterialApp(home: BackupScreen(service: service)),
       ),
     );
     await t.enterText(find.byType(TextField).at(0), 'password');
@@ -139,8 +149,9 @@ void main() {
       addTearDown(store.dispose);
       final pendingService = _PendingService();
       await t.pumpWidget(
-        MaterialApp(
-          home: BackupScreen(store: store, service: pendingService),
+        JournalScope(
+          data: store,
+          child: MaterialApp(home: BackupScreen(service: pendingService)),
         ),
       );
       await t.enterText(find.byType(TextField).at(0), 'pass1234');
@@ -162,27 +173,36 @@ void main() {
   );
 }
 
-class _Store extends AssignmentStore {
+class _Store extends TestJournalScope {
   _Store()
-    : super(
+    : super.create(
         sessionStore: SecureSessionStore(),
         notificationService: LocalNotificationService(),
         widgetSnapshotService: WidgetSnapshotService(),
-      );
-  int restores = 0;
-  String activeAccount = 'alice';
-  void changeAccount(String account) {
-    activeAccount = account;
-    notifyListeners();
+      ) {
+    bindOverrides(session: _BackupSessionView(controllers!.session, this));
   }
 
+  int restores = 0;
+  String activeAccount = 'alice';
+
+  void changeAccount(String account) {
+    activeAccount = account;
+    publishForTest();
+  }
+}
+
+class _BackupSessionView extends DelegatingSessionAuthActions {
+  _BackupSessionView(super.base, this._owner) : super(pulse: _owner.pulse);
+  final _Store _owner;
+
   @override
-  String? get account => activeAccount;
+  String? get account => _owner.activeAccount;
   @override
   bool get isAuthenticated => true;
   @override
   Future<bool> restoreLocalBackup(BackupSnapshot snapshot) async {
-    restores++;
+    _owner.restores++;
     return false;
   }
 }

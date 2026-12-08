@@ -11,7 +11,6 @@ import 'package:study_assistant_mobile/src/features/login_screen.dart';
 import 'package:study_assistant_mobile/src/features/profile_screen.dart';
 import 'package:study_assistant_mobile/src/features/stats_screen.dart';
 import 'package:journal_core/journal_core.dart';
-import 'package:study_assistant_mobile/src/services/assignment_store.dart';
 import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
 import 'package:study_assistant_mobile/main.dart';
 
@@ -19,20 +18,32 @@ import '../support/test_assembler.dart';
 
 class _Session extends SecureSessionStore {}
 
-class _Store extends AssignmentStore {
-  _Store()
-    : super(
-        sessionStore: _Session(),
-        notificationService: FakeNotificationService(),
-        widgetSnapshotService: FakeWidgetSnapshotService(),
-      );
+class _AuthSession extends DelegatingSessionAuthActions {
+  _AuthSession(super.base, {this.authenticated = false});
+  bool authenticated;
+
+  @override
+  bool get isAuthenticated => authenticated;
+}
+
+class _NoAutoSync extends DelegatingSyncStatusFeed {
+  _NoAutoSync(super.base);
 
   @override
   Future<bool> runDueAutoSync({DateTime? now}) async => false;
+}
 
-  bool authenticated = false;
-  @override
-  bool get isAuthenticated => authenticated;
+TestJournalScope _buildScope({bool authenticated = false}) {
+  final controllers = JournalTestHarness.createControllers(
+    sessionStore: _Session(),
+    notificationService: FakeNotificationService(),
+    widgetSnapshotService: FakeWidgetSnapshotService(),
+  );
+  return TestJournalScope.fromControllers(
+    controllers,
+    session: (base) => _AuthSession(base, authenticated: authenticated),
+    sync: _NoAutoSync.new,
+  );
 }
 
 TextStyle _renderedStyle(WidgetTester tester, Finder textFinder) {
@@ -64,22 +75,25 @@ void main() {
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
-    final store = _Store();
-    addTearDown(store.dispose);
+    final scope = _buildScope();
+    addTearDown(scope.dispose);
     final now = DateTime(2026, 11, 18, 10);
 
     final pages = <({String title, Widget child})>[
-      (title: '课业手记', child: AssignmentListScreen(store: store)),
-      (title: '课业日历', child: CalendarScreen(store: store, clock: () => now)),
-      (title: '课业统计', child: StatsScreen(store: store, clock: () => now)),
-      (title: '我的手记', child: ProfileScreen(store: store)),
+      (title: '课业手记', child: const AssignmentListScreen()),
+      (title: '课业日历', child: CalendarScreen(clock: () => now)),
+      (title: '课业统计', child: StatsScreen(clock: () => now)),
+      (title: '我的手记', child: const ProfileScreen()),
     ];
 
     for (final page in pages) {
       await tester.pumpWidget(
-        MaterialApp(
-          theme: StudyAssistantTheme.light,
-          home: Scaffold(body: page.child),
+        JournalScope(
+          data: scope,
+          child: MaterialApp(
+            theme: StudyAssistantTheme.light,
+            home: Scaffold(body: page.child),
+          ),
         ),
       );
       await tester.pumpAndSettle();
@@ -107,9 +121,12 @@ void main() {
     }
 
     await tester.pumpWidget(
-      MaterialApp(
-        theme: StudyAssistantTheme.light,
-        home: Scaffold(body: ProfileScreen(store: store)),
+      JournalScope(
+        data: scope,
+        child: MaterialApp(
+          theme: StudyAssistantTheme.light,
+          home: const Scaffold(body: ProfileScreen()),
+        ),
       ),
     );
     await tester.pumpAndSettle();
@@ -127,13 +144,16 @@ void main() {
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
-    final store = _Store();
-    addTearDown(store.dispose);
+    final scope = _buildScope();
+    addTearDown(scope.dispose);
 
     await tester.pumpWidget(
-      MaterialApp(
-        theme: StudyAssistantTheme.light,
-        home: DisplaySettingsScreen(store: store),
+      JournalScope(
+        data: scope,
+        child: MaterialApp(
+          theme: StudyAssistantTheme.light,
+          home: const DisplaySettingsScreen(),
+        ),
       ),
     );
     await tester.pumpAndSettle();
@@ -146,9 +166,12 @@ void main() {
     }
 
     await tester.pumpWidget(
-      MaterialApp(
-        theme: StudyAssistantTheme.light,
-        home: LoginScreen(store: store),
+      JournalScope(
+        data: scope,
+        child: MaterialApp(
+          theme: StudyAssistantTheme.light,
+          home: const LoginScreen(),
+        ),
       ),
     );
     await tester.pumpAndSettle();
@@ -159,9 +182,12 @@ void main() {
     }
 
     await tester.pumpWidget(
-      MaterialApp(
-        theme: StudyAssistantTheme.light,
-        home: Scaffold(body: ProfileScreen(store: store)),
+      JournalScope(
+        data: scope,
+        child: MaterialApp(
+          theme: StudyAssistantTheme.light,
+          home: const Scaffold(body: ProfileScreen()),
+        ),
       ),
     );
     await tester.pumpAndSettle();
@@ -184,12 +210,11 @@ void main() {
       initialLocation: '/assignments',
       routes: [
         ShellRoute(
-          builder: (_, __, child) =>
-              AppShell(assignmentStore: store, child: child),
+          builder: (_, __, child) => AppShell(scope: scope, child: child),
           routes: [
             GoRoute(
               path: '/assignments',
-              builder: (_, __) => AssignmentListScreen(store: store),
+              builder: (_, __) => const AssignmentListScreen(),
             ),
           ],
         ),
@@ -197,9 +222,12 @@ void main() {
     );
     addTearDown(router.dispose);
     await tester.pumpWidget(
-      MaterialApp.router(
-        theme: StudyAssistantTheme.light,
-        routerConfig: router,
+      JournalScope(
+        data: scope,
+        child: MaterialApp.router(
+          theme: StudyAssistantTheme.light,
+          routerConfig: router,
+        ),
       ),
     );
     await tester.pumpAndSettle();
@@ -226,12 +254,12 @@ void main() {
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
-      final store = _Store()..authenticated = true;
-      addTearDown(store.dispose);
+      final scope = _buildScope(authenticated: true);
+      addTearDown(scope.dispose);
 
       await tester.pumpWidget(
         StudyAssistantApp(
-          assignmentStore: store,
+          scope: scope,
           notificationService: FakeNotificationService(),
         ),
       );
@@ -264,8 +292,8 @@ void main() {
       expect(wenkaiNav.fontFamily, 'LXGW WenKai Screen');
       expect(wenkaiMenu.fontFamily, 'LXGW WenKai Screen');
 
-      final error = await store.saveDisplay(
-        store.display.copyWith(fontChoice: FontChoice.system),
+      final error = await scope.display.saveDisplay(
+        scope.display.display.copyWith(fontChoice: FontChoice.system),
       );
       expect(error, isNull);
       await tester.pumpAndSettle();
@@ -280,8 +308,8 @@ void main() {
       expect(sizeWeightHeight(systemNav), sizeWeightHeight(wenkaiNav));
       expect(sizeWeightHeight(systemMenu), sizeWeightHeight(wenkaiMenu));
 
-      await store.saveDisplay(
-        store.display.copyWith(fontChoice: FontChoice.wenkai),
+      await scope.display.saveDisplay(
+        scope.display.display.copyWith(fontChoice: FontChoice.wenkai),
       );
       await tester.pumpAndSettle();
       expect(rendered('课业手记').fontFamily, 'LXGW WenKai Screen');
@@ -404,12 +432,15 @@ void main() {
     // A real screen: every rendered text (title and body) switches family
     // while size, weight and height stay exactly as under WenKai.
     Future<Map<String, TextStyle>> renderHome(FontChoice choice) async {
-      final store = _Store();
-      addTearDown(store.dispose);
+      final scope = _buildScope();
+      addTearDown(scope.dispose);
       await tester.pumpWidget(
-        MaterialApp(
-          theme: StudyAssistantTheme.forFont(choice, Brightness.light),
-          home: Scaffold(body: AssignmentListScreen(store: store)),
+        JournalScope(
+          data: scope,
+          child: MaterialApp(
+            theme: StudyAssistantTheme.forFont(choice, Brightness.light),
+            home: const Scaffold(body: AssignmentListScreen()),
+          ),
         ),
       );
       await tester.pumpAndSettle();

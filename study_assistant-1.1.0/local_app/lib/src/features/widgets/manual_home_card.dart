@@ -5,7 +5,6 @@ import 'package:intl/intl.dart' hide TextDirection;
 
 import '../../app/journal.dart';
 import 'package:journal_core/journal_core.dart';
-import '../../services/local_notification_service.dart';
 import 'assignment_card.dart';
 import 'coursework_status_pill.dart';
 import 'home_card_bar.dart';
@@ -210,12 +209,13 @@ class ManualHomeCard extends StatelessWidget {
       label: typeLabel,
       tone: isExam ? CourseworkPillTone.exam : CourseworkPillTone.todo,
     );
-    final missedWindow = LocalNotificationService.isManualReminderWindowMissed(
-      entry,
-      now: now,
-    );
+    final missedWindow =
+        NotificationSchedulePolicy.isManualReminderWindowMissed(
+          entry,
+          now: now,
+        );
     final quietHoursSkipped =
-        LocalNotificationService.isManualReminderQuietHoursSkipped(
+        NotificationSchedulePolicy.isManualReminderQuietHoursSkipped(
           entry,
           now: now,
           allowUrgentNightBreakthrough: allowUrgentNightBreakthrough,

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:study_assistant_mobile/src/domain/serial_operation_queue.dart';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
@@ -14,10 +15,8 @@ import 'package:study_assistant_mobile/src/local/local_assignment_repository.dar
 import 'package:study_assistant_mobile/src/local/shared_prefs_reminder_settings_direct_writes_repository.dart';
 import 'package:journal_core/journal_core.dart';
 import 'package:study_assistant_mobile/src/services/assignment_change_log.dart';
-import 'package:study_assistant_mobile/src/services/assignment_store.dart';
 import 'package:study_assistant_mobile/src/services/background_reminder_gateway.dart';
 import 'package:study_assistant_mobile/src/services/local_notification_service.dart';
-import 'package:study_assistant_mobile/src/services/personal_file_service.dart';
 import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
 import 'package:study_assistant_mobile/src/services/widget_snapshot_service.dart';
 
@@ -353,7 +352,7 @@ void main() {
           backgroundReminderGateway: gateway,
           writeLeaseOwner: 'bg-worker',
         );
-        final store = JournalTestHarness.createStore(
+        final store = JournalTestHarness.createControllers(
           sessionStore: _MemSessionStore(account: 'account-a'),
           repository: repo,
           chaoxingClient: _FixedClient([_work('a1', '账号A机密作业')]),
@@ -421,7 +420,7 @@ void main() {
           }
         };
 
-        await store.syncAssignments();
+        await store.sync.syncAssignments();
 
         expect(
           switchedToAccountB,
@@ -477,7 +476,7 @@ void main() {
             backgroundReminderGateway: gateway,
             writeLeaseOwner: 'bg-worker-$stage',
           );
-          final store = JournalTestHarness.createStore(
+          final store = JournalTestHarness.createControllers(
             sessionStore: _MemSessionStore(account: 'account-a'),
             repository: repo,
             chaoxingClient: _FixedClient([_work('a1', '账号A敏感作业')]),
@@ -538,7 +537,7 @@ void main() {
             await prefs.setString(AssignmentChangeLog.key, accountBChanges);
           };
 
-          await store.syncAssignments();
+          await store.sync.syncAssignments();
 
           expect(switched, isTrue, reason: 'must hit $stage breakpoint');
           final prefs = await SharedPreferences.getInstance();
@@ -568,26 +567,28 @@ void main() {
       'S4/P0-03: uncaught error escaping _execute (notifyListeners throw in finally) does not permanently poison _run queue',
       () async {
         TestStorageSeeder.empty();
-        final store = _ThrowingNotifyStore(
+        final queue = _ThrowingFinallyQueue();
+        final store = JournalTestHarness.createControllers(
           sessionStore: _MemSessionStore(account: 'account-a'),
           notificationService: _NoopNotifications(),
           widgetSnapshotService: _RecordingWidgetSnapshot(),
+          operationQueue: queue,
         );
         addTearDown(store.dispose);
         await store.restoreSession();
 
         // Force _execute's finally { notifyListeners(); } to throw so the Future
         // returned by _execute actually rejects and exercises _run's onError handler.
-        store.throwOnNextIdleNotify = true;
+        queue.throwOnNextIdleNotify = true;
         await expectLater(
-          store.followCourse('1:1', false),
+          store.courses.followCourse('1:1', false),
           throwsA(isA<StateError>()),
         );
 
         // The serial _operations tail must recover rather than staying permanently rejected.
-        await store.followCourse('1:2', false);
+        await store.courses.followCourse('1:2', false);
         expect(
-          store.follows('1:2'),
+          store.home.follows('1:2'),
           isFalse,
           reason:
               'subsequent _run task must still run after previous _execute future rejected',
@@ -599,35 +600,37 @@ void main() {
       'S4/P0-03: _loginRunning resets in finally even when _run rejects out of loginChaoxing',
       () async {
         TestStorageSeeder.empty();
-        final store = _ThrowingNotifyStore(
+        final queue = _ThrowingFinallyQueue();
+        final store = JournalTestHarness.createControllers(
           sessionStore: _MemSessionStore(account: null, password: null),
           chaoxingClient: _ThrowingThenSucceedingLoginClient(),
           notificationService: _NoopNotifications(),
           widgetSnapshotService: _RecordingWidgetSnapshot(),
+          operationQueue: queue,
         );
         addTearDown(store.dispose);
 
         // Force _run's Future to reject during first loginChaoxing; without
         // try/finally around _loginRunning, _loginRunning stays true forever.
-        store.throwOnNextIdleNotify = true;
+        queue.throwOnNextIdleNotify = true;
         await expectLater(
-          store.loginChaoxing(
+          store.session.loginChaoxing(
             account: 'account-a',
             password: 'pass-a',
             agreementAccepted: true,
           ),
           throwsA(isA<StateError>()),
         );
-        expect(store.isAuthenticated, isFalse);
+        expect(store.session.isAuthenticated, isFalse);
 
         // Next login must proceed instead of silently returning behind stuck _loginRunning == true.
-        await store.loginChaoxing(
+        await store.session.loginChaoxing(
           account: 'account-b',
           password: 'pass-b',
           agreementAccepted: true,
         );
-        expect(store.isAuthenticated, isTrue);
-        expect(store.account, 'account-b');
+        expect(store.session.isAuthenticated, isTrue);
+        expect(store.session.account, 'account-b');
       },
     );
   });
@@ -644,7 +647,7 @@ void main() {
             password: 'pass-a',
           );
           final gateway = _FakeGateway();
-          final store = JournalTestHarness.createStore(
+          final store = JournalTestHarness.createControllers(
             sessionStore: session,
             repository: LocalAssignmentRepository(
               backgroundReminderGateway: gateway,
@@ -658,17 +661,17 @@ void main() {
           addTearDown(store.dispose);
 
           await store.restoreSession();
-          expect(store.account, 'account-a');
+          expect(store.session.account, 'account-a');
 
           final clearGate = Completer<void>();
           final clearStarted = Completer<void>();
           gateway.clearActiveAccountGate = clearGate;
           gateway.clearActiveAccountStarted = clearStarted;
 
-          final logoutFuture = store.logout();
+          final logoutFuture = store.session.logout();
           await clearStarted.future;
 
-          final loginFuture = store.loginChaoxing(
+          final loginFuture = store.session.loginChaoxing(
             account: 'account-b',
             password: 'pass-b',
             agreementAccepted: true,
@@ -677,13 +680,13 @@ void main() {
           await Future.wait([logoutFuture, loginFuture]);
 
           expect(
-            store.isAuthenticated,
+            store.session.isAuthenticated,
             isTrue,
             reason: 'stale logout must not clear a newer login',
           );
-          expect(store.account, 'account-b');
-          expect(store.accountHash, AccountIdentity.hash('account-b'));
-          expect(store.nativeSessionEpoch, greaterThan(0));
+          expect(store.session.account, 'account-b');
+          expect(store.session.accountHash, AccountIdentity.hash('account-b'));
+          expect(store.session.nativeSessionEpoch, greaterThan(0));
           expect(session.account, 'account-b');
         },
       );
@@ -700,7 +703,7 @@ void main() {
     late _ObservableGrantSessionStore session;
     late LocalAssignmentRepository repo;
     late _FakeGateway gateway;
-    late AssignmentStore store;
+    late JournalControllers store;
     late SharedPreferences prefs;
     late PersonalFileService service;
     late List<({String? credentials, String? native, String? journal})>
@@ -750,7 +753,7 @@ void main() {
           null,
         ),
       );
-      store = JournalTestHarness.createStore(
+      store = JournalTestHarness.createControllers(
         sessionStore: session,
         repository: repo,
         chaoxingClient: _FixedClient(const []),
@@ -761,23 +764,23 @@ void main() {
       );
       addTearDown(store.dispose);
       await store.restoreSession();
-      expect(store.account, oldAccount);
+      expect(store.session.account, oldAccount);
       expect(gateway.activeAccountHash, oldHash);
       expect(prefs.getString('journal_account_owner'), oldHash);
-      expect(store.personal.work[workId]!.files.single.url, file.url);
+      expect(store.notebook.personal.work[workId]!.files.single.url, file.url);
       expect(await service.open(file.url), isTrue);
     });
 
     test(
       'successful cross-account login releases after the new account commits',
       () async {
-        await store.loginChaoxing(
+        await store.session.loginChaoxing(
           account: newAccount,
           password: 'pass-b',
           agreementAccepted: true,
         );
 
-        expect(store.account, newAccount);
+        expect(store.session.account, newAccount);
         expect(session.account, newAccount);
         expect(releases, [
           (credentials: newAccount, native: newHash, journal: newHash),
@@ -800,15 +803,15 @@ void main() {
           throw failure;
         };
 
-        await store.loginChaoxing(
+        await store.session.loginChaoxing(
           account: newAccount,
           password: 'pass-b',
           agreementAccepted: true,
         );
 
-        expect(store.operationError, failure.message);
-        expect(store.isAuthenticated, isTrue);
-        expect(store.account, oldAccount);
+        expect(store.session.operationError, failure.message);
+        expect(store.session.isAuthenticated, isTrue);
+        expect(store.session.account, oldAccount);
         expect(session.account, oldAccount);
         expect(gateway.activeAccountHash, oldHash);
         expect(prefs.getString('journal_account_owner'), oldHash);
@@ -824,13 +827,13 @@ void main() {
     test(
       'same-account reauthentication keeps the existing file grant',
       () async {
-        await store.loginChaoxing(
+        await store.session.loginChaoxing(
           account: ' $oldAccount ',
           password: 'pass-a-renewed',
           agreementAccepted: true,
         );
 
-        expect(store.account, oldAccount);
+        expect(store.session.account, oldAccount);
         expect(session.account, oldAccount);
         expect(session.password, 'pass-a-renewed');
         expect(releases, isEmpty);
@@ -873,7 +876,7 @@ void main() {
           lastSyncedAt: DateTime.utc(2030, 5, 1, 8, 0),
         );
         final client = _NoticeClient([noticeA]);
-        final store = JournalTestHarness.createStore(
+        final store = JournalTestHarness.createControllers(
           sessionStore: _MemSessionStore(account: 'account-a'),
           chaoxingClient: client,
           notificationService: _NoopNotifications(),
@@ -882,24 +885,24 @@ void main() {
         addTearDown(store.dispose);
 
         await store.restoreSession();
-        await store.syncAssignments();
-        final epochA = store.accountEpoch;
+        await store.sync.syncAssignments();
+        final epochA = store.session.accountEpoch;
 
         client.notices = const [];
-        await store.loginChaoxing(
+        await store.session.loginChaoxing(
           account: 'account-b',
           password: 'pass-b',
           agreementAccepted: true,
         );
-        expect(store.account, 'account-b');
+        expect(store.session.account, 'account-b');
 
-        final created = await store.createReminderFromNotice(
+        final created = await store.courses.createReminderFromNotice(
           noticeA,
           remindAt: DateTime(2030, 6, 1, 10, 0),
           expectedEpoch: epochA,
         );
         expect(created, isNull);
-        expect(store.notebook.entries, isEmpty);
+        expect(store.notebook.notebook.entries, isEmpty);
       },
     );
 
@@ -921,7 +924,7 @@ void main() {
           lastSyncedAt: DateTime.utc(2030, 5, 1, 8, 0),
         );
         final client = _NoticeClient([noticeA]);
-        final store = JournalTestHarness.createStore(
+        final store = JournalTestHarness.createControllers(
           sessionStore: _MemSessionStore(account: 'account-a'),
           chaoxingClient: client,
           notificationService: _NoopNotifications(),
@@ -930,12 +933,15 @@ void main() {
         addTearDown(store.dispose);
 
         await store.restoreSession();
-        await store.syncAssignments();
+        await store.sync.syncAssignments();
 
         await tester.pumpWidget(
-          MaterialApp(
-            theme: StudyAssistantTheme.light,
-            home: CourseStudyHubScreen(store: store),
+          JournalScope(
+            data: store,
+            child: MaterialApp(
+              theme: StudyAssistantTheme.light,
+              home: CourseStudyHubScreen(),
+            ),
           ),
         );
         await tester.pumpAndSettle();
@@ -945,7 +951,7 @@ void main() {
         expect(find.text('设为本地提醒'), findsOneWidget);
 
         client.notices = const [];
-        await store.loginChaoxing(
+        await store.session.loginChaoxing(
           account: 'account-b',
           password: 'pass-b',
           agreementAccepted: true,
@@ -979,7 +985,7 @@ void main() {
           lastSyncedAt: DateTime.utc(2030, 5, 1, 8, 0),
         );
         final client = _NoticeClient([noticeA]);
-        final store = JournalTestHarness.createStore(
+        final store = JournalTestHarness.createControllers(
           sessionStore: _MemSessionStore(account: 'account-a'),
           chaoxingClient: client,
           notificationService: _NoopNotifications(),
@@ -988,20 +994,23 @@ void main() {
         addTearDown(store.dispose);
 
         await store.restoreSession();
-        await store.syncAssignments();
+        await store.sync.syncAssignments();
 
         await tester.pumpWidget(
-          MaterialApp(
-            theme: StudyAssistantTheme.light,
-            home: Builder(
-              builder: (ctx) => Scaffold(
-                body: ElevatedButton(
-                  onPressed: () => Navigator.of(ctx).push(
-                    MaterialPageRoute<void>(
-                      builder: (_) => CourseStudyHubScreen(store: store),
+          JournalScope(
+            data: store,
+            child: MaterialApp(
+              theme: StudyAssistantTheme.light,
+              home: Builder(
+                builder: (ctx) => Scaffold(
+                  body: ElevatedButton(
+                    onPressed: () => Navigator.of(ctx).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => CourseStudyHubScreen(),
+                      ),
                     ),
+                    child: const Text('进入通知中心'),
                   ),
-                  child: const Text('进入通知中心'),
                 ),
               ),
             ),
@@ -1024,7 +1033,7 @@ void main() {
 
         // Switch account while DatePicker is on top of the sheet.
         client.notices = const [];
-        await store.loginChaoxing(
+        await store.session.loginChaoxing(
           account: 'account-b',
           password: 'pass-b',
           agreementAccepted: true,
@@ -1060,7 +1069,7 @@ void main() {
           final repo = LocalAssignmentRepository(
             backgroundReminderGateway: gateway,
           );
-          final store = JournalTestHarness.createStore(
+          final store = JournalTestHarness.createControllers(
             sessionStore: _MemSessionStore(account: 'account-a'),
             repository: repo,
             chaoxingClient: _FixedClient([_work('a1', '作业1')]),
@@ -1074,9 +1083,9 @@ void main() {
           await store.restoreSession();
           final acquiresBefore = gateway.writeAcquireCount;
 
-          await store.followCourse('1:2', false);
-          await store.saveReminderRule([45]);
-          await store.saveBackgroundCheckEnabled(false);
+          await store.courses.followCourse('1:2', false);
+          await store.reminders.saveReminderRule([45]);
+          await store.reminders.saveBackgroundCheckEnabled(false);
 
           expect(
             gateway.writeAcquireCount,
@@ -1098,33 +1107,45 @@ void main() {
           await prefs.setStringList('reminder_offsets_minutes', const ['60']);
           await prefs.setBool('background_check_enabled_v1', true);
 
-          final initialDetails = store.notificationDetails;
-          await store.followCourse('1:2', true);
-          expect(await store.saveReminderRule([15]), isFalse);
-          expect(await store.saveBackgroundCheckEnabled(false), isFalse);
-          expect(await store.saveBackgroundCheckIntervalMinutes(120), isFalse);
-          expect(await store.saveNotificationListenerEnabled(true), isFalse);
-          expect(await store.saveNewAssignmentReminderEnabled(false), isFalse);
-          await store.saveNotificationDetails(!initialDetails);
+          final initialDetails = store.reminders.notificationDetails;
+          await store.courses.followCourse('1:2', true);
+          expect(await store.reminders.saveReminderRule([15]), isFalse);
+          expect(
+            await store.reminders.saveBackgroundCheckEnabled(false),
+            isFalse,
+          );
+          expect(
+            await store.reminders.saveBackgroundCheckIntervalMinutes(120),
+            isFalse,
+          );
+          expect(
+            await store.reminders.saveNotificationListenerEnabled(true),
+            isFalse,
+          );
+          expect(
+            await store.reminders.saveNewAssignmentReminderEnabled(false),
+            isFalse,
+          );
+          await store.reminders.saveNotificationDetails(!initialDetails);
 
           expect(prefs.getStringList('unfollowed_courses'), ['9:9']);
           expect(prefs.getStringList('reminder_offsets_minutes'), ['60']);
           expect(prefs.getBool('background_check_enabled_v1'), isTrue);
           expect(
-            store.follows('1:2'),
+            store.home.follows('1:2'),
             isFalse,
             reason:
                 'rejected followCourse must leave in-memory state unchanged',
           );
           expect(
-            store.reminderOffsetsMinutes,
+            store.reminders.reminderOffsetsMinutes,
             [45],
             reason:
                 'rejected saveReminderRule must leave in-memory state unchanged',
           );
-          expect(store.backgroundCheckEnabled, isFalse);
+          expect(store.reminders.backgroundCheckEnabled, isFalse);
           expect(
-            store.notificationDetails,
+            store.reminders.notificationDetails,
             initialDetails,
             reason:
                 'rejected saveNotificationDetails must leave in-memory state unchanged',
@@ -1137,7 +1158,7 @@ void main() {
         (tester) async {
           TestStorageSeeder.empty();
           final blockClient = _BlockingFetchClient();
-          final store = JournalTestHarness.createStore(
+          final store = JournalTestHarness.createControllers(
             sessionStore: _MemSessionStore(account: 'account-a'),
             chaoxingClient: blockClient,
             notificationService: _NoopNotifications(),
@@ -1146,15 +1167,19 @@ void main() {
           addTearDown(store.dispose);
 
           await store.restoreSession();
-          await store.repository.saveCourses(const [
-            CourseRef(courseId: '1', clazzId: '2', name: '高等数学'),
-          ], account: 'account-a');
+          await (store.accountSessionRepository as LocalAssignmentRepository)
+              .saveCourses(const [
+                CourseRef(courseId: '1', clazzId: '2', name: '高等数学'),
+              ], account: 'account-a');
           await store.restoreSession();
 
           await tester.pumpWidget(
-            MaterialApp(
-              theme: StudyAssistantTheme.light,
-              home: CourseListScreen(store: store),
+            JournalScope(
+              data: store,
+              child: MaterialApp(
+                theme: StudyAssistantTheme.light,
+                home: CourseListScreen(),
+              ),
             ),
           );
           await tester.pumpAndSettle();
@@ -1164,7 +1189,7 @@ void main() {
           );
           expect(idleSwitch.onChanged, isNotNull);
 
-          final syncFuture = store.syncAssignments();
+          final syncFuture = store.sync.syncAssignments();
           await blockClient.started.future;
           await tester.pump();
 
@@ -1200,7 +1225,7 @@ void main() {
         TestStorageSeeder.empty();
         final notifications = _TrackingRecoveryNotifications();
         final blockClient = _BlockingFetchClient();
-        final store = JournalTestHarness.createStore(
+        final store = JournalTestHarness.createControllers(
           sessionStore: _MemSessionStore(account: 'account-a'),
           chaoxingClient: blockClient,
           notificationService: notifications,
@@ -1211,10 +1236,10 @@ void main() {
         await store.restoreSession();
 
         // 1) Same-generation serialization + listener notification.
-        final syncFuture = store.syncAssignments();
+        final syncFuture = store.sync.syncAssignments();
         await blockClient.started.future;
 
-        final recoveryFuture = store.retryReminderRecovery();
+        final recoveryFuture = store.reminders.retryReminderRecovery();
         await Future<void>.delayed(Duration.zero);
         expect(
           notifications.recoverCalls,
@@ -1228,11 +1253,17 @@ void main() {
           if (notifications.recoverCalls > 0) notifiedAfterRecovery = true;
         }
 
-        store.addListener(listener);
+        final recoveryMerged = Listenable.merge([
+          store.session.contextListenable,
+          store.session.isBusyListenable,
+          store.sync.listenable,
+          store.reminders.listenable,
+        ]);
+        recoveryMerged.addListener(listener);
         blockClient.release.complete(const []);
         await syncFuture;
         await recoveryFuture;
-        store.removeListener(listener);
+        recoveryMerged.removeListener(listener);
 
         expect(notifications.recoverCalls, 1);
         expect(notifiedAfterRecovery, isTrue);
@@ -1240,7 +1271,7 @@ void main() {
         // 2) Generation change (logout) while queued must cancel stale recovery.
         final blockClient2 = _BlockingFetchClient();
         final notifications2 = _TrackingRecoveryNotifications();
-        final store2 = JournalTestHarness.createStore(
+        final store2 = JournalTestHarness.createControllers(
           sessionStore: _MemSessionStore(account: 'account-a'),
           chaoxingClient: blockClient2,
           notificationService: notifications2,
@@ -1249,10 +1280,10 @@ void main() {
         addTearDown(store2.dispose);
         await store2.restoreSession();
 
-        final sync2 = store2.syncAssignments();
+        final sync2 = store2.sync.syncAssignments();
         await blockClient2.started.future;
-        final staleRecovery = store2.retryReminderRecovery();
-        final logoutFuture = store2.logout();
+        final staleRecovery = store2.reminders.retryReminderRecovery();
+        final logoutFuture = store2.session.logout();
         blockClient2.release.complete(const []);
         await Future.wait([sync2, staleRecovery, logoutFuture]);
 
@@ -1277,7 +1308,7 @@ void main() {
         gateway.releaseSyncLeaseGate = releaseLeaseGate;
         gateway.releaseSyncLeaseStarted = releaseLeaseStarted;
         final client = _AccountAwareBlockingClient();
-        final store = JournalTestHarness.createStore(
+        final store = JournalTestHarness.createControllers(
           sessionStore: _MemSessionStore(account: 'account-a'),
           repository: LocalAssignmentRepository(
             backgroundReminderGateway: gateway,
@@ -1293,12 +1324,12 @@ void main() {
         await store.restoreSession();
 
         // Start Account A sync and block its network request.
-        final syncA = store.syncAssignments();
+        final syncA = store.sync.syncAssignments();
         await client.firstFetchStarted.future;
 
         // Switch to Account B: cancelActiveRequests unblocks syncA's _run, while
         // syncA's finally block stays suspended in releaseSyncLease.
-        await store.loginChaoxing(
+        await store.session.loginChaoxing(
           account: 'account-b',
           password: 'pass-b',
           agreementAccepted: true,
@@ -1318,21 +1349,29 @@ void main() {
         final accountBLoaded = Completer<void>();
         void onStoreUpdate() {
           if (!accountBLoaded.isCompleted &&
-              store.assignments.any((a) => a.title == '账号B首轮同步作业')) {
+              store.home.assignments.any((a) => a.title == '账号B首轮同步作业')) {
             accountBLoaded.complete();
           }
         }
 
-        store.addListener(onStoreUpdate);
+        final switchMerged = Listenable.merge([
+          store.session.contextListenable,
+          store.sync.listenable,
+          store.home.listenable,
+        ]);
+        switchMerged.addListener(onStoreUpdate);
         gateway.releaseSyncLeaseGate = null;
         releaseLeaseGate.complete();
         await syncA;
         onStoreUpdate();
         await accountBLoaded.future.timeout(const Duration(seconds: 2));
-        store.removeListener(onStoreUpdate);
+        switchMerged.removeListener(onStoreUpdate);
 
-        expect(store.account, 'account-b');
-        expect(store.assignments.map((a) => a.title), contains('账号B首轮同步作业'));
+        expect(store.session.account, 'account-b');
+        expect(
+          store.home.assignments.map((a) => a.title),
+          contains('账号B首轮同步作业'),
+        );
       },
     );
 
@@ -1349,7 +1388,7 @@ void main() {
           displayNameGate: displayNameGate,
         );
         final client = _NeedsInitRefreshClient();
-        final store = JournalTestHarness.createStore(
+        final store = JournalTestHarness.createControllers(
           sessionStore: session,
           chaoxingClient: client,
           notificationService: _NoopNotifications(),
@@ -1359,12 +1398,12 @@ void main() {
 
         await store.restoreSession();
         session.armNextDisplayNameRead();
-        final syncA = store.syncAssignments();
+        final syncA = store.sync.syncAssignments();
         await displayNameStarted.future;
 
         // Logout while _refreshChaoxingSession is suspended reading profile.
         final savesBeforeLogout = session.saveCount;
-        final logoutFuture = store.logout();
+        final logoutFuture = store.session.logout();
         displayNameGate.complete();
         await Future.wait([syncA, logoutFuture]);
 
@@ -1375,7 +1414,7 @@ void main() {
               'stale _refreshChaoxingSession must not call saveChaoxingAccount after generation changed',
         );
         expect(session.account, isNull);
-        expect(store.isAuthenticated, isFalse);
+        expect(store.session.isAuthenticated, isFalse);
       },
     );
   });
@@ -1396,7 +1435,7 @@ void main() {
             password: 'pass-a',
           );
           final client = _FixedClient(const []);
-          final store = JournalTestHarness.createStore(
+          final store = JournalTestHarness.createControllers(
             sessionStore: session,
             repository: repo,
             chaoxingClient: client,
@@ -1417,7 +1456,7 @@ void main() {
             }
           };
 
-          await store.loginChaoxing(
+          await store.session.loginChaoxing(
             account: 'account-b',
             password: 'pass-b',
             agreementAccepted: true,
@@ -1446,7 +1485,7 @@ void main() {
           TestStorageSeeder.empty();
           final gateway = _FakeGateway();
           final widgetSnapshot = _RecordingWidgetSnapshot();
-          final store = JournalTestHarness.createStore(
+          final store = JournalTestHarness.createControllers(
             sessionStore: _MemSessionStore(account: 'account-a'),
             repository: LocalAssignmentRepository(
               backgroundReminderGateway: gateway,
@@ -1460,13 +1499,13 @@ void main() {
           addTearDown(store.dispose);
 
           await store.restoreSession();
-          await store.syncAssignments();
+          await store.sync.syncAssignments();
           widgetSnapshot.savedTitles.clear();
 
           // Valid session: widget write must acquire the write lease.
           final acquiresBefore = gateway.writeAcquireCount;
-          final okError = await store.saveDisplay(
-            store.display.copyWith(widgetRange: WidgetRange.today),
+          final okError = await store.display.saveDisplay(
+            store.display.display.copyWith(widgetRange: WidgetRange.today),
           );
           expect(okError, isNull);
           expect(
@@ -1484,8 +1523,8 @@ void main() {
             'journal_account_owner',
             AccountIdentity.hash('account-b'),
           );
-          final staleError = await store.saveDisplay(
-            store.display.copyWith(widgetRange: WidgetRange.week),
+          final staleError = await store.display.saveDisplay(
+            store.display.display.copyWith(widgetRange: WidgetRange.week),
           );
           expect(staleError, isNull);
           expect(
@@ -1514,7 +1553,7 @@ void main() {
               }
             },
           );
-          final store = JournalTestHarness.createStore(
+          final store = JournalTestHarness.createControllers(
             sessionStore: _MemSessionStore(account: 'account-a'),
             repository: repo,
             reminderSettingsDirectWrites: settingsStore,
@@ -1540,7 +1579,7 @@ void main() {
           TestStorageSeeder.empty();
           final gateway = _FakeGateway();
           final client = _AccountAwareBlockingClient();
-          final store = JournalTestHarness.createStore(
+          final store = JournalTestHarness.createControllers(
             sessionStore: _MemSessionStore(account: 'account-a'),
             repository: LocalAssignmentRepository(
               backgroundReminderGateway: gateway,
@@ -1554,7 +1593,7 @@ void main() {
           addTearDown(store.dispose);
 
           await store.restoreSession();
-          final syncA = store.syncAssignments();
+          final syncA = store.sync.syncAssignments();
           await client.firstFetchStarted.future;
 
           // Switch to Account B in SharedPreferences/native and cancel syncA via logout.
@@ -1573,7 +1612,7 @@ void main() {
             final raw = prefs.getString('sync_report_v1') ?? '';
             if (raw.contains('"cancelled"')) sawCancelledWrite = true;
           };
-          final logoutFuture = store.logout();
+          final logoutFuture = store.session.logout();
           await Future.wait([syncA, logoutFuture]);
 
           expect(
@@ -1589,7 +1628,7 @@ void main() {
         'S2: non-backup stale StaleSessionWriteException never surfaces backup-page wording',
         () async {
           TestStorageSeeder.empty();
-          final store = JournalTestHarness.createStore(
+          final store = JournalTestHarness.createControllers(
             sessionStore: _MemSessionStore(account: 'account-a'),
             notificationService: _NoopNotifications(),
             widgetSnapshotService: _RecordingWidgetSnapshot(),
@@ -1604,13 +1643,13 @@ void main() {
             AccountIdentity.hash('account-b'),
           );
 
-          final saved = await store.saveHomeFilters(
+          final saved = await store.home.saveHomeFilters(
             const HomeFilters(query: '高数'),
-            store.accountEpoch,
+            store.session.accountEpoch,
           );
           expect(saved, isFalse);
           expect(
-            store.error ?? '',
+            store.session.error ?? '',
             isNot(contains('备份页面')),
             reason:
                 'stale non-backup writes must never show backup-screen error wording',
@@ -1623,7 +1662,7 @@ void main() {
         () async {
           TestStorageSeeder.empty();
           final client = _TwoCourseBlockingChapterClient();
-          final store = JournalTestHarness.createStore(
+          final store = JournalTestHarness.createControllers(
             sessionStore: _MemSessionStore(account: 'account-a'),
             chaoxingClient: client,
             notificationService: _NoopNotifications(),
@@ -1632,19 +1671,20 @@ void main() {
           addTearDown(store.dispose);
 
           await store.restoreSession();
-          await store.repository.saveCourses(const [
-            CourseRef(courseId: '1', clazzId: '10', name: '课程一'),
-            CourseRef(courseId: '2', clazzId: '20', name: '课程二'),
-          ], account: 'account-a');
+          await (store.accountSessionRepository as LocalAssignmentRepository)
+              .saveCourses(const [
+                CourseRef(courseId: '1', clazzId: '10', name: '课程一'),
+                CourseRef(courseId: '2', clazzId: '20', name: '课程二'),
+              ], account: 'account-a');
           await store.restoreSession();
 
-          final chapterFuture = store.syncCourseChapters();
+          final chapterFuture = store.sync.syncCourseChapters();
           await client.firstChapterStarted.future;
 
           // Cancel chapter sync and immediately start a normal assignment sync
           // (which resets _syncCancelled = false before _run executes).
           store.cancelSynchronization();
-          final syncFuture = store.syncAssignments();
+          final syncFuture = store.sync.syncAssignments();
           client.firstChapterGate.complete(
             CourseChapterSnapshot(
               courseId: '1',
@@ -1977,22 +2017,27 @@ class _TwoCourseBlockingChapterClient extends ChaoxingLocalClient {
   Future<List<Assignment>> fetchAssignments() async => const [];
 }
 
-class _ThrowingNotifyStore extends AssignmentStore {
-  _ThrowingNotifyStore({
-    required super.sessionStore,
-    super.chaoxingClient,
-    required super.notificationService,
-    required super.widgetSnapshotService,
-  });
-
+class _ThrowingFinallyQueue extends SerialOperationQueue {
   bool throwOnNextIdleNotify = false;
 
   @override
-  void notifyListeners() {
-    if (throwOnNextIdleNotify && !isLoading) {
-      throwOnNextIdleNotify = false;
-      throw StateError('notifyListeners exploded in finally');
-    }
-    super.notifyListeners();
-  }
+  Future<void> run(
+    Future<void> Function() action, {
+    required bool Function() isDisposed,
+    VoidCallback? onStart,
+    Future<void> Function(Object error, StackTrace stackTrace)? onError,
+    VoidCallback? onFinally,
+  }) => super.run(
+    action,
+    isDisposed: isDisposed,
+    onStart: onStart,
+    onError: onError,
+    onFinally: () {
+      onFinally?.call();
+      if (throwOnNextIdleNotify && !isBusy) {
+        throwOnNextIdleNotify = false;
+        throw StateError('notifyListeners exploded in finally');
+      }
+    },
+  );
 }

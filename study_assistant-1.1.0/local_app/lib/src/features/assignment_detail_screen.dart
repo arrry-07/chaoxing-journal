@@ -9,9 +9,7 @@ import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 
 import 'package:journal_core/journal_core.dart';
-import '../services/assignment_store.dart';
-import '../services/interaction_feedback_service.dart';
-import '../services/external_link_service.dart';
+import '../domain/scope/journal_scope.dart';
 import 'assignment_list_screen.dart' show AssignmentRecoveryScope;
 import 'widgets/assignment_card.dart';
 import 'widgets/coursework_status_pill.dart';
@@ -37,13 +35,17 @@ class DetailRequirementsDisplay {
 class AssignmentDetailScreen extends StatefulWidget {
   const AssignmentDetailScreen({
     super.key,
-    required this.store,
+    this.home,
+    this.sync,
+    this.display,
     required this.assignmentId,
     this.clock,
     this.externalLinkService,
   });
 
-  final AssignmentStore store;
+  final HomeCourseworkFeed? home;
+  final SyncStatusFeed? sync;
+  final DisplayPreferencesActions? display;
   final String assignmentId;
   final DateTime Function()? clock;
   final ExternalLinkService? externalLinkService;
@@ -150,6 +152,23 @@ class _AssignmentDetailScreenState extends State<AssignmentDetailScreen>
     with WidgetsBindingObserver {
   late final _links = widget.externalLinkService ?? ExternalLinkService();
   final ScrollController _scrollController = ScrollController();
+
+  HomeCourseworkFeed? _boundHome;
+  SyncStatusFeed? _boundSync;
+  DisplayPreferencesActions? _boundDisplay;
+
+  HomeCourseworkFeed get _home =>
+      widget.home ?? _boundHome ?? JournalScope.readHomeOf(context);
+
+  SyncStatusFeed get _sync =>
+      widget.sync ?? _boundSync ?? JournalScope.readSyncOf(context);
+
+  DisplayPreferences get _displayPrefs =>
+      (widget.display ??
+              _boundDisplay ??
+              (mounted ? JournalScope.maybeReadOf(context)?.display : null))
+          ?.display ??
+      const DisplayPreferences();
   final ValueNotifier<double> _headerProgress = ValueNotifier<double>(0.0);
   bool _opening = false, _hiding = false, _refreshing = false;
   bool _togglingPin = false;
@@ -179,16 +198,43 @@ class _AssignmentDetailScreenState extends State<AssignmentDetailScreen>
     }
   }
 
+  void _resetDetailViewportState() {
+    _acknowledgingDeadlineAlert = false;
+    if (_scrollController.hasClients) {
+      _scrollController.jumpTo(0);
+    }
+    _headerProgress.value = 0.0;
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final nextHome = widget.home ?? JournalScope.homeOf(context);
+    final nextSync = widget.sync ?? JournalScope.syncOf(context);
+    final nextDisplay =
+        widget.display ?? JournalScope.maybeOf(context)?.display;
+    final hadBinding = _boundHome != null || _boundSync != null;
+    final scopeChanged =
+        hadBinding &&
+        (!identical(_boundHome, nextHome) || !identical(_boundSync, nextSync));
+    _boundHome = nextHome;
+    _boundSync = nextSync;
+    _boundDisplay = nextDisplay;
+    if (scopeChanged) {
+      _resetDetailViewportState();
+    }
+  }
+
   @override
   void didUpdateWidget(covariant AssignmentDetailScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.assignmentId != widget.assignmentId ||
-        oldWidget.store != widget.store) {
-      _acknowledgingDeadlineAlert = false;
-      if (_scrollController.hasClients) {
-        _scrollController.jumpTo(0);
-      }
-      _headerProgress.value = 0.0;
+        !identical(oldWidget.home, widget.home) ||
+        !identical(oldWidget.sync, widget.sync)) {
+      if (widget.home != null) _boundHome = widget.home;
+      if (widget.sync != null) _boundSync = widget.sync;
+      if (widget.display != null) _boundDisplay = widget.display;
+      _resetDetailViewportState();
     }
   }
 
@@ -213,7 +259,7 @@ class _AssignmentDetailScreenState extends State<AssignmentDetailScreen>
   }
 
   String get _itemLabel {
-    final assignment = widget.store.findAnyAssignment(widget.assignmentId);
+    final assignment = _home.findAnyAssignment(widget.assignmentId);
     return assignment?.isExam == true
         ? assignment!.exam!.noticeOnly
               ? '考试通知'
@@ -224,7 +270,7 @@ class _AssignmentDetailScreenState extends State<AssignmentDetailScreen>
   }
 
   String? get _currentUrl {
-    final assignment = widget.store.findAnyAssignment(widget.assignmentId);
+    final assignment = _home.findAnyAssignment(widget.assignmentId);
     return assignment == null
         ? null
         : AssignmentWebLink.validatedUrl(assignment);
@@ -239,9 +285,9 @@ class _AssignmentDetailScreenState extends State<AssignmentDetailScreen>
       _actionMessage = null;
       _actionMessageTarget = null;
     });
-    widget.store.beginAssignmentVisit(widget.assignmentId);
+    _sync.beginAssignmentVisit(widget.assignmentId);
     final opened = await _links.openBrowser(url);
-    if (!opened) widget.store.cancelAssignmentVisit(widget.assignmentId);
+    if (!opened) _sync.cancelAssignmentVisit(widget.assignmentId);
     if (!mounted) return;
     setState(() {
       _opening = false;
@@ -261,10 +307,10 @@ class _AssignmentDetailScreenState extends State<AssignmentDetailScreen>
       _actionMessage = null;
       _actionMessageTarget = null;
     });
-    widget.store.beginAssignmentVisit(widget.assignmentId);
+    _sync.beginAssignmentVisit(widget.assignmentId);
     final target = await _links.openAssignment(url);
     if (target == AssignmentLaunchTarget.unavailable) {
-      widget.store.cancelAssignmentVisit(widget.assignmentId);
+      _sync.cancelAssignmentVisit(widget.assignmentId);
     }
     if (!mounted) return;
     setState(() {
@@ -275,26 +321,26 @@ class _AssignmentDetailScreenState extends State<AssignmentDetailScreen>
   }
 
   Future<void> _refresh() async {
-    if (_refreshing || widget.store.isLoading) return;
+    if (_refreshing || _sync.isLoading) return;
     setState(() {
       _refreshing = true;
       _actionMessage = null;
       _actionMessageTarget = null;
     });
-    final before = widget.store.syncReport;
-    final beforeEpoch = widget.store.accountEpoch;
+    final before = _sync.syncReport;
+    final beforeEpoch = _home.accountEpoch;
     var message = '刷新已结束，请核对最新截止时间和提交状态。';
     try {
-      await widget.store.syncAssignments();
+      await _sync.syncAssignments();
       InteractionFeedback.triggerSyncDoneIfReady(
-        prefs: widget.store.display,
+        prefs: _displayPrefs,
         before: before,
-        after: widget.store.syncReport,
+        after: _sync.syncReport,
         beforeEpoch: beforeEpoch,
-        afterEpoch: widget.store.accountEpoch,
-        operationError: widget.store.error,
+        afterEpoch: _home.accountEpoch,
+        operationError: _sync.error,
       );
-      if (widget.store.error != null) {
+      if (_sync.error != null) {
         message = '刷新未完成，请查看同步详情后重试。';
       }
     } catch (_) {
@@ -349,7 +395,7 @@ class _AssignmentDetailScreenState extends State<AssignmentDetailScreen>
 
   Future<void> _togglePin(Assignment assignment) async {
     if (_togglingPin) return;
-    final store = widget.store;
+    final store = _home;
     final accountEpoch = store.accountEpoch;
     final wasPinned = store.isPinned(assignment);
     final routeId = widget.assignmentId;
@@ -368,12 +414,12 @@ class _AssignmentDetailScreenState extends State<AssignmentDetailScreen>
     }
     if (!mounted) return;
     final current =
-        widget.store == store &&
+        identical(_home, store) &&
         store.accountEpoch == accountEpoch &&
         widget.assignmentId == routeId;
     if (saved && current) {
       InteractionFeedback.trigger(
-        store.display,
+        _displayPrefs,
         kind: store.isPinned(assignment)
             ? InteractionSoundKind.pin
             : InteractionSoundKind.unpin,
@@ -392,7 +438,7 @@ class _AssignmentDetailScreenState extends State<AssignmentDetailScreen>
     DateTime? existing,
   }) async {
     if (_savingManualDeadline) return;
-    final store = widget.store;
+    final store = _home;
     final epoch = store.accountEpoch;
     final routeId = widget.assignmentId;
     final beijing = AssignmentQuery.beijing(existing ?? _now);
@@ -432,11 +478,11 @@ class _AssignmentDetailScreenState extends State<AssignmentDetailScreen>
     }
     if (!mounted) return;
     final current =
-        widget.store == store &&
+        identical(_home, store) &&
         store.accountEpoch == epoch &&
         widget.assignmentId == routeId;
     if (saved && current) {
-      InteractionFeedback.trigger(store.display);
+      InteractionFeedback.trigger(_displayPrefs);
     }
     setState(() {
       _savingManualDeadline = false;
@@ -448,7 +494,7 @@ class _AssignmentDetailScreenState extends State<AssignmentDetailScreen>
 
   Future<void> _clearManualDeadline(Assignment assignment) async {
     if (_savingManualDeadline) return;
-    final store = widget.store;
+    final store = _home;
     final epoch = store.accountEpoch;
     final routeId = widget.assignmentId;
     setState(() {
@@ -466,11 +512,11 @@ class _AssignmentDetailScreenState extends State<AssignmentDetailScreen>
     }
     if (!mounted) return;
     final current =
-        widget.store == store &&
+        identical(_home, store) &&
         store.accountEpoch == epoch &&
         widget.assignmentId == routeId;
     if (cleared && current) {
-      InteractionFeedback.trigger(store.display);
+      InteractionFeedback.trigger(_displayPrefs);
     }
     setState(() {
       _savingManualDeadline = false;
@@ -485,7 +531,7 @@ class _AssignmentDetailScreenState extends State<AssignmentDetailScreen>
     bool completed,
   ) async {
     if (_savingManualDeadline) return;
-    final store = widget.store;
+    final store = _home;
     final epoch = store.accountEpoch;
     final routeId = widget.assignmentId;
     setState(() {
@@ -504,12 +550,12 @@ class _AssignmentDetailScreenState extends State<AssignmentDetailScreen>
     }
     if (!mounted) return;
     final current =
-        widget.store == store &&
+        identical(_home, store) &&
         store.accountEpoch == epoch &&
         widget.assignmentId == routeId;
     if (saved && current) {
       InteractionFeedback.trigger(
-        store.display,
+        _displayPrefs,
         kind: completed
             ? InteractionSoundKind.complete
             : InteractionSoundKind.tap,
@@ -527,7 +573,7 @@ class _AssignmentDetailScreenState extends State<AssignmentDetailScreen>
 
   Future<void> _acknowledgeDeadlineAlert(AssignmentChange alert) async {
     if (_acknowledgingDeadlineAlert) return;
-    final store = widget.store;
+    final store = _home;
     final epoch = store.accountEpoch;
     final routeId = widget.assignmentId;
     setState(() => _acknowledgingDeadlineAlert = true);
@@ -539,11 +585,11 @@ class _AssignmentDetailScreenState extends State<AssignmentDetailScreen>
     }
     if (!mounted) return;
     final current =
-        widget.store == store &&
+        identical(_home, store) &&
         store.accountEpoch == epoch &&
         widget.assignmentId == routeId;
     if (saved && current) {
-      InteractionFeedback.trigger(store.display);
+      InteractionFeedback.trigger(_displayPrefs);
     }
     setState(() {
       _acknowledgingDeadlineAlert = false;
@@ -556,10 +602,10 @@ class _AssignmentDetailScreenState extends State<AssignmentDetailScreen>
   Future<void> _hide() async {
     if (_hiding) return;
     final journal = Journal.of(context);
-    final original = widget.store.findAnyAssignment(widget.assignmentId);
+    final original = _home.findAnyAssignment(widget.assignmentId);
     final group = original == null
         ? null
-        : widget.store.courseworkGroupFor(original.id);
+        : _home.courseworkGroupFor(original.id);
     final sources =
         group?.sources.map((assignment) => assignment.id).toList() ??
         (original == null ? const <String>[] : [original.id]);
@@ -589,7 +635,7 @@ class _AssignmentDetailScreenState extends State<AssignmentDetailScreen>
       ),
     );
     if (!mounted || confirmed != true) return;
-    final store = widget.store;
+    final store = _home;
     final epoch = store.accountEpoch;
     final labelName = (original?.title.trim().isNotEmpty ?? false)
         ? original!.title.trim()
@@ -642,8 +688,8 @@ class _AssignmentDetailScreenState extends State<AssignmentDetailScreen>
     var restored = false;
     try {
       restored = group != null
-          ? await widget.store.setCourseworkGroupHidden(group, false)
-          : await widget.store.setAssignmentsHidden([original.id], false);
+          ? await _home.setCourseworkGroupHidden(group, false)
+          : await _home.setAssignmentsHidden([original.id], false);
     } catch (_) {
       restored = false;
     }
@@ -706,16 +752,23 @@ class _AssignmentDetailScreenState extends State<AssignmentDetailScreen>
 
   @override
   Widget build(BuildContext context) {
+    final home = widget.home ?? JournalScope.homeOf(context);
+    final sync = widget.sync ?? JournalScope.syncOf(context);
+    final display = widget.display ?? JournalScope.maybeOf(context)?.display;
     return AnimatedBuilder(
-      animation: widget.store,
+      animation: Listenable.merge([
+        home.listenable,
+        sync.listenable,
+        if (display != null) display.displayListenable,
+      ]),
       builder: (context, _) {
         final journal = Journal.of(context);
-        final original = widget.store.findAnyAssignment(widget.assignmentId);
+        final original = home.findAnyAssignment(widget.assignmentId);
         final sourceGroup = original == null
             ? null
-            : widget.store.courseworkGroupFor(original.id);
+            : home.courseworkGroupFor(original.id);
         final isHidden = sourceGroup?.hidden == true;
-        final courseSources = widget.store.courseAssignments;
+        final courseSources = home.courseAssignments;
         final projectionRecords = original == null
             ? courseSources
             : <Assignment>[
@@ -784,8 +837,7 @@ class _AssignmentDetailScreenState extends State<AssignmentDetailScreen>
                                   loading: _refreshing,
                                   icon: Icons.refresh_rounded,
                                   label: _refreshing ? '正在刷新…' : '刷新作业信息',
-                                  onPressed:
-                                      _refreshing || widget.store.isLoading
+                                  onPressed: _refreshing || sync.isLoading
                                       ? null
                                       : _refresh,
                                 ),
@@ -863,9 +915,7 @@ class _AssignmentDetailScreenState extends State<AssignmentDetailScreen>
             '结束（未核实） ${DateFormat('yyyy年M月d日 HH:mm').format(AssignmentQuery.beijing(exam.endAt!))}',
         ];
         final courseworkTarget = original ?? assignment;
-        final courseworkEntry = widget.store.courseworkEntryFor(
-          courseworkTarget,
-        );
+        final courseworkEntry = home.courseworkEntryFor(courseworkTarget);
         final localDoneOnly =
             !assignment.isExam &&
             CourseworkDeadline.isLocallyCompletedEntry(
@@ -873,12 +923,10 @@ class _AssignmentDetailScreenState extends State<AssignmentDetailScreen>
               courseworkEntry,
             );
         final effectivelyCompleted = assignment.isCompleted || localDoneOnly;
-        final latestDeadlineChange = widget.store.latestDeadlineChangeFor(
-          assignment,
-        );
+        final latestDeadlineChange = home.latestDeadlineChangeFor(assignment);
         final displayDeadlineAlert = effectivelyCompleted
             ? null
-            : widget.store.activeDeadlineAlertFor(assignment);
+            : home.activeDeadlineAlertFor(assignment);
         final acknowledgedAdvanceChange =
             !effectivelyCompleted &&
                 displayDeadlineAlert == null &&
@@ -886,10 +934,10 @@ class _AssignmentDetailScreenState extends State<AssignmentDetailScreen>
                 latestDeadlineChange.isAdvanceDeadlineAlert
             ? latestDeadlineChange
             : null;
-        final directPersonal = widget.store.personal.work[widget.assignmentId];
+        final directPersonal = home.personal.work[widget.assignmentId];
         final fallbackPersonal =
             directPersonal == null && assignment.id != widget.assignmentId
-            ? widget.store.personal.work[assignment.id]
+            ? home.personal.work[assignment.id]
             : null;
         final personalTargetId = directPersonal != null
             ? widget.assignmentId
@@ -1102,10 +1150,10 @@ class _AssignmentDetailScreenState extends State<AssignmentDetailScreen>
             original != null &&
                 !isHidden &&
                 AssignmentRecoveryScope.of(context) == null &&
-                widget.store.canTogglePin(original)
+                home.canTogglePin(original)
             ? original
             : null;
-        final pinned = pinTarget != null && widget.store.isPinned(pinTarget);
+        final pinned = pinTarget != null && home.isPinned(pinTarget);
         final showOpeningNotice =
             _actionMessage != null &&
             _actionMessageTarget == _DetailNoticeTarget.opening;
@@ -1158,7 +1206,7 @@ class _AssignmentDetailScreenState extends State<AssignmentDetailScreen>
                                     ),
                                     borderRadius: BorderRadius.circular(8),
                                     onTap: () {
-                                      JournalMotion.tap(widget.store.display);
+                                      JournalMotion.tap(_displayPrefs);
                                       GoRouter.maybeOf(context)?.push(
                                         Uri(
                                           path: '/course-hub',
@@ -1924,17 +1972,14 @@ class _AssignmentDetailScreenState extends State<AssignmentDetailScreen>
                         dividerIndent: 52,
                         children: [
                           JournalGroupTile(
-                            onTap:
-                                _refreshing || widget.store.isLoading || _hiding
+                            onTap: _refreshing || sync.isLoading || _hiding
                                 ? null
                                 : _refresh,
                             icon: Icons.refresh_rounded,
-                            iconColor:
-                                _refreshing || widget.store.isLoading || _hiding
+                            iconColor: _refreshing || sync.isLoading || _hiding
                                 ? journal.muted
                                 : journal.ink,
-                            titleColor:
-                                _refreshing || widget.store.isLoading || _hiding
+                            titleColor: _refreshing || sync.isLoading || _hiding
                                 ? journal.muted
                                 : journal.ink,
                             title: _refreshing ? '正在刷新…' : '刷新$_itemLabel信息',

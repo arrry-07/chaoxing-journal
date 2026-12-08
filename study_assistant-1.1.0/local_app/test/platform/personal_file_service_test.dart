@@ -4,11 +4,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:study_assistant_mobile/src/local/local_assignment_repository.dart';
 import 'package:journal_core/journal_core.dart';
-import 'package:study_assistant_mobile/src/services/assignment_store.dart';
 import 'package:study_assistant_mobile/src/services/local_notification_service.dart';
-import 'package:study_assistant_mobile/src/services/personal_file_service.dart';
 import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
-import '../support/fakes/test_fakes.dart';
+import '../support/test_assembler.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -111,7 +109,7 @@ void main() {
         }
       });
       final session = SecureSessionStore();
-      final store = AssignmentStore(
+      final store = JournalTestHarness.createControllers(
         sessionStore: session,
         repository: repository,
         notificationService: LocalNotificationService(),
@@ -120,14 +118,14 @@ void main() {
       );
       addTearDown(store.dispose);
       await store.restoreSession();
-      expect(store.account, account);
-      final restoredFile = store.personal.work[workId]!.files.single;
+      expect(store.session.account, account);
+      final restoredFile = store.notebook.personal.work[workId]!.files.single;
       final service = PersonalFileService();
       expect(await service.open(restoredFile.url), isTrue);
 
-      await store.logout();
+      await store.session.logout();
 
-      expect(store.isAuthenticated, isFalse);
+      expect(store.session.isAuthenticated, isFalse);
       expect(await session.readChaoxingAccount(), isNull);
       expect(calls, ['open', 'releaseAll']);
       expect(await service.open(restoredFile.url), isFalse);

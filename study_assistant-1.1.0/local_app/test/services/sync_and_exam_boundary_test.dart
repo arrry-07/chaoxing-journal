@@ -5,10 +5,8 @@ import 'package:dio/dio.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:chaoxing_client/chaoxing_client.dart';
-import 'package:study_assistant_mobile/src/services/external_link_service.dart';
 import 'package:study_assistant_mobile/src/local/local_assignment_repository.dart';
 import 'package:journal_core/journal_core.dart';
-import 'package:study_assistant_mobile/src/services/assignment_store.dart';
 import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
 import 'package:timezone/data/latest.dart' as timezone_data;
 import 'package:timezone/timezone.dart' as tz;
@@ -250,12 +248,12 @@ class _FixtureServer {
   String detailDeadline = '2030-05-01 12:00';
 }
 
-Future<AssignmentStore> _store({
+Future<JournalControllers> _store({
   required _Session session,
   required LocalAssignmentRepository repository,
   required ChaoxingLocalClient client,
 }) async {
-  final store = JournalTestHarness.createStore(
+  final store = JournalTestHarness.createControllers(
     sessionStore: session,
     notificationService: FakeNotificationService(
       legacyAssignmentMigrationComplete: true,
@@ -504,8 +502,8 @@ void main() {
     );
     await repo.mergeAndSave([old], completeSync: false);
     await store.restoreSession();
-    expect(await store.togglePin(old), isTrue);
-    final oldKey = AssignmentStore.pinKeyOf(old);
+    expect(await store.home.togglePin(old), isTrue);
+    final oldKey = HomeCourseworkFeed.pinKeyOf(old);
 
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(_channel, (call) async {
@@ -522,17 +520,17 @@ void main() {
           .setMockMethodCallHandler(_channel, null),
     );
 
-    await store.syncAssignments();
-    expect(store.syncReport.phase, SyncPhase.failed);
+    await store.sync.syncAssignments();
+    expect(store.sync.syncReport.phase, SyncPhase.failed);
     expect(
-      store.syncReport.issues.any(
+      store.sync.syncReport.issues.any(
         (issue) => issue.kind == SyncIssueKind.verificationRequired,
       ),
       isTrue,
     );
-    expect(store.assignments.single.deadlineTrusted, isTrue);
-    expect(store.pinnedKeys, contains(oldKey));
-    expect(store.lastSyncAt, isNull);
+    expect(store.home.assignments.single.deadlineTrusted, isTrue);
+    expect(store.home.pinnedKeys, contains(oldKey));
+    expect(store.sync.lastSyncAt, isNull);
     expect(server.requests, isNot(contains('/pc/notice/getNoticeList')));
     for (final path in [
       '/phone/moocAnalysis/examList',
@@ -543,13 +541,13 @@ void main() {
       expect(server.requests, isNot(contains(path)));
     }
 
-    expect(await store.chaoxingClient.verifyInBrowser(), isTrue);
-    await store.syncAssignments();
-    expect(store.syncReport.phase, SyncPhase.success);
-    expect(store.syncReport.issues, isEmpty);
-    expect(store.assignments.single.deadlineTrusted, isTrue);
-    expect(store.pinnedKeys, contains(oldKey));
-    expect(store.lastSyncAt, isNotNull);
+    expect(await store.syncController.chaoxingClient.verifyInBrowser(), isTrue);
+    await store.sync.syncAssignments();
+    expect(store.sync.syncReport.phase, SyncPhase.success);
+    expect(store.sync.syncReport.issues, isEmpty);
+    expect(store.home.assignments.single.deadlineTrusted, isTrue);
+    expect(store.home.pinnedKeys, contains(oldKey));
+    expect(store.sync.lastSyncAt, isNotNull);
     expect(server.requests, contains('/pc/notice/getNoticeList'));
   });
 
@@ -571,7 +569,7 @@ void main() {
     );
     await repo.mergeAndSave([old], completeSync: false);
     await store.restoreSession();
-    expect(await store.togglePin(old), isTrue);
+    expect(await store.home.togglePin(old), isTrue);
     final pending = <Completer<List<Map<String, dynamic>>?>>[];
     var hold = false;
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
@@ -587,29 +585,29 @@ void main() {
           .setMockMethodCallHandler(_channel, null),
     );
 
-    await store.syncAssignments();
+    await store.sync.syncAssignments();
     hold = true;
-    final staleVerify = store.chaoxingClient.verifyInBrowser();
+    final staleVerify = store.syncController.chaoxingClient.verifyInBrowser();
     await Future<void>.delayed(Duration.zero);
-    await store.logout();
+    await store.session.logout();
     pending.single.complete([
       {'url': 'https://mooc1.chaoxing.com/', 'cookies': 'stale=leak'},
     ]);
     expect(await staleVerify, isFalse);
-    expect(store.isAuthenticated, isFalse);
-    expect(store.assignments, isEmpty);
-    expect(store.pinnedKeys, isEmpty);
+    expect(store.session.isAuthenticated, isFalse);
+    expect(store.home.assignments, isEmpty);
+    expect(store.home.pinnedKeys, isEmpty);
 
     // Re-seed account A, then switch to B while verification is still pending.
     session.account = 'A';
     await store.restoreSession();
     await repo.mergeAndSave([old], completeSync: false);
     await store.restoreSession();
-    expect(await store.togglePin(old), isTrue);
-    await store.syncAssignments();
-    final switchVerify = store.chaoxingClient.verifyInBrowser();
+    expect(await store.home.togglePin(old), isTrue);
+    await store.sync.syncAssignments();
+    final switchVerify = store.syncController.chaoxingClient.verifyInBrowser();
     await Future<void>.delayed(Duration.zero);
-    final switchFuture = store.loginChaoxing(
+    final switchFuture = store.session.loginChaoxing(
       account: 'B',
       password: 'pw',
       agreementAccepted: true,
@@ -619,18 +617,18 @@ void main() {
     ]);
     expect(await switchVerify, isFalse);
     await switchFuture;
-    expect(store.account, 'B');
-    expect(store.assignments, isEmpty);
-    expect(store.pinnedKeys, isEmpty);
+    expect(store.session.account, 'B');
+    expect(store.home.assignments, isEmpty);
+    expect(store.home.pinnedKeys, isEmpty);
 
     server.detail9010 = false;
-    await store.syncAssignments();
+    await store.sync.syncAssignments();
     expect(
       server.requestCookies['/mycourse/backclazzdata'],
       isNot(contains('stale=leak')),
     );
-    expect(store.assignments.single.title, isNot('账号 A 作业'));
-    expect(store.pinnedKeys, isEmpty);
+    expect(store.home.assignments.single.title, isNot('账号 A 作业'));
+    expect(store.home.pinnedKeys, isEmpty);
   });
 
   test('cold start 9010 without cached cookies keeps verification target '
@@ -662,13 +660,16 @@ void main() {
           .setMockMethodCallHandler(_channel, null),
     );
 
-    await store.syncAssignments();
-    expect(store.syncReport.phase, SyncPhase.failed);
-    expect(await store.chaoxingClient.verifyInBrowser(), isFalse);
-    expect(await store.chaoxingClient.verifyInBrowser(), isTrue);
-    await store.syncAssignments();
-    expect(store.syncReport.phase, SyncPhase.success);
-    expect(store.syncReport.issues, isEmpty);
+    await store.sync.syncAssignments();
+    expect(store.sync.syncReport.phase, SyncPhase.failed);
+    expect(
+      await store.syncController.chaoxingClient.verifyInBrowser(),
+      isFalse,
+    );
+    expect(await store.syncController.chaoxingClient.verifyInBrowser(), isTrue);
+    await store.sync.syncAssignments();
+    expect(store.sync.syncReport.phase, SyncPhase.success);
+    expect(store.sync.syncReport.issues, isEmpty);
   });
 
   test(
@@ -685,35 +686,38 @@ void main() {
         client: client,
       );
 
-      await store.syncAssignments();
-      expect(store.syncReport.phase, SyncPhase.success);
-      expect(store.assignments, hasLength(1));
-      final pinned = store.assignments.single;
-      expect(await store.togglePin(pinned), isTrue);
-      final beforeSyncAt = store.lastSyncAt;
+      await store.sync.syncAssignments();
+      expect(store.sync.syncReport.phase, SyncPhase.success);
+      expect(store.home.assignments, hasLength(1));
+      final pinned = store.home.assignments.single;
+      expect(await store.home.togglePin(pinned), isTrue);
+      final beforeSyncAt = store.sync.lastSyncAt;
       expect(beforeSyncAt, isNotNull);
 
       server.failCourseList = true;
       await Future<void>.delayed(const Duration(milliseconds: 25));
-      await store.syncAssignments();
-      expect(store.syncReport.phase, SyncPhase.failed);
+      await store.sync.syncAssignments();
+      expect(store.sync.syncReport.phase, SyncPhase.failed);
       expect(
-        store.syncReport.issues.any(
+        store.sync.syncReport.issues.any(
           (issue) => issue.kind == SyncIssueKind.network,
         ),
         isTrue,
       );
-      expect(store.assignments.single.id, pinned.id);
-      expect(store.pinnedKeys, contains(AssignmentStore.pinKeyOf(pinned)));
-      expect(store.lastSyncAt, beforeSyncAt);
+      expect(store.home.assignments.single.id, pinned.id);
+      expect(
+        store.home.pinnedKeys,
+        contains(HomeCourseworkFeed.pinKeyOf(pinned)),
+      );
+      expect(store.sync.lastSyncAt, beforeSyncAt);
 
       server.failCourseList = false;
       await Future<void>.delayed(const Duration(milliseconds: 25));
-      await store.syncAssignments();
-      expect(store.syncReport.phase, SyncPhase.success);
-      expect(store.syncReport.issues, isEmpty);
-      expect(store.lastSyncAt, isNotNull);
-      expect(store.lastSyncAt!.isAfter(beforeSyncAt!), isTrue);
+      await store.sync.syncAssignments();
+      expect(store.sync.syncReport.phase, SyncPhase.success);
+      expect(store.sync.syncReport.issues, isEmpty);
+      expect(store.sync.lastSyncAt, isNotNull);
+      expect(store.sync.lastSyncAt!.isAfter(beforeSyncAt!), isTrue);
     },
   );
 
@@ -729,32 +733,38 @@ void main() {
       client: client,
     );
 
-    await store.syncAssignments();
-    expect(store.syncReport.phase, SyncPhase.success);
-    final pinned = store.assignments.single;
+    await store.sync.syncAssignments();
+    expect(store.sync.syncReport.phase, SyncPhase.success);
+    final pinned = store.home.assignments.single;
     expect(pinned.deadlineTrusted, isTrue);
     final priorDeadline = pinned.deadlineAt!.toUtc();
-    expect(await store.togglePin(pinned), isTrue);
+    expect(await store.home.togglePin(pinned), isTrue);
 
     server.detailTimeout = true;
-    await store.syncDeepCheck();
-    expect(store.syncReport.phase, SyncPhase.partial);
+    await store.sync.syncDeepCheck();
+    expect(store.sync.syncReport.phase, SyncPhase.partial);
     expect(
-      store.syncReport.issues.any(
+      store.sync.syncReport.issues.any(
         (issue) =>
             issue.kind == SyncIssueKind.network && issue.stage == 'detail',
       ),
       isTrue,
     );
-    expect(store.assignments.single.deadlineTrusted, isTrue);
-    expect(store.assignments.single.deadlineAt!.toUtc(), priorDeadline);
-    expect(store.pinnedKeys, contains(AssignmentStore.pinKeyOf(pinned)));
+    expect(store.home.assignments.single.deadlineTrusted, isTrue);
+    expect(store.home.assignments.single.deadlineAt!.toUtc(), priorDeadline);
+    expect(
+      store.home.pinnedKeys,
+      contains(HomeCourseworkFeed.pinKeyOf(pinned)),
+    );
 
     server.detailTimeout = false;
-    await store.syncDeepCheck();
-    expect(store.syncReport.phase, SyncPhase.success);
-    expect(store.syncReport.issues, isEmpty);
-    expect(store.assignments.single.deadlineAt!.toUtc(), priorDeadline);
-    expect(store.pinnedKeys, contains(AssignmentStore.pinKeyOf(pinned)));
+    await store.sync.syncDeepCheck();
+    expect(store.sync.syncReport.phase, SyncPhase.success);
+    expect(store.sync.syncReport.issues, isEmpty);
+    expect(store.home.assignments.single.deadlineAt!.toUtc(), priorDeadline);
+    expect(
+      store.home.pinnedKeys,
+      contains(HomeCourseworkFeed.pinKeyOf(pinned)),
+    );
   });
 }

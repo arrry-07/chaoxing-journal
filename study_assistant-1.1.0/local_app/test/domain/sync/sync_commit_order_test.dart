@@ -238,7 +238,7 @@ void main() {
           repository: repo,
           trace: trace,
         );
-        final store = JournalTestHarness.createStore(
+        final store = JournalTestHarness.createControllers(
           sessionStore: FakeSecureSessionStore(
             account: 'student-1',
             password: 'pw',
@@ -258,11 +258,11 @@ void main() {
 
         trace.clear();
         now = DateTime.utc(2026, 12, 8, 2, 5);
-        await store.syncAssignments();
+        await store.sync.syncAssignments();
 
-        expect(store.syncReport.phase, SyncPhase.success);
-        expect(store.operationError, isNull);
-        expect(store.assignments.map((a) => a.id), <String>[
+        expect(store.sync.syncReport.phase, SyncPhase.success);
+        expect(store.sync.operationError, isNull);
+        expect(store.home.assignments.map((a) => a.id), <String>[
           'cx:work:101:202:303',
         ]);
 
@@ -321,7 +321,7 @@ void main() {
           repository: repo,
           trace: trace,
         );
-        final store = JournalTestHarness.createStore(
+        final store = JournalTestHarness.createControllers(
           sessionStore: FakeSecureSessionStore(
             account: 'student-1',
             password: 'pw',
@@ -342,19 +342,19 @@ void main() {
         trace.clear();
         syncMeta.failNonRunningReportSaves = true;
         now = DateTime.utc(2026, 12, 8, 3, 5);
-        await store.syncAssignments();
+        await store.sync.syncAssignments();
 
-        expect(store.syncReport.phase, SyncPhase.partial);
+        expect(store.sync.syncReport.phase, SyncPhase.partial);
         expect(
-          store.syncReport.issues.any(
+          store.sync.syncReport.issues.any(
             (issue) =>
                 issue.kind == SyncIssueKind.storage &&
                 issue.message == '作业数据已保存，但同步结果记录未能保存；请重新同步核对',
           ),
           isTrue,
         );
-        expect(store.operationError, '作业数据已保存，但同步结果记录未能保存；请重新同步核对');
-        expect(store.assignments.map((a) => a.id), <String>[
+        expect(store.sync.operationError, '作业数据已保存，但同步结果记录未能保存；请重新同步核对');
+        expect(store.home.assignments.map((a) => a.id), <String>[
           'cx:work:101:202:303',
         ]);
 
@@ -396,7 +396,7 @@ void main() {
           repository: firstRepo,
           trace: firstTrace,
         );
-        final firstStore = JournalTestHarness.createStore(
+        final firstStore = JournalTestHarness.createControllers(
           sessionStore: FakeSecureSessionStore(
             account: 'student-1',
             password: 'pw',
@@ -416,7 +416,7 @@ void main() {
         // Simulate crash/failure on final report persistence after durable homework & syncDataAt commit.
         firstSyncMeta.failNonRunningReportSaves = true;
         now = DateTime.utc(2026, 12, 8, 4, 10);
-        await firstStore.syncAssignments();
+        await firstStore.sync.syncAssignments();
         firstStore.dispose();
 
         // Verify disk actually holds the stale 'running' report prior to cold restart.
@@ -438,7 +438,7 @@ void main() {
           repository: restartRepo,
           trace: restartTrace,
         );
-        final restartedStore = JournalTestHarness.createStore(
+        final restartedStore = JournalTestHarness.createControllers(
           sessionStore: FakeSecureSessionStore(
             account: 'student-1',
             password: 'pw',
@@ -458,12 +458,12 @@ void main() {
         now = DateTime.utc(2026, 12, 8, 4, 15);
         await restartedStore.restoreSession();
 
-        expect(restartedStore.assignments.map((a) => a.id), <String>[
+        expect(restartedStore.home.assignments.map((a) => a.id), <String>[
           'cx:work:101:202:303',
         ]);
-        expect(restartedStore.syncReport.phase, SyncPhase.partial);
+        expect(restartedStore.sync.syncReport.phase, SyncPhase.partial);
         expect(
-          restartedStore.syncReport.issues.any(
+          restartedStore.sync.syncReport.issues.any(
             (issue) =>
                 issue.kind == SyncIssueKind.storage &&
                 issue.message == '上次同步已写入作业数据，但在保存最终同步报告前中断；请重新同步核对',
@@ -529,7 +529,7 @@ void main() {
           repository: repo,
           trace: trace,
         );
-        final restartedStore = JournalTestHarness.createStore(
+        final restartedStore = JournalTestHarness.createControllers(
           sessionStore: FakeSecureSessionStore(
             account: 'student-1',
             password: 'pw',
@@ -547,9 +547,9 @@ void main() {
         addTearDown(restartedStore.dispose);
         await restartedStore.restoreSession();
 
-        expect(restartedStore.syncReport.phase, SyncPhase.partial);
+        expect(restartedStore.sync.syncReport.phase, SyncPhase.partial);
         expect(
-          restartedStore.syncReport.issues.any(
+          restartedStore.sync.syncReport.issues.any(
             (issue) =>
                 issue.kind == SyncIssueKind.storage &&
                 issue.message == '上次同步已写入作业数据，但在保存最终同步报告前中断；请重新同步核对',

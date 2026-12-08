@@ -433,7 +433,7 @@ void main() {
             promoCourse,
             normalCourse,
           ], account: 'block-ui');
-          final store = JournalTestHarness.createStore(
+          final store = JournalTestHarness.createControllers(
             repository: repo,
             sessionStore: _StubSession('block-ui'),
             notificationService: FakeNotificationService(
@@ -453,20 +453,22 @@ void main() {
           addTearDown(tester.view.resetDevicePixelRatio);
 
           await tester.pumpWidget(
-            MaterialApp(
-              theme: dark
-                  ? StudyAssistantTheme.dark
-                  : StudyAssistantTheme.light,
-              builder: (context, child) => MediaQuery(
-                data: MediaQuery.of(
-                  context,
-                ).copyWith(textScaler: const TextScaler.linear(2.0)),
-                child: child!,
-              ),
-              home: CourseListScreen(
-                key: ValueKey('course-list-$dark'),
-                store: store,
-                clock: () => now,
+            JournalScope(
+              data: store,
+              child: MaterialApp(
+                theme: dark
+                    ? StudyAssistantTheme.dark
+                    : StudyAssistantTheme.light,
+                builder: (context, child) => MediaQuery(
+                  data: MediaQuery.of(
+                    context,
+                  ).copyWith(textScaler: const TextScaler.linear(2.0)),
+                  child: child!,
+                ),
+                home: CourseListScreen(
+                  key: ValueKey('course-list-$dark'),
+                  clock: () => now,
+                ),
               ),
             ),
           );
@@ -491,7 +493,9 @@ void main() {
           await tester.tap(restoreBtn);
           await tester.pumpAndSettle();
           expect(
-            store.courseTermPreferences.entryFor(promoCourse.key)!.blockMode,
+            store.home.courseTermPreferences
+                .entryFor(promoCourse.key)!
+                .blockMode,
             CourseBlockMode.allowed,
           );
           expect(tester.takeException(), isNull, reason: 'dark=$dark');

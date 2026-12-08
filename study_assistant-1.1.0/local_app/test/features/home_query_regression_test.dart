@@ -1,9 +1,9 @@
 import 'package:flutter/material.dart';
+import '../support/test_assembler.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:study_assistant_mobile/src/features/assignment_list_screen.dart';
 import 'package:study_assistant_mobile/src/features/widgets/assignment_card.dart';
 import 'package:journal_core/journal_core.dart';
-import 'package:study_assistant_mobile/src/services/assignment_store.dart';
 import 'package:study_assistant_mobile/src/services/local_notification_service.dart';
 import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
 import 'package:study_assistant_mobile/src/services/widget_snapshot_service.dart';
@@ -56,36 +56,68 @@ Assignment _formalExam() => Assignment(
   exam: const ExamInfo(examId: '3', courseId: '4', clazzId: '5'),
 );
 
-class _Store extends AssignmentStore {
+class _Store extends TestJournalScope {
   _Store(this.rows)
-    : super(
+    : super.create(
         sessionStore: SecureSessionStore(),
         notificationService: LocalNotificationService(),
         widgetSnapshotService: WidgetSnapshotService(),
-      );
+      ) {
+    bindOverrides(
+      home: _QueryHomeView(controllers!.home, this),
+      courses: _QueryCoursesView(controllers!.courses, this),
+      sync: _QuerySyncView(controllers!.sync, this),
+      notebook: _QueryNotebookView(controllers!.notebook, this),
+    );
+  }
 
   final List<Assignment> rows;
+  Assignment? lookup(String id) =>
+      rows.where((assignment) => assignment.id == id).firstOrNull;
+}
+
+class _QueryHomeView extends DelegatingHomeCourseworkFeed {
+  _QueryHomeView(super.base, this._owner) : super(pulse: _owner.pulse);
+  final _Store _owner;
 
   @override
   List<Assignment> get homeDisplayAssignments =>
-      AssignmentQuery.currentDisplay(rows, _now);
-
+      AssignmentQuery.currentDisplay(_owner.rows, _now);
   @override
-  List<Assignment> get homeCatalogAssignments => rows;
-
+  List<Assignment> get homeCatalogAssignments => _owner.rows;
   @override
-  List<Assignment> get courseAssignments => rows;
-
+  List<Assignment> get courseAssignments => _owner.rows;
   @override
-  Assignment? findAssignment(String id) =>
-      rows.where((assignment) => assignment.id == id).firstOrNull;
-
+  Assignment? findAssignment(String assignmentId) =>
+      _owner.lookup(assignmentId);
   @override
   Future<bool> saveHomeFilters(HomeFilters next, int expectedEpoch) async {
-    homeFilters = next;
-    notifyListeners();
+    _owner.replaceHomeFiltersForTest(next);
     return true;
   }
+}
+
+class _QueryCoursesView extends DelegatingCourseCatalogActions {
+  _QueryCoursesView(super.base, this._owner) : super(pulse: _owner.pulse);
+  final _Store _owner;
+  @override
+  List<Assignment> get courseAssignments => _owner.rows;
+}
+
+class _QuerySyncView extends DelegatingSyncStatusFeed {
+  _QuerySyncView(super.base, this._owner) : super(pulse: _owner.pulse);
+  final _Store _owner;
+  @override
+  Assignment? findAssignment(String assignmentId) =>
+      _owner.lookup(assignmentId);
+}
+
+class _QueryNotebookView extends DelegatingManualNotebookActions {
+  _QueryNotebookView(super.base, this._owner) : super(pulse: _owner.pulse);
+  final _Store _owner;
+  @override
+  Assignment? findAssignment(String assignmentId) =>
+      _owner.lookup(assignmentId);
 }
 
 Future<void> _pump(
@@ -99,9 +131,10 @@ Future<void> _pump(
   addTearDown(tester.view.resetDevicePixelRatio);
   addTearDown(store.dispose);
   await tester.pumpWidget(
-    MaterialApp(
-      home: Scaffold(
-        body: AssignmentListScreen(store: store, clock: clock),
+    JournalScope(
+      data: store,
+      child: MaterialApp(
+        home: Scaffold(body: AssignmentListScreen(clock: clock)),
       ),
     ),
   );
@@ -117,12 +150,15 @@ void main() {
   testWidgets('yearless exam is mixed chronologically instead of placed last', (
     tester,
   ) async {
-    final store = _Store([
-      _examNotice(),
-      _formalExam(),
-      _work('dec', '十二月作业', DateTime.utc(2026, 12, 2)),
-      _work('jan', '一月作业', DateTime.utc(2027, 1, 30)),
-    ])..homeFilters = const HomeFilters(sortOrder: HomeSortOrder.deadlineAsc);
+    final store =
+        _Store([
+          _examNotice(),
+          _formalExam(),
+          _work('dec', '十二月作业', DateTime.utc(2026, 12, 2)),
+          _work('jan', '一月作业', DateTime.utc(2027, 1, 30)),
+        ])..replaceHomeFiltersForTest(
+          const HomeFilters(sortOrder: HomeSortOrder.deadlineAsc),
+        );
 
     await _pump(tester, store, clock: () => _now);
 
@@ -146,11 +182,13 @@ void main() {
     await _pump(tester, store, clock: () => _now);
     expect(_visibleTitles(tester), ['待提交']);
 
-    store.homeFilters = const HomeFilters(
-      type: AssignmentTypeFilter.homework,
-      sortOrder: HomeSortOrder.deadlineAsc,
+    store.replaceHomeFiltersForTest(
+      const HomeFilters(
+        type: AssignmentTypeFilter.homework,
+        sortOrder: HomeSortOrder.deadlineAsc,
+      ),
     );
-    store.notifyListeners();
+    store.publishForTest();
     await tester.pumpAndSettle();
 
     expect(_visibleTitles(tester), ['待提交']);
@@ -162,20 +200,21 @@ void main() {
   ) async {
     final store =
         _Store([
-            _examNotice(),
-            _formalExam(),
-            _work('pending', '未截止作业', DateTime.utc(2030, 1, 15)),
-            _work(
-              'done',
-              '已完成作业',
-              DateTime.utc(2026, 11, 21),
-              status: 'submitted',
-            ),
-          ])
-          ..homeFilters = const HomeFilters(
+          _examNotice(),
+          _formalExam(),
+          _work('pending', '未截止作业', DateTime.utc(2030, 1, 15)),
+          _work(
+            'done',
+            '已完成作业',
+            DateTime.utc(2026, 11, 21),
+            status: 'submitted',
+          ),
+        ])..replaceHomeFiltersForTest(
+          const HomeFilters(
             deadline: AssignmentDeadlineFilter.notExpired,
             sortOrder: HomeSortOrder.deadlineAsc,
-          );
+          ),
+        );
 
     await _pump(tester, store);
 
