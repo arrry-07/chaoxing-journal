@@ -4,7 +4,6 @@ import 'package:study_assistant_mobile/src/local/local_assignment_repository.dar
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:study_assistant_mobile/src/app/app_shell.dart';

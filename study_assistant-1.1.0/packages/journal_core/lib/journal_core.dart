@@ -25,7 +25,6 @@ export 'src/models/manual_attachment.dart';
 export 'src/models/manual_entry_hash.dart';
 export 'src/models/personal_workspace.dart';
 export 'src/models/pinned_assignments.dart';
-export 'src/models/platform_channels.dart';
 export 'src/models/reminder_frequency_preset.dart';
 export 'src/models/reminder_history.dart';
 export 'src/models/reminder_rule_limits.dart';

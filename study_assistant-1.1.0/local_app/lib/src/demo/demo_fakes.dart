@@ -250,7 +250,7 @@ class DemoWidgetSnapshotService extends WidgetSnapshotService {
 }
 
 /// Offline in-memory background reminder gateway for `DEMO_MODE=true`.
-/// Never invokes `PlatformChannels.backgroundReminders`.
+/// Never invokes `BackgroundRemindersHostApi`.
 class DemoBackgroundReminderGateway extends BackgroundReminderGateway {
   DemoBackgroundReminderGateway({DateTime? clockNow})
     : _clockNow = clockNow ?? DemoDataCatalog.fixedNow;

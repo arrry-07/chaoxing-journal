@@ -538,10 +538,18 @@ void main() {
     expect(violations, isEmpty, reason: violations.join('\n'));
   });
 
-  test('PlatformChannels and DeadlineChannelIds match Android Kotlin SSOT', () {
-    // 1. No raw 'study_assistant/...' strings in workspace lib/ outside platform_channels.dart.
+  test('Pigeon contracts and DeadlineChannelIds match Android Kotlin SSOT', () {
+    // 1. Zero raw 'study_assistant/...' strings or hand-written MethodChannel
+    // usage in workspace lib/ or Android main Kotlin.
     final rawChannelLiteral = RegExp(r'''['"]study_assistant/[a-z0-9_]+['"]''');
+    final dartMethodChannel = RegExp(
+      r'\bMethodChannel\s*\(|\.\s*invoke(?:List|Map)?Method\b',
+    );
+    final ktMethodChannel = RegExp(
+      r'\bMethodChannel\b|\bMethodCall\b|\bsetMethodCallHandler\b',
+    );
     final rawChannelLeaks = <String>[];
+    final methodChannelLeaks = <String>[];
     for (final entry in workspaceLibDirs.entries) {
       for (final file
           in entry.value
@@ -549,26 +557,108 @@ void main() {
               .whereType<File>()
               .where((f) => f.path.endsWith('.dart'))) {
         final rel = '${entry.key}/${normalizeRel(file, entry.value)}';
-        if (rel == 'journal_core/src/models/platform_channels.dart') continue;
-        if (rawChannelLiteral.hasMatch(file.readAsStringSync())) {
+        final text = file.readAsStringSync();
+        if (rawChannelLiteral.hasMatch(text)) {
           rawChannelLeaks.add(rel);
         }
+        if (dartMethodChannel.hasMatch(text)) {
+          methodChannelLeaks.add(rel);
+        }
+      }
+    }
+    for (final file
+        in kotlinDir
+            .listSync(recursive: true)
+            .whereType<File>()
+            .where((f) => f.path.endsWith('.kt'))) {
+      final rel = 'android/kotlin/${normalizeRel(file, kotlinDir)}';
+      final text = file.readAsStringSync();
+      if (rawChannelLiteral.hasMatch(text)) {
+        rawChannelLeaks.add(rel);
+      }
+      if (ktMethodChannel.hasMatch(text)) {
+        methodChannelLeaks.add(rel);
       }
     }
     expect(
       rawChannelLeaks,
       isEmpty,
-      reason: 'Use PlatformChannels.* instead of raw channel strings',
+      reason: 'Raw study_assistant/* channel strings must be retired',
+    );
+    expect(
+      methodChannelLeaks,
+      isEmpty,
+      reason: 'Use generated Pigeon APIs instead of hand-written MethodChannel',
     );
 
-    // 2. Exact 1-to-1 equality with PlatformChannels.kt.
-    final ktChannelsText = File(
-      '${kotlinDir.path}/PlatformChannels.kt',
+    // 2. Pigeon schema manifest, generated Dart/Kotlin outputs, and useJni: false.
+    const expectedSchemas = {
+      'background_reminders.dart',
+      'background_worker.dart',
+      'credentials_and_keys.dart',
+      'files_and_backup.dart',
+      'interaction_and_migration.dart',
+      'permissions_and_links.dart',
+    };
+    const expectedDartGenerated = {
+      'background_reminders.g.dart',
+      'background_worker.g.dart',
+      'credentials_and_keys.g.dart',
+      'files_and_backup.g.dart',
+      'interaction_and_migration.g.dart',
+      'permissions_and_links.g.dart',
+    };
+    const expectedKotlinGenerated = {
+      'BackgroundRemindersPigeon.g.kt',
+      'BackgroundWorkerPigeon.g.kt',
+      'CredentialsAndKeysPigeon.g.kt',
+      'FilesAndBackupPigeon.g.kt',
+      'InteractionAndMigrationPigeon.g.kt',
+      'PermissionsAndLinksPigeon.g.kt',
+    };
+    final pigeonsDir = Directory('${appRoot.path}/pigeons');
+    final generatedDartDir = Directory(
+      '${appRoot.path}/lib/src/platform/generated',
+    );
+    final generatedKotlinDir = Directory('${kotlinDir.path}/pigeon');
+    final actualSchemas = pigeonsDir
+        .listSync()
+        .whereType<File>()
+        .map((f) => f.uri.pathSegments.last)
+        .toSet();
+    final actualDartGenerated = generatedDartDir
+        .listSync()
+        .whereType<File>()
+        .map((f) => f.uri.pathSegments.last)
+        .toSet();
+    final actualKotlinGenerated = generatedKotlinDir
+        .listSync()
+        .whereType<File>()
+        .map((f) => f.uri.pathSegments.last)
+        .toSet();
+    expect(actualSchemas, expectedSchemas);
+    expect(actualDartGenerated, expectedDartGenerated);
+    expect(actualKotlinGenerated, expectedKotlinGenerated);
+    for (final schemaName in expectedSchemas) {
+      final text = File('${pigeonsDir.path}/$schemaName').readAsStringSync();
+      expect(
+        text,
+        contains('useJni: false'),
+        reason: '$schemaName must disable JNI generation',
+      );
+      expect(
+        text,
+        isNot(contains('useJni: true')),
+        reason: '$schemaName must never enable JNI generation',
+      );
+    }
+
+    // 2b. Headless background worker must never attach foreground-only campus credentials.
+    final workerKt = File(
+      '${kotlinDir.path}/FlutterCheckWorker.kt',
     ).readAsStringSync();
-    final ktChannels = RegExp(
-      r'"(study_assistant/[a-z0-9_]+)"',
-    ).allMatches(ktChannelsText).map((m) => m.group(1)!).toSet();
-    expect(ktChannels, PlatformChannels.all);
+    expect(workerKt, isNot(contains('CampusCredentialVault')));
+    expect(workerKt, isNot(contains('CampusCredentialsHostApi')));
 
     // 3. Exact 1-to-1 equality between DeadlineChannelIds and DeadlineChannelPolicy.kt.
     final ktPolicyText = File(

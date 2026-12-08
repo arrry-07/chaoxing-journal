@@ -122,12 +122,11 @@ void main() {
     'browser launch preserves signed URL and blocks rapid duplicate taps',
     (tester) async {
       final gate = Completer<bool>();
-      final requests = <MethodCall>[];
-      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-          .setMockMethodCallHandler(channel, (call) async {
-            requests.add(call);
-            return gate.future;
-          });
+      final requests = <(String, List<Object?>)>[];
+      PigeonMockRegistry.mockExternalLinks((method, args) {
+        requests.add((method, args));
+        return gate.future;
+      });
       final store = await launch(tester);
       final open = find.text('打开作业网页');
       await tester.ensureVisible(open);
@@ -135,8 +134,8 @@ void main() {
       await tester.tap(open);
       await tester.pump();
       expect(requests, hasLength(1));
-      expect(requests.single.method, 'openBrowser');
-      expect(requests.single.arguments, {'url': _url});
+      expect(requests.single.$1, 'openBrowser');
+      expect(requests.single.$2, [_url]);
       gate.complete(true);
       await tester.pumpAndSettle();
       expect(store.item.isCompleted, isFalse);
@@ -148,10 +147,9 @@ void main() {
   testWidgets(
     'platform launch failure stays on detail with refresh and copy fallback',
     (tester) async {
-      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-          .setMockMethodCallHandler(channel, (_) async {
-            throw PlatformException(code: 'no_browser');
-          });
+      PigeonMockRegistry.mockExternalLinks((_, _) {
+        throw PlatformException(code: 'no_browser');
+      });
       await launch(tester);
       await tester.ensureVisible(find.text('打开作业网页'));
       await tester.tap(find.text('打开作业网页'));
@@ -175,11 +173,10 @@ void main() {
     tester,
   ) async {
     var calls = 0;
-    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(channel, (_) async {
-          calls++;
-          return true;
-        });
+    PigeonMockRegistry.mockExternalLinks((_, _) {
+      calls++;
+      return true;
+    });
     await launch(tester, url: 'https://evil.example/work/task?workId=3');
     final openPrimary = find.byKey(const ValueKey('assignment-detail-open'));
     await reveal(tester, openPrimary);
