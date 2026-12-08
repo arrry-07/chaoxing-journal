@@ -3,7 +3,7 @@
 // 「存储键必须登记」三层防线分工与各自盲区（P2.6）：
 // - 第 1 层（本文件静态词法 + 导入范围守卫）：禁止 `StorageKeyRegistry` 之外出现已登记物理键
 //   字符串字面量（含相邻/`+` 字面量拼接与从固定键插值/拼接派生新键），将 `package:shared_preferences`
-//   直接导入限制在 `lib/src/local/` 8 个仓储实现与 `lib/src/demo/demo_memory_storage.dart`
+//   直接导入限制在 `lib/src/local/` 9 个存储实现/编解码文件与 `lib/src/demo/demo_memory_storage.dart`
 //   （9+1 文件），并在单文件内拦截常见未登记键直传、方法 tear-off 与 1～2 层同文件位置 `String`
 //   形参包装调用（含 4 份历史复审样例自测）。本层不做 AST 类型解析或跨过程数据流求值；辅助函数选错
 //   与键经变量/集合/回调间接传入不由正则负责，交由第 2、3 层在调试与测试期保证（本层盲区见下 1–5）。
@@ -16,13 +16,23 @@
 // - 第 3 层（`test/local/storage_key_runtime_registration_test.dart` 运行时键子集测试）：
 //   驱动各生产仓储代表性公开写入口、损坏槽位单份/历史恢复入口（含 `course_refs` 损坏恢复反例与
 //   10 个 `singleAndHistoryBackups` 主键双波损坏恢复）、云同步/设置 CAS 提交、切号归档与未核实
-//   活跃副本、整号备份恢复及 `DemoDataCatalog` 全 20 组场景×主题初始化，断言内存
-//   `SharedPreferences.getKeys()` 实际落盘键集合必须是 `StorageKeyRegistry.allSpecs`
-//   展开键（固定/副本槽位或 4 个 `dynamicMapPrefix` 的非空后缀键）的子集，兜底覆盖已执行写路径上的
-//   变量间接传键、集合遍历与辅助函数选错。盲区：仅覆盖测试实际跑到的写分支（未在此文件触发的平台故障
-//   回滚/>4 MiB 检查点标记分支由契约测试覆盖；当前 Dart 仅只读/删除的退役旧槽位不产生新写入；
-//   纯读路径如只读回调不落盘新键故不改变 `getKeys()`；Android Kotlin 原生侧写键由
-//   `scripts/run_android_tests.py --local-fast` 另行覆盖）。
+//   活跃副本、整号备份恢复及 `DemoDataCatalog` 全 20 组场景×主题初始化，在各检查点取样断言内存
+//   `SharedPreferences.getKeys()` 当前仍存在的键集合必须是 `StorageKeyRegistry.allSpecs`
+//   展开键（固定/副本槽位或 4 个 `dynamicMapPrefix` 的非空后缀键）的子集，兜底拦截被测路径在取样时刻
+//   仍留存的变量间接传键、集合遍历与辅助函数选错。盲区：① 仅观察取样时刻仍存在的键，单次调用或两次取样
+//   之间写入又在取样前删除的瞬态键不会被 `getKeys()` 捕获；② 仅覆盖此专测实际投喂的分支——平台故障中途
+//   回滚由 `repository_behavior_contract_test.dart`（`CT-09`、`CT-10`）覆盖，超过 4 MiB 损坏切号
+//   检查点的 `checkpoint_backup_unavailable` 标记与带指纹 `clearCloudCheckpointRecoveryBackup`
+//   由 `test/services/local_assignment_repository_test.dart`（`oversized damage enters a durable
+//   and clearable recovery state`）覆盖；四个已登记旧兼容槽位（`local_assignments`、`local_last_sync_at`、
+//   `local_hidden_completed_assignment_ids`、`deadline_channel_v2_auto_migrated_v1`）在恢复含旧字段
+//   的账号归档/检查点时仍会由 `_restoreScope` 回写（此专测未投喂该旧归档），而退役清扫槽位
+//   （`historical_sweep_state_v1` 及两个恢复副本）与 `journal_account_switch_recovery_scopes` 在当前
+//   Dart 侧仅删除或只读清理，不产生新写入；③ 纯读路径（如只读回调）不落盘新键故不改变 `getKeys()`，动态前缀
+//   仅校验后缀非空而不校验后缀业务语义或值类型；④ Android Kotlin 原生侧写键（如 `ReminderClickRouter.kt`
+//   写入 `flutter.notification_click_missing_v1`）运行时行为由设备/模拟器 `androidTest`
+//   （`ReminderClickRoutingTest.kt`）验证，`scripts/run_android_tests.py --local-fast` 仅运行宿主单测、
+//   编译 `androidTest` Kotlin（`:app:compileDebugAndroidTestKotlin`）与 `lintDebug`，不执行该设备用例。
 //
 // 本文件正则静态守卫已知限制（以下部分写法本仓现有代码已在已登记键集合上安全使用，如高阶回调读取）：
 // 1. 与集合等常用类型重名的 `get` / `remove` / `containsKey` 仅在当前文件已识别的
@@ -37,14 +47,14 @@
 //    局部变量/集合元素/循环变量/对象字段再调用 `SharedPreferences`，或将含 `SharedPreferences`
 //    调用的函数作为高阶回调传入（如本仓 `local_assignment_repository.dart`
 //    `commitCloudSettingsSnapshot` 将读取 `prefs.get(key)` 的 `changed` 传给 `keys.any(changed)`
-//    与 `keys.where(changed)`），单文件词法扫描不做跨过程或集合元素求值。其中写路径交由第 3 层
-//    运行时键子集测试兜底；若高阶纯读回调的集合混入未登记且非既有键名的字面量且不触发写入，则属于
-//    静态与运行时写集测试的共同盲区。
+//    与 `keys.where(changed)`），单文件词法扫描不做跨过程或集合元素求值。其中在取样时刻仍留存的写路径
+//    交由第 3 层运行时键子集测试兜底；瞬态写入后在取样前删除的键，以及高阶纯读回调的集合混入未登记且
+//    非既有键名字面量且不触发写入的情形，属于静态与运行时取样子集测试的共同盲区。
 // 3. 不直接触发 `SharedPreferences` 调用的运行时字符串运算：在非 `SharedPreferences` 调用点
 //    （如普通 `Map` 构造）仅扫描字符串字面量、相邻/`+` 字面量拼接与同文件简单常量插值/`+` 组装；
 //    若通过 `List.join`、`String.fromCharCodes`、`substring`、`replaceAll` 等运行时方法在普通
 //    `Map` 中拼出键名且不经过本文件已识别的 `SharedPreferences` 调用点，静态守卫不求值（被第 3 层
-//    执行到的初始化/写路径会在运行时子集断言中核对）。
+//    执行到且在取样时刻仍留存的初始化/写路径会在运行时子集断言中核对）。
 // 4. 4 个已登记动态前缀（`'$prefix$suffix'`）的后缀运行时取值域：静态守卫强制前缀必须来自注册表
 //    4 个动态前缀常量或其别名且前后不得夹带额外字面量字符，但不对后缀表达式自身的运行时字符串内容
 //    做静态取值白名单校验（第 3 层在运行时校验后缀非空）。

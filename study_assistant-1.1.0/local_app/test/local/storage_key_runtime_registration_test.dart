@@ -4,9 +4,10 @@
 // and the static literal/import guard (`test/guards/architecture_guard_test.dart`)
 // by exercising representative public write and corruption-recovery entrypoints
 // across the production `SharedPreferences`-backed repositories and asserting
-// that every physical key materialized in `SharedPreferences` belongs to the
-// expanded `StorageKeyRegistry.allSpecs` inventory (fixed/companion slot or
-// non-empty suffix under one of the 4 registered `dynamicMapPrefix` entries).
+// at each sampling checkpoint that every physical key currently present in
+// `SharedPreferences.getKeys()` belongs to the expanded `StorageKeyRegistry.allSpecs`
+// inventory (fixed/companion slot or non-empty suffix under one of the 4
+// registered `dynamicMapPrefix` entries).
 //
 // Covered write paths in this file:
 // 1. Damaged `course_refs` single-backup recovery via `loadCourses()` (the
@@ -24,7 +25,7 @@
 //    notebook & tracked notebook, personal workspace & update, course notices,
 //    course chapters, two-key cloud notebook CAS commit, multi-key cloud
 //    settings CAS progress/commit/clear, whole-account `restoreBackupSnapshot`,
-//    checkpoint recovery clear, legacy sweep purge, and `clear()`.
+//    legacy sweep purge, and `clear()`.
 // 3. Class-B & boundary repositories: `SharedPrefsPersonalStateDirectWritesRepository`,
 //    `SharedPrefsReminderSettingsDirectWritesRepository` (including legacy
 //    `auto_sync_interval_minutes` migration), `SharedPrefsSyncMetadataRepository`,
@@ -34,17 +35,31 @@
 //    `NativeSharedPrefsAdapter` (`notification_click_missing_v1`), and all 20
 //    `DemoDataCatalog` scenario x theme initial preference bundles.
 //
-// Write paths intentionally NOT covered by this Dart runtime suite:
-// - Retired/legacy passive slots that current Dart repositories only read or
-//   delete (`local_assignments`, `local_last_sync_at`,
+// Write paths & blind spots intentionally NOT covered by this Dart runtime suite:
+// - Transient intra-call or inter-checkpoint writes that are removed before
+//   `expectPrefsSubsetOfRegistry` samples `prefs.getKeys()` (e.g., keys written
+//   and deleted within the same public call).
+// - Legacy archive/checkpoint write-back of the 4 registered compatibility slots
+//   (`local_assignments`, `local_last_sync_at`,
 //   `local_hidden_completed_assignment_ids`,
-//   `deadline_channel_v2_auto_migrated_v1`, `historical_sweep_state_v1` +
-//   companions, `journal_account_switch_recovery_scopes`).
-// - Android Kotlin native writers (`MainActivity` / alarm / widget Kotlin code,
-//   covered by `scripts/run_android_tests.py --local-fast`).
-// - Platform-fault-injected mid-transaction rollback / >4 MiB switch-checkpoint
-//   unavailable marker branches (covered by `repository_behavior_contract_test.dart`
-//   and `legacy_prefs_format_contract_test.dart`).
+//   `deadline_channel_v2_auto_migrated_v1`) via `_restoreScope` when restoring
+//   an older account archive/checkpoint containing them (not fed here; v1
+//   migration is covered in `legacy_prefs_format_contract_test.dart`), as well
+//   as retired sweep/scope slots that current Dart code only deletes or
+//   reads/removes (`historical_sweep_state_v1` + companions,
+//   `journal_account_switch_recovery_scopes`).
+// - Fault-injected mid-transaction rollbacks (covered by
+//   `repository_behavior_contract_test.dart` `CT-09` / `CT-10`) and >4 MiB
+//   damaged switch-checkpoint `checkpoint_backup_unavailable` marker +
+//   fingerprint-gated `clearCloudCheckpointRecoveryBackup` (covered by
+//   `test/services/local_assignment_repository_test.dart`
+//   `"oversized damage enters a durable and clearable recovery state"`).
+// - Android Kotlin native writers (e.g., `ReminderClickRouter.kt` writing
+//   `flutter.notification_click_missing_v1`): runtime behavior is verified by
+//   Android instrumented test `ReminderClickRoutingTest.kt` (`androidTest` on
+//   device/emulator), whereas `scripts/run_android_tests.py --local-fast` only
+//   runs host unit tests, compiles `androidTest` Kotlin
+//   (`:app:compileDebugAndroidTestKotlin`), and runs `lintDebug`.
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:journal_core/journal_core.dart';
