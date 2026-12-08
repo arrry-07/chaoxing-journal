@@ -7,10 +7,13 @@ import android.os.Looper
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.example.studyassistant.pigeon.BackgroundWorkPayloadDto
+import com.example.studyassistant.pigeon.BackgroundWorkResultDto
+import com.example.studyassistant.pigeon.BackgroundWorkerFlutterApi
+import com.example.studyassistant.pigeon.BackgroundWorkerHostApi
 import io.flutter.FlutterInjector
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.embedding.engine.dart.DartExecutor
-import io.flutter.plugin.common.MethodChannel
 import io.flutter.plugins.GeneratedPluginRegistrant
 import org.json.JSONObject
 import org.junit.Assert.assertFalse
@@ -60,7 +63,7 @@ class RealAccountHeadlessEntryTest {
             .commit()
         val ready = CountDownLatch(1)
         val finished = CountDownLatch(1)
-        val result = AtomicReference<Map<*, *>?>()
+        val result = AtomicReference<BackgroundWorkResultDto?>()
         val engineRef = AtomicReference<FlutterEngine?>()
         val handler = Handler(Looper.getMainLooper())
         handler.post {
@@ -70,37 +73,34 @@ class RealAccountHeadlessEntryTest {
             val engine = FlutterEngine(context)
             engineRef.set(engine)
             GeneratedPluginRegistrant.registerWith(engine)
+            val messenger = engine.dartExecutor.binaryMessenger
+            CloudSyncKeyStore.attach(context, messenger)
             BackgroundReminderBridge.attach(engine, context)
-            val channel = MethodChannel(
-                engine.dartExecutor.binaryMessenger,
-                FlutterCheckWorker.CHANNEL,
-            )
-            channel.setMethodCallHandler { call, reply ->
-                when (call.method) {
-                    "ready" -> {
-                        reply.success(null)
+            val flutterApi = BackgroundWorkerFlutterApi(messenger)
+            BackgroundWorkerHostApi.setUp(
+                messenger,
+                object : BackgroundWorkerHostApi {
+                    override fun ready() {
                         ready.countDown()
-                        channel.invokeMethod(
-                            "run",
-                            mapOf(
-                                "reason" to BackgroundWorkScheduler.REASON_DAYTIME,
-                                "accountHash" to account.accountHash,
-                                "sessionEpoch" to account.sessionEpoch,
-                                "requestedAt" to Instant.now().toString(),
-                                "intervalMinutes" to account.intervalMinutes,
-                                "signalVersion" to 0L,
-                                "leaseOwner" to "instrumentation-real-account",
+                        flutterApi.run(
+                            BackgroundWorkPayloadDto(
+                                reason = BackgroundWorkScheduler.REASON_DAYTIME,
+                                accountHash = account.accountHash,
+                                sessionEpoch = account.sessionEpoch,
+                                requestedAt = Instant.now().toString(),
+                                intervalMinutes = account.intervalMinutes.toLong(),
+                                signalVersion = 0L,
+                                leaseOwner = "instrumentation-real-account",
                             ),
-                        )
+                        ) {}
                     }
-                    "finished" -> {
-                        result.set(call.arguments as? Map<*, *>)
-                        reply.success(null)
+
+                    override fun finished(resultDto: BackgroundWorkResultDto) {
+                        result.set(resultDto)
                         finished.countDown()
                     }
-                    else -> reply.notImplemented()
-                }
-            }
+                },
+            )
             engine.dartExecutor.executeDartEntrypoint(
                 DartExecutor.DartEntrypoint(
                     loader.findAppBundlePath(),
@@ -113,8 +113,8 @@ class RealAccountHeadlessEntryTest {
             assertTrue("headless check did not finish", finished.await(120, TimeUnit.SECONDS))
             val output = result.get()
             assertNotNull(output)
-            assertTrue("background result: $output", output!!["success"] == true)
-            assertFalse("background result: $output", output["skipped"] == true)
+            assertTrue("background result: $output", output!!.success)
+            assertFalse("background result: $output", output.skipped)
             restorePreferences = false
             val after = database.readAccount(account.accountHash)
             assertNotNull(after)
@@ -123,7 +123,12 @@ class RealAccountHeadlessEntryTest {
                 before == null || after.lastAttemptAt!! > before,
             )
         } finally {
-            handler.post { engineRef.get()?.destroy() }
+            handler.post {
+                engineRef.get()?.let { engine ->
+                    BackgroundWorkerHostApi.setUp(engine.dartExecutor.binaryMessenger, null)
+                    engine.destroy()
+                }
+            }
             if (restorePreferences) {
                 prefs.edit().apply {
                     restoreString(this, "flutter.sync_attempt_at", oldAttempt)

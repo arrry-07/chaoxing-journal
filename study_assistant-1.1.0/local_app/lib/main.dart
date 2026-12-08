@@ -14,6 +14,7 @@ import 'src/demo/demo_memory_storage.dart';
 import 'src/domain/domain_warning_logger.dart';
 import 'src/domain/scope/journal_scope.dart';
 import 'src/navigation/app_router.dart';
+import 'src/platform/generated/background_worker.g.dart';
 import 'src/services/background_reminder_gateway.dart';
 import 'src/services/interaction_feedback_service.dart';
 import 'src/services/local_notification_service.dart';
@@ -323,6 +324,19 @@ Future<void> launchRestoredApp(
   launch();
 }
 
+class _BackgroundWorkerHandler implements BackgroundWorkerFlutterApi {
+  const _BackgroundWorkerHandler({required this.onRun, required this.onCancel});
+
+  final void Function(BackgroundWorkPayloadDto payload) onRun;
+  final VoidCallback onCancel;
+
+  @override
+  void run(BackgroundWorkPayloadDto payload) => onRun(payload);
+
+  @override
+  void cancel() => onCancel();
+}
+
 @pragma('vm:entry-point')
 Future<void> backgroundMain() async {
   // In-memory SharedPreferences isolation only applies to the UI isolate.
@@ -331,30 +345,29 @@ Future<void> backgroundMain() async {
   WidgetsFlutterBinding.ensureInitialized();
   final recorder = AppLogRecorder(background: true);
   _installAppLogHandlers(recorder);
-  const channel = MethodChannel(PlatformChannels.backgroundWorker);
+  final hostApi = BackgroundWorkerHostApi();
   JournalControllers? activeControllers;
   var cancelled = false;
 
-  Future<void> finish(Map<String, Object?> result) async {
+  Future<void> finish(BackgroundWorkResultDto result) async {
     // The native worker can destroy this engine immediately after completion.
     // Bound the wait so local diagnostic IO cannot hold up the result.
     await recorder.flush().timeout(
       const Duration(milliseconds: 250),
       onTimeout: () {},
     );
-    if (!cancelled) await channel.invokeMethod<void>('finished', result);
+    if (!cancelled) await hostApi.finished(result);
   }
 
-  Future<void> run(Map<Object?, Object?> arguments) async {
+  Future<void> run(BackgroundWorkPayloadDto payload) async {
     await initializeDateFormatting('zh_CN');
     final notificationService = LocalNotificationService();
-    final expectedAccount = arguments['accountHash'] as String?;
-    final expectedEpoch = (arguments['sessionEpoch'] as num?)?.toInt();
-    final claimToken = arguments['claimToken'] as String?;
-    final workerId = arguments['workerId'] as String?;
+    final expectedAccount = payload.accountHash;
+    final expectedEpoch = payload.sessionEpoch;
+    final claimToken = payload.claimToken;
+    final workerId = payload.workerId;
     final remoteStart =
-        expectedAccount != null &&
-            expectedEpoch != null &&
+        expectedAccount.isNotEmpty &&
             expectedEpoch > 0 &&
             claimToken != null &&
             claimToken.isNotEmpty &&
@@ -372,9 +385,9 @@ Future<void> backgroundMain() async {
       notificationService: notificationService,
       widgetSnapshotService: WidgetSnapshotService(),
       manageBackgroundSchedule: false,
-      nativeLeaseOwner: arguments['leaseOwner'] as String?,
+      nativeLeaseOwner: payload.leaseOwner,
       notificationRemoteStart: remoteStart,
-      backgroundSignalVersion: (arguments['signalVersion'] as num?)?.toInt(),
+      backgroundSignalVersion: payload.signalVersion,
       reminderHistoryEnabled: true,
       nativeReminderDeliveryEnabled: true,
       logRecorder: recorder,
@@ -383,32 +396,36 @@ Future<void> backgroundMain() async {
     try {
       await controllers.restoreSession();
       if (cancelled) return;
-      if (expectedAccount != null &&
+      if (expectedAccount.isNotEmpty &&
           expectedAccount != controllers.session.accountHash) {
-        await finish({
-          'success': false,
-          'skipped': true,
-          'nextTargetAt': null,
-          'message': '后台任务所属账号已变化，已拒绝旧账号结果',
-        });
+        await finish(
+          BackgroundWorkResultDto(
+            success: false,
+            skipped: true,
+            nextTargetAt: null,
+            message: '后台任务所属账号已变化，已拒绝旧账号结果',
+            remoteReadInvoked: false,
+          ),
+        );
         return;
       }
-      final reason = arguments['reason'] as String?;
-      final trigger = switch (reason) {
+      final trigger = switch (payload.reason) {
         'daytime' => BackgroundSyncTrigger.daytime,
         'notification_signal' => BackgroundSyncTrigger.notificationSignal,
         _ => BackgroundSyncTrigger.daytime,
       };
       final result = await controllers.runBackgroundAutomaticCheck(trigger);
       if (cancelled) return;
-      await finish({
-        'success': result.success,
-        'skipped': result.skipped,
-        'nextTargetAt': result.nextTargetAt?.millisecondsSinceEpoch,
-        'message': result.message,
-        'skipReason': result.skipReason,
-        'remoteReadInvoked': result.remoteReadInvoked,
-      });
+      await finish(
+        BackgroundWorkResultDto(
+          success: result.success,
+          skipped: result.skipped,
+          nextTargetAt: result.nextTargetAt?.millisecondsSinceEpoch,
+          message: result.message,
+          skipReason: result.skipReason,
+          remoteReadInvoked: result.remoteReadInvoked,
+        ),
+      );
     } catch (error, stack) {
       unawaited(
         recorder.recordError(
@@ -419,12 +436,15 @@ Future<void> backgroundMain() async {
         ),
       );
       if (!cancelled) {
-        await finish({
-          'success': false,
-          'skipped': false,
-          'nextTargetAt': null,
-          'message': error.toString(),
-        });
+        await finish(
+          BackgroundWorkResultDto(
+            success: false,
+            skipped: false,
+            nextTargetAt: null,
+            message: error.toString(),
+            remoteReadInvoked: false,
+          ),
+        );
       }
     } finally {
       activeControllers = null;
@@ -432,20 +452,14 @@ Future<void> backgroundMain() async {
     }
   }
 
-  channel.setMethodCallHandler((call) async {
-    switch (call.method) {
-      case 'run':
-        final arguments =
-            (call.arguments as Map<Object?, Object?>?) ?? const {};
-        unawaited(run(arguments));
-        return null;
-      case 'cancel':
+  BackgroundWorkerFlutterApi.setUp(
+    _BackgroundWorkerHandler(
+      onRun: (payload) => unawaited(run(payload)),
+      onCancel: () {
         cancelled = true;
         activeControllers?.cancelSynchronization();
-        return null;
-      default:
-        throw MissingPluginException('未知后台任务 ${call.method}');
-    }
-  });
-  await channel.invokeMethod<void>('ready');
+      },
+    ),
+  );
+  await hostApi.ready();
 }

@@ -6,10 +6,13 @@ import android.os.Looper
 import android.util.Log
 import androidx.work.Worker
 import androidx.work.WorkerParameters
+import com.example.studyassistant.pigeon.BackgroundWorkPayloadDto
+import com.example.studyassistant.pigeon.BackgroundWorkResultDto
+import com.example.studyassistant.pigeon.BackgroundWorkerFlutterApi
+import com.example.studyassistant.pigeon.BackgroundWorkerHostApi
 import io.flutter.FlutterInjector
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.embedding.engine.dart.DartExecutor
-import io.flutter.plugin.common.MethodChannel
 import io.flutter.plugins.GeneratedPluginRegistrant
 import java.time.Instant
 import java.time.ZoneId
@@ -27,7 +30,7 @@ class FlutterCheckWorker(
     private val mainHandler = Handler(Looper.getMainLooper())
     private val owner = "worker:${UUID.randomUUID()}"
     private val engineRef = AtomicReference<FlutterEngine?>(null)
-    @Volatile private var channel: MethodChannel? = null
+    @Volatile private var flutterApi: BackgroundWorkerFlutterApi? = null
     @Volatile private var activeLatch: CountDownLatch? = null
     @Volatile private var stopped = false
     @Volatile private var activeClaim: NotificationSignalClaim? = null
@@ -156,17 +159,17 @@ class FlutterCheckWorker(
             latch.countDown()
         }
         val completed = AtomicBoolean(false)
-        val workResult = AtomicReference<Map<*, *>?>(null)
-        val payload = mapOf(
-            "reason" to reason,
-            "accountHash" to accountHash,
-            "sessionEpoch" to account.sessionEpoch,
-            "requestedAt" to Instant.ofEpochMilli(requestedAt).toString(),
-            "intervalMinutes" to intervalMinutes,
-            "signalVersion" to signalVersion,
-            "leaseOwner" to owner,
-            "workerId" to id.toString(),
-            "claimToken" to claim?.token,
+        val workResult = AtomicReference<BackgroundWorkResultDto?>(null)
+        val payload = BackgroundWorkPayloadDto(
+            reason = reason,
+            accountHash = accountHash,
+            sessionEpoch = account.sessionEpoch,
+            requestedAt = Instant.ofEpochMilli(requestedAt).toString(),
+            intervalMinutes = intervalMinutes.toLong(),
+            signalVersion = signalVersion,
+            leaseOwner = owner,
+            workerId = id.toString(),
+            claimToken = claim?.token,
         )
 
         mainHandler.post {
@@ -189,33 +192,34 @@ class FlutterCheckWorker(
                     return@post
                 }
                 GeneratedPluginRegistrant.registerWith(flutterEngine)
-                CloudSyncKeyStore.attach(applicationContext, flutterEngine.dartExecutor.binaryMessenger)
+                val messenger = flutterEngine.dartExecutor.binaryMessenger
+                CloudSyncKeyStore.attach(applicationContext, messenger)
                 BackgroundReminderBridge.attach(flutterEngine, applicationContext)
-                val workerChannel = MethodChannel(
-                    flutterEngine.dartExecutor.binaryMessenger,
-                    CHANNEL,
-                )
-                channel = workerChannel
-                workerChannel.setMethodCallHandler { call, result ->
-                    when (call.method) {
-                        "ready" -> {
-                            result.success(null)
+                val workerFlutterApi = BackgroundWorkerFlutterApi(messenger)
+                flutterApi = workerFlutterApi
+                BackgroundWorkerHostApi.setUp(
+                    messenger,
+                    object : BackgroundWorkerHostApi {
+                        override fun ready() {
                             if (!stopped) {
-                                workerChannel.invokeMethod("run", payload)
+                                workerFlutterApi.run(payload) { result ->
+                                    result.exceptionOrNull()?.let { error ->
+                                        Log.w(TAG, "flutter_run_failed:${error.javaClass.simpleName}")
+                                    }
+                                }
                             } else {
                                 latch.countDown()
                             }
                         }
-                        "finished" -> {
+
+                        override fun finished(result: BackgroundWorkResultDto) {
                             if (completed.compareAndSet(false, true)) {
-                                workResult.set(call.arguments as? Map<*, *>)
+                                workResult.set(result)
                             }
-                            result.success(null)
                             latch.countDown()
                         }
-                        else -> result.notImplemented()
-                    }
-                }
+                    },
+                )
                 flutterEngine.dartExecutor.executeDartEntrypoint(
                     DartExecutor.DartEntrypoint(
                         loader.findAppBundlePath(),
@@ -258,8 +262,7 @@ class FlutterCheckWorker(
             }
             val latest = database.readAccount(accountHash)
             val effectiveInterval = latest?.intervalMinutes ?: intervalMinutes
-            val target = (workResult.get()?.get("nextTargetAt") as? Number)?.toLong()
-                ?: nextTarget(effectiveInterval)
+            val target = workResult.get()?.nextTargetAt ?: nextTarget(effectiveInterval)
             BackgroundWorkScheduler.scheduleDaytimeAfterRun(
                 applicationContext,
                 database,
@@ -267,7 +270,7 @@ class FlutterCheckWorker(
                 target,
                 expectedSessionEpoch,
             )
-            if (workResult.get()?.get("success") == true &&
+            if (workResult.get()?.success == true &&
                 startSignalVersion > 0 &&
                 latest?.sessionEpoch == expectedSessionEpoch
             ) {
@@ -282,10 +285,10 @@ class FlutterCheckWorker(
         }
 
         val result = workResult.get()
-        val resultSuccess = result?.get("success") == true
-        val skipped = result?.get("skipped") == true
-        val skipReason = result?.get("skipReason") as? String
-        val remoteReadInvoked = result?.get("remoteReadInvoked") == true
+        val resultSuccess = result?.success == true
+        val skipped = result?.skipped == true
+        val skipReason = result?.skipReason
+        val remoteReadInvoked = result?.remoteReadInvoked == true
         if (resultSuccess) {
             database.consumeSignal(
                 accountHash,
@@ -400,7 +403,11 @@ class FlutterCheckWorker(
     private fun requestDartCancellation() {
         mainHandler.post {
             try {
-                channel?.invokeMethod("cancel", null)
+                flutterApi?.cancel { result ->
+                    result.exceptionOrNull()?.let { error ->
+                        Log.w(TAG, "flutter_cancel_failed:${error.javaClass.simpleName}")
+                    }
+                }
             } catch (error: RuntimeException) {
                 Log.w(TAG, "flutter_cancel_failed:${error.javaClass.simpleName}")
             }
@@ -437,9 +444,12 @@ class FlutterCheckWorker(
     private fun cleanup() {
         activeLatch = null
         val current = engineRef.getAndSet(null)
-        channel = null
+        flutterApi = null
         mainHandler.post {
             BackgroundExecutionCoordinator.releaseAllForOwner(owner)
+            current?.dartExecutor?.binaryMessenger?.let { messenger ->
+                BackgroundWorkerHostApi.setUp(messenger, null)
+            }
             current?.destroy()
         }
     }
@@ -454,7 +464,6 @@ class FlutterCheckWorker(
         private const val TAG = "FlutterCheckWorker"
         const val SKIP_REASON_OUTSIDE_WINDOW =
             NotificationAttemptRollbackPolicy.OUTSIDE_WINDOW
-        const val CHANNEL = PlatformChannels.BACKGROUND_WORKER
         const val KEY_REASON = "reason"
         const val KEY_ACCOUNT_HASH = "accountHash"
         const val KEY_REQUESTED_AT = "requestedAt"
