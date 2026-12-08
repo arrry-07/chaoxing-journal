@@ -1,5 +1,5 @@
 import 'package:journal_core/journal_core.dart';
-import '../../services/assignment_store.dart';
+import '../../domain/scope/journal_scope.dart';
 
 typedef HomeCoursePickerProjection = ({
   List<HomeCourseFilterOption> options,
@@ -14,18 +14,18 @@ typedef HomeCoursePickerProjection = ({
 /// Shared projection for followed courses and live item counts across home and
 /// the filter sheet's course picker.
 HomeCoursePickerProjection computeHomeCoursePickerProjection({
-  required AssignmentStore store,
+  required HomeCourseworkFeed home,
   required DateTime now,
   required String? selectedCourseKey,
   AssignmentDisplayIndex? fallbackDisplayIndex,
 }) {
-  final coursework = store.courseworkState;
-  final termCatalog = store.termCatalog;
+  final coursework = home.courseworkState;
+  final termCatalog = home.termCatalog;
   final allFollowedSources = [
-    for (final group in store.localRecordGroups)
+    for (final group in home.localRecordGroups)
       if (!group.hidden &&
           (group.primary.courseKey == null ||
-              (store.follows(group.primary.courseKey!) &&
+              (home.follows(group.primary.courseKey!) &&
                   !termCatalog.isBlocked(group.primary.courseKey!))))
         ...group.sources,
   ];
@@ -41,8 +41,8 @@ HomeCoursePickerProjection computeHomeCoursePickerProjection({
   final options = buildHomeCourseFilterOptions(
     assignments: pickerAssignments,
     catalog: [
-      for (final course in store.courses)
-        if (store.follows(course.key) && !termCatalog.isBlocked(course.key))
+      for (final course in home.courses)
+        if (home.follows(course.key) && !termCatalog.isBlocked(course.key))
           course,
     ],
     records: allFollowedSources,
@@ -65,7 +65,7 @@ HomeCoursePickerProjection computeHomeCoursePickerProjection({
         coursework: coursework,
       ),
       filteredManualEntries: HomeManualTimeline.filterManualEntries(
-        store.isAuthenticated ? store.notebook.entries : const <ManualEntry>[],
+        home.isAuthenticated ? home.notebook.entries : const <ManualEntry>[],
         query: query,
         deadline: deadline,
         type: type,

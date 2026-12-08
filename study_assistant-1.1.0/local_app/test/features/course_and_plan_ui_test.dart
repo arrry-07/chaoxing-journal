@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'package:study_assistant_mobile/src/local/local_assignment_repository.dart';
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
@@ -10,7 +11,6 @@ import 'package:study_assistant_mobile/src/app/journal.dart';
 import 'package:study_assistant_mobile/src/features/daily_plan_screen.dart';
 import 'package:study_assistant_mobile/src/features/personal_work_screen.dart';
 import 'package:study_assistant_mobile/src/features/reminder_settings_screen.dart';
-import 'package:study_assistant_mobile/src/services/assignment_store.dart';
 import 'package:journal_core/journal_core.dart';
 import '../support/core_test_fakes.dart' as f;
 
@@ -47,11 +47,12 @@ class Notifications extends f.Notifications {
 }
 
 void main() {
-  Future<AssignmentStore> setup() async {
+  Future<JournalControllers> setup() async {
     TestStorageSeeder.empty();
-    final s = f.makeStore(f.Session(), notifications: Notifications());
+    final s = f.makeControllers(f.Session(), notifications: Notifications());
     await s.restoreSession();
-    await s.repository.mergeAndSave([f.sample('shared')]);
+    await (s.accountSessionRepository as LocalAssignmentRepository)
+        .mergeAndSave([f.sample('shared')]);
     await s.refreshAssignments();
     return s;
   }
@@ -61,11 +62,11 @@ void main() {
   ) async {
     final s = await setup();
     final router = GoRouter(
-      refreshListenable: s,
+      refreshListenable: s.session.authListenable,
       initialLocation: '/home',
       routes: [
         ShellRoute(
-          builder: (_, __, child) => AppShell(assignmentStore: s, child: child),
+          builder: (_, __, child) => AppShell(scope: s, child: child),
           routes: [
             GoRoute(
               path: '/home',
@@ -78,19 +79,20 @@ void main() {
             ),
             GoRoute(
               path: '/personal',
-              builder: (_, __) => PersonalWorkScreen(
-                store: s,
-                assignmentId: 'cx:work:1:2:shared',
-              ),
+              builder: (_, __) =>
+                  PersonalWorkScreen(assignmentId: 'cx:work:1:2:shared'),
             ),
           ],
         ),
       ],
     );
     await t.pumpWidget(
-      MaterialApp.router(
-        theme: StudyAssistantTheme.light,
-        routerConfig: router,
+      JournalScope(
+        data: s,
+        child: MaterialApp.router(
+          theme: StudyAssistantTheme.light,
+          routerConfig: router,
+        ),
       ),
     );
     await t.pumpAndSettle();
@@ -109,7 +111,7 @@ void main() {
     await t.pumpAndSettle();
     await t.tap(find.text('保存个人记录'));
     await t.pumpAndSettle();
-    expect(s.personal.work.values.single.note, 'shell note');
+    expect(s.notebook.personal.work.values.single.note, 'shell note');
     expect(find.byType(PersonalWorkScreen), findsNothing);
     expect(find.text('编辑个人记录'), findsOneWidget);
     await t.pumpWidget(const SizedBox.shrink());
@@ -122,9 +124,12 @@ void main() {
     (t) async {
       final s = await setup();
       await t.pumpWidget(
-        MaterialApp(
-          theme: StudyAssistantTheme.light,
-          home: DailyPlanScreen(store: s),
+        JournalScope(
+          data: s,
+          child: MaterialApp(
+            theme: StudyAssistantTheme.light,
+            home: DailyPlanScreen(),
+          ),
         ),
       );
       await t.tap(find.text('添加作业到计划'));
@@ -134,11 +139,11 @@ void main() {
       await t.enterText(find.byType(TextField), '75');
       await t.tap(find.text('保存'));
       await t.pumpAndSettle();
-      expect(s.personal.plans.single.minutes, 75);
+      expect(s.notebook.personal.plans.single.minutes, 75);
       await t.tap(find.byType(CheckboxListTile));
       await t.pumpAndSettle();
-      expect(s.personal.plans.single.done, isTrue);
-      expect(s.findAssignment('cx:work:1:2:shared')!.status, 'pending');
+      expect(s.notebook.personal.plans.single.done, isTrue);
+      expect(s.home.findAssignment('cx:work:1:2:shared')!.status, 'pending');
       expect(find.textContaining('平台：待提交'), findsOneWidget);
       await t.pumpWidget(const SizedBox.shrink());
       s.dispose();
@@ -149,21 +154,23 @@ void main() {
     (t) async {
       final s = await setup();
       await t.pumpWidget(
-        MaterialApp(
-          theme: StudyAssistantTheme.light,
-          home: Builder(
-            builder: (c) => Scaffold(
-              body: TextButton(
-                onPressed: () => Navigator.push(
-                  c,
-                  MaterialPageRoute<void>(
-                    builder: (_) => PersonalWorkScreen(
-                      store: s,
-                      assignmentId: 'cx:work:1:2:shared',
+        JournalScope(
+          data: s,
+          child: MaterialApp(
+            theme: StudyAssistantTheme.light,
+            home: Builder(
+              builder: (c) => Scaffold(
+                body: TextButton(
+                  onPressed: () => Navigator.push(
+                    c,
+                    MaterialPageRoute<void>(
+                      builder: (_) => PersonalWorkScreen(
+                        assignmentId: 'cx:work:1:2:shared',
+                      ),
                     ),
                   ),
+                  child: const Text('编辑'),
                 ),
-                child: const Text('编辑'),
               ),
             ),
           ),
@@ -186,10 +193,10 @@ void main() {
       );
       await t.tap(find.text('保存个人记录'));
       await t.pumpAndSettle();
-      final value = s.personal.work['cx:work:1:2:shared']!;
+      final value = s.notebook.personal.work['cx:work:1:2:shared']!;
       expect(value.note, '样例备注');
       expect(value.steps.single.done, isTrue);
-      expect(s.findAssignment('cx:work:1:2:shared')!.status, 'pending');
+      expect(s.home.findAssignment('cx:work:1:2:shared')!.status, 'pending');
       await t.pumpWidget(const SizedBox.shrink());
       s.dispose();
     },
@@ -204,7 +211,7 @@ void main() {
       'MaterialIcons',
     )..addFont(rootBundle.load('fonts/MaterialIcons-Regular.otf'))).load();
     final s = await setup();
-    await s.savePersonal(
+    await s.notebook.savePersonal(
       (w) => w.withWork(
         'cx:work:1:2:shared',
         const PersonalWork(
@@ -212,7 +219,7 @@ void main() {
           steps: [PersonalStep('核对实验要求'), PersonalStep('整理报告截图', done: true)],
         ),
       ),
-      s.accountEpoch,
+      s.session.accountEpoch,
     );
     t.view.devicePixelRatio = 1;
     addTearDown(t.view.resetPhysicalSize);
@@ -227,26 +234,25 @@ void main() {
       await t.pumpWidget(
         RepaintBoundary(
           key: boundary,
-          child: MaterialApp(
-            debugShowCheckedModeBanner: false,
-            theme: StudyAssistantTheme.light,
-            builder: (c, child) => MediaQuery(
-              data: MediaQuery.of(
-                c,
-              ).copyWith(textScaler: TextScaler.linear(scale)),
-              child: child!,
+          child: JournalScope(
+            data: s,
+            child: MaterialApp(
+              debugShowCheckedModeBanner: false,
+              theme: StudyAssistantTheme.light,
+              builder: (c, child) => MediaQuery(
+                data: MediaQuery.of(
+                  c,
+                ).copyWith(textScaler: TextScaler.linear(scale)),
+                child: child!,
+              ),
+              home: switch (page) {
+                'plan' => DailyPlanScreen(),
+                'personal' => PersonalWorkScreen(
+                  assignmentId: 'cx:work:1:2:shared',
+                ),
+                _ => ReminderSettingsScreen(initialExpandHealth: true),
+              },
             ),
-            home: switch (page) {
-              'plan' => DailyPlanScreen(store: s),
-              'personal' => PersonalWorkScreen(
-                store: s,
-                assignmentId: 'cx:work:1:2:shared',
-              ),
-              _ => ReminderSettingsScreen(
-                assignmentStore: s,
-                initialExpandHealth: true,
-              ),
-            },
           ),
         ),
       );

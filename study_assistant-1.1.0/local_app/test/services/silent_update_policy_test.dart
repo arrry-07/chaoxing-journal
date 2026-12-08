@@ -2,8 +2,6 @@ import 'dart:async';
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:study_assistant_mobile/src/app/app_version.dart';
-import 'package:study_assistant_mobile/src/services/app_update_controller.dart';
-import 'package:study_assistant_mobile/src/services/app_update_service.dart';
 
 import '../support/test_assembler.dart';
 
@@ -65,7 +63,9 @@ void main() {
             },
           ),
         );
-      final task = AppUpdateController(service: AppUpdateService(dio: dio));
+      final task = JournalTestHarness.createAppUpdateController(
+        service: AppUpdateService(dio: dio),
+      );
       addTearDown(task.dispose);
       final startup = task.checkOnStartup();
       await Future<void>.delayed(Duration.zero);
@@ -103,7 +103,9 @@ void main() {
             },
           ),
         );
-      final task = AppUpdateController(service: AppUpdateService(dio: dio));
+      final task = JournalTestHarness.createAppUpdateController(
+        service: AppUpdateService(dio: dio),
+      );
       addTearDown(task.dispose);
       final startup = task.checkOnStartup();
       await Future<void>.delayed(Duration.zero);
@@ -138,7 +140,9 @@ void main() {
           },
         ),
       );
-    final task = AppUpdateController(service: AppUpdateService(dio: dio));
+    final task = JournalTestHarness.createAppUpdateController(
+      service: AppUpdateService(dio: dio),
+    );
     addTearDown(task.dispose);
     await task.check();
     expect(await task.checkOnStartup(), false);
@@ -169,7 +173,9 @@ void main() {
             },
           ),
         );
-      final task = AppUpdateController(service: AppUpdateService(dio: dio));
+      final task = JournalTestHarness.createAppUpdateController(
+        service: AppUpdateService(dio: dio),
+      );
       addTearDown(task.dispose);
       expect(await task.checkOnStartup(), false);
       expect(task.showBanner, false);
@@ -204,7 +210,9 @@ void main() {
             },
           ),
         );
-      final task = AppUpdateController(service: AppUpdateService(dio: dio));
+      final task = JournalTestHarness.createAppUpdateController(
+        service: AppUpdateService(dio: dio),
+      );
       addTearDown(task.dispose);
       expect(await task.checkOnStartup(), row.$2);
       expect(task.showBanner, false);
@@ -230,11 +238,15 @@ void main() {
           ),
         );
       final service = AppUpdateService(dio: dio);
-      final first = AppUpdateController(service: service);
+      final first = JournalTestHarness.createAppUpdateController(
+        service: service,
+      );
       addTearDown(first.dispose);
       await first.check();
       expect(await first.ignoreCurrentVersion(), true);
-      final second = AppUpdateController(service: service);
+      final second = JournalTestHarness.createAppUpdateController(
+        service: service,
+      );
       addTearDown(second.dispose);
       expect(await second.checkOnStartup(), false);
       await second.check();

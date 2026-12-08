@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:study_assistant_mobile/src/local/local_assignment_repository.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:study_assistant_mobile/src/app/app_shell.dart';
@@ -8,15 +9,15 @@ import 'package:study_assistant_mobile/src/features/reminder_settings_screen.dar
 import 'package:study_assistant_mobile/src/features/sync_status_screen.dart';
 import 'package:study_assistant_mobile/src/features/widgets/journal_grouped_card.dart';
 import 'package:journal_core/journal_core.dart';
-import 'package:study_assistant_mobile/src/services/assignment_store.dart';
+import 'package:study_assistant_mobile/src/local/shared_prefs_reminder_settings_direct_writes_repository.dart';
 import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
 import '../support/test_assembler.dart';
 
 void main() {
-  late AssignmentStore store;
+  late JournalControllers store;
   setUp(() {
     TestStorageSeeder.empty();
-    store = JournalTestHarness.createStore(
+    store = JournalTestHarness.createControllers(
       sessionStore: SecureSessionStore(),
       notificationService: FakeNotificationService(),
       widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -29,31 +30,26 @@ void main() {
       initialLocation: '/profile',
       routes: [
         ShellRoute(
-          builder: (_, __, child) =>
-              AppShell(assignmentStore: store, child: child),
+          builder: (_, __, child) => AppShell(scope: store, child: child),
           routes: [
-            GoRoute(
-              path: '/profile',
-              builder: (_, __) => ProfileScreen(store: store),
-            ),
+            GoRoute(path: '/profile', builder: (_, __) => ProfileScreen()),
             GoRoute(
               path: '/reminders',
-              builder: (_, __) =>
-                  ReminderSettingsScreen(assignmentStore: store),
+              builder: (_, __) => ReminderSettingsScreen(),
             ),
-            GoRoute(
-              path: '/sync',
-              builder: (_, __) => SyncStatusScreen(store: store),
-            ),
+            GoRoute(path: '/sync', builder: (_, __) => SyncStatusScreen()),
           ],
         ),
       ],
     );
     addTearDown(router.dispose);
     await t.pumpWidget(
-      MaterialApp.router(
-        theme: StudyAssistantTheme.light,
-        routerConfig: router,
+      JournalScope(
+        data: store,
+        child: MaterialApp.router(
+          theme: StudyAssistantTheme.light,
+          routerConfig: router,
+        ),
       ),
     );
     final reminderRow = find.widgetWithText(JournalGroupTile, '提醒与通知');
@@ -76,7 +72,7 @@ void main() {
     await t.pumpAndSettle();
     await t.tap(choice);
     await t.pumpAndSettle();
-    expect(store.reminderOffsetsMinutes, contains(10));
+    expect(store.reminders.reminderOffsetsMinutes, contains(10));
     await t.tap(find.byTooltip('返回'));
     await t.pumpAndSettle();
     await t.pump(const Duration(seconds: 5));
@@ -97,8 +93,14 @@ void main() {
     await t.tap(find.byTooltip('返回'));
     await t.pumpAndSettle();
     expect(find.byType(ProfileScreen), findsOneWidget);
-    expect(store.backgroundCheckIntervalMinutes, 240);
-    expect(await store.reminderRuleStore.loadOffsetsMinutes(), contains(10));
+    expect(store.reminders.backgroundCheckIntervalMinutes, 240);
+    expect(
+      await SharedPrefsReminderSettingsDirectWritesRepository(
+        repository:
+            (store.accountSessionRepository as LocalAssignmentRepository),
+      ).loadOffsetsMinutes(),
+      contains(10),
+    );
     await t.ensureVisible(find.widgetWithText(JournalGroupTile, '提醒与通知'));
     await t.pumpAndSettle();
     await t.tap(find.widgetWithText(JournalGroupTile, '提醒与通知'));
@@ -132,8 +134,9 @@ void main() {
           ),
         ]);
         await t.pumpWidget(
-          MaterialApp(
-            home: Scaffold(body: AssignmentListScreen(store: store)),
+          JournalScope(
+            data: store,
+            child: MaterialApp(home: Scaffold(body: AssignmentListScreen())),
           ),
         );
         expect(find.text('今天截止'), findsNothing);
@@ -174,10 +177,13 @@ void main() {
           ),
       ]);
       await t.pumpWidget(
-        MaterialApp(
-          home: MediaQuery(
-            data: const MediaQueryData(textScaler: TextScaler.linear(2)),
-            child: Scaffold(body: AssignmentListScreen(store: store)),
+        JournalScope(
+          data: store,
+          child: MaterialApp(
+            home: MediaQuery(
+              data: const MediaQueryData(textScaler: TextScaler.linear(2)),
+              child: Scaffold(body: AssignmentListScreen()),
+            ),
           ),
         ),
       );

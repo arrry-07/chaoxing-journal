@@ -5,7 +5,8 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
-import 'package:journal_core/journal_core.dart';
+import '../platform/generated/credentials_and_keys.g.dart';
+import '../platform/generated/permissions_and_links.g.dart';
 
 /// Authentication data was removed, but native cloud key cleanup failed.
 class CloudSyncKeyCleanupException implements Exception {
@@ -22,9 +23,8 @@ class SecureSessionStore {
   SecureSessionStore.withAndroidCloudKeys() : _useAndroidCloudKeys = true;
 
   final bool _useAndroidCloudKeys;
-  static const _androidCloudKeys = MethodChannel(
-    PlatformChannels.cloudSyncKeys,
-  );
+  static final _androidCloudKeys = CloudSyncKeysHostApi();
+  static final _externalLinks = ExternalLinksHostApi();
   static const _storage = FlutterSecureStorage(
     aOptions: AndroidOptions(encryptedSharedPreferences: true),
     iOptions: IOSOptions(
@@ -97,9 +97,7 @@ class SecureSessionStore {
     final slot = _cloudSyncKey(accountHash, alternate);
     final Uint8List? bytes;
     if (_useAndroidCloudKeys) {
-      bytes = await _androidCloudKeys.invokeMethod<Uint8List>('read', {
-        'slot': slot,
-      });
+      bytes = await _androidCloudKeys.read(slot);
     } else {
       final raw = await _storage.read(key: slot);
       try {
@@ -122,7 +120,9 @@ class SecureSessionStore {
   }) async {
     final storageKey = _cloudSyncKey(accountHash, alternate);
     if (_useAndroidCloudKeys) {
-      await _commitAndroidCloudKeys('write', {'slot': storageKey, 'key': key});
+      await _confirmAndroidCloudKeys(
+        () => _androidCloudKeys.write(storageKey, key),
+      );
       return;
     }
     final encoded = base64Encode(key);
@@ -138,7 +138,9 @@ class SecureSessionStore {
   }) async {
     final storageKey = _cloudSyncKey(accountHash, alternate);
     if (_useAndroidCloudKeys) {
-      await _commitAndroidCloudKeys('delete', {'slot': storageKey});
+      await _confirmAndroidCloudKeys(
+        () => _androidCloudKeys.delete(storageKey),
+      );
       return;
     }
     await _storage.delete(key: storageKey);
@@ -147,11 +149,8 @@ class SecureSessionStore {
     }
   }
 
-  Future<void> _commitAndroidCloudKeys(
-    String method, [
-    Map<String, Object>? arguments,
-  ]) async {
-    if (await _androidCloudKeys.invokeMethod<bool>(method, arguments) != true) {
+  Future<void> _confirmAndroidCloudKeys(Future<bool> Function() action) async {
+    if (await action() != true) {
       throw StateError('Cloud sync key storage change was not confirmed');
     }
   }
@@ -160,9 +159,7 @@ class SecureSessionStore {
   /// A missing platform host or a cleanup failure must not retain credentials.
   Future<void> clearWebSession() async {
     try {
-      await const MethodChannel(
-        PlatformChannels.externalLinks,
-      ).invokeMethod<bool>('clearWebSession');
+      await _externalLinks.clearWebSession();
     } on PlatformException {
       // Logout must still remove secure storage if WebView is unavailable.
     } on MissingPluginException {
@@ -195,7 +192,9 @@ class SecureSessionStore {
       }
     } finally {
       try {
-        if (_useAndroidCloudKeys) await _commitAndroidCloudKeys('clear');
+        if (_useAndroidCloudKeys) {
+          await _confirmAndroidCloudKeys(_androidCloudKeys.clear);
+        }
       } catch (_, stack) {
         cloudCleanupFailure = stack;
       } finally {

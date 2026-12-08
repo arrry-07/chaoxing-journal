@@ -3,14 +3,13 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
+import 'package:journal_core/journal_core.dart';
 
+import '../domain/scope/journal_scope.dart';
 import '../features/widgets/journal_floating_nav_bar.dart';
 import '../features/widgets/update_scope.dart';
-import 'package:journal_core/journal_core.dart';
-import '../services/assignment_store.dart';
-import '../services/clawd_companion_controller.dart';
-import '../services/interaction_feedback_service.dart';
 import 'app_back_navigation_policy.dart';
+import 'clawd_companion_controller.dart';
 import 'journal.dart';
 import 'journal_motion.dart';
 import 'transient_feedback.dart';
@@ -21,7 +20,7 @@ export 'study_assistant_theme.dart';
 class AppShell extends StatefulWidget {
   const AppShell({
     super.key,
-    required this.assignmentStore,
+    this.scope,
     required this.child,
     this.leaveGuard,
     this.clock,
@@ -30,7 +29,7 @@ class AppShell extends StatefulWidget {
     this.onClawdBubbleTap,
   });
 
-  final AssignmentStore assignmentStore;
+  final JournalScopeData? scope;
   final Widget child;
   final UnsavedEditGuard? leaveGuard;
   final DateTime Function()? clock;
@@ -77,6 +76,8 @@ class AppShell extends StatefulWidget {
 
 class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
   late final ClawdCompanionController _clawdController;
+  late JournalScopeData _boundScope;
+  late Listenable _boundListenable;
   Timer? _returnTimer;
   UnsavedEditGuard? _leaveGuard;
   GoRouter? _boundRouter;
@@ -95,6 +96,30 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
   bool _tickerEnabled = true;
   bool _reducedMotion = false;
 
+  void _bindScope(JournalScopeData nextScope) {
+    _boundScope = nextScope;
+    _boundListenable = Listenable.merge([
+      nextScope.session.contextListenable,
+      nextScope.sync.listenable,
+      nextScope.display.displayListenable,
+    ])..addListener(_handleScopeChange);
+  }
+
+  void _rebindScopeIfNeeded(JournalScopeData nextScope) {
+    if (identical(_boundScope, nextScope)) return;
+    _boundScope.cloudSync.setCloudForegroundActive(false);
+    _boundListenable.removeListener(_handleScopeChange);
+    _bindScope(nextScope);
+    _boundScope.cloudSync.setCloudForegroundActive(_appResumed);
+    _lastAccountEpoch = _boundScope.session.accountEpoch;
+    _lastAccountHash = _boundScope.session.accountHash;
+    _lastClawdDiscoveryAt =
+        _boundScope.sync.lastQuickRefreshDiscovery?.observedAt;
+    _clawdController.resetForAccountChange();
+    _syncClawdEnvironment();
+    _resetExitWindow();
+  }
+
   @override
   void initState() {
     super.initState();
@@ -107,30 +132,30 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
       onAction: _handleClawdAction,
     );
     _backPolicy = AppBackNavigationPolicy(clock: widget.clock);
-    _lastAccountEpoch = widget.assignmentStore.accountEpoch;
-    _lastAccountHash = widget.assignmentStore.accountHash;
+    _bindScope(widget.scope ?? JournalScope.readOf(context));
+    _lastAccountEpoch = _boundScope.session.accountEpoch;
+    _lastAccountHash = _boundScope.session.accountHash;
     _lastClawdDiscoveryAt =
-        widget.assignmentStore.lastQuickRefreshDiscovery?.observedAt;
-    widget.assignmentStore.addListener(_handleStoreIdentityChange);
+        _boundScope.sync.lastQuickRefreshDiscovery?.observedAt;
     widget.overlayResetListenable?.addListener(_handleOverlayReset);
     WidgetsBinding.instance.addObserver(this);
     _syncClawdEnvironment(notify: false);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      widget.assignmentStore.setCloudForegroundActive(_appResumed);
-      unawaited(widget.assignmentStore.runDueAutoSync());
+      _boundScope.cloudSync.setCloudForegroundActive(_appResumed);
+      unawaited(_boundScope.sync.runDueAutoSync());
     });
   }
 
   void _syncClawdEnvironment({bool notify = true}) {
-    final store = widget.assignmentStore;
+    final sync = _boundScope.sync;
     final isSyncing =
-        store.isLoading || store.syncReport.phase == SyncPhase.running;
+        sync.isLoading || sync.syncReport.phase == SyncPhase.running;
     final hasError = ClawdCompanionController.resolveHasBlockingSyncNotice(
-      store,
+      sync,
     );
     _clawdController.updateEnvironment(
-      displayPrefs: store.display,
+      displayPrefs: _boundScope.display.display,
       appResumed: _appResumed,
       tickerEnabled: _tickerEnabled,
       reducedMotion: _reducedMotion,
@@ -149,19 +174,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
     if (oldWidget.onClawdBubbleTap != widget.onClawdBubbleTap) {
       _clawdController.onBubbleTapExtension = widget.onClawdBubbleTap;
     }
-    if (oldWidget.assignmentStore != widget.assignmentStore) {
-      oldWidget.assignmentStore.setCloudForegroundActive(false);
-      widget.assignmentStore.setCloudForegroundActive(_appResumed);
-      oldWidget.assignmentStore.removeListener(_handleStoreIdentityChange);
-      _lastAccountEpoch = widget.assignmentStore.accountEpoch;
-      _lastAccountHash = widget.assignmentStore.accountHash;
-      _lastClawdDiscoveryAt =
-          widget.assignmentStore.lastQuickRefreshDiscovery?.observedAt;
-      widget.assignmentStore.addListener(_handleStoreIdentityChange);
-      _clawdController.resetForAccountChange();
-      _syncClawdEnvironment();
-      _resetExitWindow();
-    }
+    _rebindScopeIfNeeded(widget.scope ?? JournalScope.readOf(context));
     if (oldWidget.overlayResetListenable != widget.overlayResetListenable) {
       oldWidget.overlayResetListenable?.removeListener(_handleOverlayReset);
       widget.overlayResetListenable?.addListener(_handleOverlayReset);
@@ -172,6 +185,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    _rebindScopeIfNeeded(widget.scope ?? JournalScope.of(context));
     _leaveGuard = widget.leaveGuard ?? UnsavedEditGuardScope.maybeOf(context);
     _tickerEnabled = TickerMode.valuesOf(context).enabled;
     _reducedMotion = JournalMotion.isReducedMotion(context);
@@ -186,9 +200,9 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
   @override
   void dispose() {
     _returnTimer?.cancel();
-    widget.assignmentStore.setCloudForegroundActive(false);
+    _boundScope.cloudSync.setCloudForegroundActive(false);
     _exitArmTimer?.cancel();
-    widget.assignmentStore.removeListener(_handleStoreIdentityChange);
+    _boundListenable.removeListener(_handleScopeChange);
     widget.overlayResetListenable?.removeListener(_handleOverlayReset);
     _routerListenable?.removeListener(_handleRouteChange);
     _exitFeedback.dispose();
@@ -242,12 +256,12 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
   }
 
   void _handleClawdAction(ClawdBubbleAction action) {
-    final store = widget.assignmentStore;
+    final scope = _boundScope;
     final router = _boundRouter;
     if (!mounted ||
         router == null ||
-        store.accountEpoch != _lastAccountEpoch ||
-        store.accountHash != _lastAccountHash ||
+        scope.session.accountEpoch != _lastAccountEpoch ||
+        scope.session.accountHash != _lastAccountHash ||
         !_clawdController.onPrimaryTab) {
       return;
     }
@@ -255,26 +269,28 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
       case ClawdBubbleActionKind.openAssignment:
         final id = action.assignmentId;
         if (id != null &&
-            store.isAuthenticated &&
-            store.findAssignment(id) != null) {
+            scope.session.isAuthenticated &&
+            (scope.home.findAssignment(id) ?? scope.sync.findAssignment(id)) !=
+                null) {
           unawaited(router.push('/assignments/${Uri.encodeComponent(id)}'));
         }
       case ClawdBubbleActionKind.openDailyPlan:
-        if (store.isAuthenticated) unawaited(router.push('/plan'));
+        if (scope.session.isAuthenticated) unawaited(router.push('/plan'));
       case ClawdBubbleActionKind.quickRefresh:
-        if (store.isAuthenticated &&
-            !store.isLoading &&
-            store.syncReport.phase != SyncPhase.running) {
-          unawaited(store.syncAssignments());
+        if (scope.session.isAuthenticated &&
+            !scope.sync.isLoading &&
+            scope.sync.syncReport.phase != SyncPhase.running) {
+          unawaited(scope.sync.syncAssignments());
         }
       case ClawdBubbleActionKind.quiet:
         break;
     }
   }
 
-  void _handleStoreIdentityChange() {
-    final epoch = widget.assignmentStore.accountEpoch;
-    final hash = widget.assignmentStore.accountHash;
+  void _handleScopeChange() {
+    final scope = _boundScope;
+    final epoch = scope.session.accountEpoch;
+    final hash = scope.session.accountHash;
     if (epoch != _lastAccountEpoch || hash != _lastAccountHash) {
       _lastAccountEpoch = epoch;
       _lastAccountHash = hash;
@@ -283,12 +299,11 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
       _resetExitWindow();
     }
     _syncClawdEnvironment();
-    final confirmation = widget.assignmentStore
-        .consumeReturnCheckConfirmation();
+    final confirmation = scope.sync.consumeReturnCheckConfirmation();
     if (confirmation != null &&
-        confirmation.accountEpoch == widget.assignmentStore.accountEpoch) {
+        confirmation.accountEpoch == scope.session.accountEpoch) {
       InteractionFeedback.trigger(
-        widget.assignmentStore.display,
+        scope.display.display,
         kind: InteractionSoundKind.complete,
       );
       _clawdController.reportBusinessEvent(
@@ -297,17 +312,16 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
       );
     }
 
-    final store = widget.assignmentStore;
-    final discovery = store.lastQuickRefreshDiscovery;
-    if (!store.isLoading &&
+    final discovery = scope.sync.lastQuickRefreshDiscovery;
+    if (!scope.sync.isLoading &&
         discovery != null &&
         discovery.accountEpoch == epoch &&
         discovery.observedAt != _lastClawdDiscoveryAt) {
       _lastClawdDiscoveryAt = discovery.observedAt;
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted ||
-            !identical(widget.assignmentStore, store) ||
-            store.accountEpoch != epoch) {
+            !identical(_boundScope, scope) ||
+            scope.session.accountEpoch != epoch) {
           return;
         }
         _clawdController.reportBusinessEvent(
@@ -348,7 +362,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     final nextResumed = state == AppLifecycleState.resumed;
-    widget.assignmentStore.setCloudForegroundActive(nextResumed);
+    _boundScope.cloudSync.setCloudForegroundActive(nextResumed);
     if (_appResumed != nextResumed) {
       _appResumed = nextResumed;
       _syncClawdEnvironment();
@@ -357,12 +371,12 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
       _resetExitWindow();
       _returnTimer?.cancel();
       _returnTimer = Timer(const Duration(milliseconds: 600), () async {
-        await widget.assignmentStore.checkReturnedAssignment();
-        if (mounted) unawaited(widget.assignmentStore.runDueAutoSync());
+        await _boundScope.sync.checkReturnedAssignment();
+        if (mounted) unawaited(_boundScope.sync.runDueAutoSync());
       });
     } else {
       _returnTimer?.cancel();
-      widget.assignmentStore.markAssignmentVisitLeftApp();
+      _boundScope.sync.markAssignmentVisitLeftApp();
     }
   }
 
@@ -485,21 +499,20 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    AnimatedBuilder(
-                      animation: widget.assignmentStore,
-                      builder: (context, _) {
-                        final message =
-                            widget.assignmentStore.returnCheckMessage;
+                    ValueListenableBuilder<SyncStatusSnapshot>(
+                      valueListenable: _boundScope.sync.listenable,
+                      builder: (context, syncSnap, _) {
+                        final message = syncSnap.returnCheckMessage;
                         if (message == null) return const SizedBox.shrink();
-                        final epoch = widget.assignmentStore.accountEpoch;
+                        final epoch = syncSnap.accountEpoch;
                         return TimedReturnCheck(
                           key: ValueKey((epoch, message)),
                           message: message,
                           onDismiss: () {
-                            if (widget.assignmentStore.accountEpoch == epoch &&
-                                widget.assignmentStore.returnCheckMessage ==
+                            if (_boundScope.sync.accountEpoch == epoch &&
+                                _boundScope.sync.returnCheckMessage ==
                                     message) {
-                              widget.assignmentStore.dismissReturnCheck();
+                              _boundScope.sync.dismissReturnCheck();
                             }
                           },
                         );
@@ -549,7 +562,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
   Future<void> _handleRootBack(GoRouter router) async {
     if (_handlingRootBack || !mounted) return;
     _handlingRootBack = true;
-    final epoch = widget.assignmentStore.accountEpoch;
+    final epoch = _boundScope.session.accountEpoch;
     try {
       final currentUri = AppShell.currentUriOf(router);
       final canPop = router.canPop();
@@ -581,7 +594,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
 
   Future<void> _navigateHomeOnBack(GoRouter router, int epoch) async {
     void goHome() {
-      if (!mounted || widget.assignmentStore.accountEpoch != epoch) return;
+      if (!mounted || _boundScope.session.accountEpoch != epoch) return;
       _resetExitWindow();
       router.go('/assignments');
     }
@@ -592,7 +605,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
       return;
     }
     await guard.navigate(
-      isCurrent: () => mounted && widget.assignmentStore.accountEpoch == epoch,
+      isCurrent: () => mounted && _boundScope.session.accountEpoch == epoch,
       action: goHome,
     );
   }
@@ -627,7 +640,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
       if (to == null) return;
       if (to != from) {
         _resetExitWindow();
-        JournalMotion.tap(widget.assignmentStore.display);
+        JournalMotion.tap(_boundScope.display.display);
       }
       router.go(to);
     }

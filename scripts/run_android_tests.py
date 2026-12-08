@@ -42,6 +42,7 @@ ANDROID_TEST_BATCHES: dict[str, tuple[str, ...]] = {
     "batch2_reminder_and_background": (
         "Batch2BAlarmReconcileTest",
         "BackgroundReminderBridgeTest",
+        "FlutterCheckWorkerClaimLifecycleTest",
         "LegacyAssignmentCacheTest",
         "LegacyAssignmentNotificationMigratorTest",
         "NotificationSignalClaimTest",

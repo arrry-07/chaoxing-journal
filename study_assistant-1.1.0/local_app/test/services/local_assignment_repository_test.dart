@@ -1,11 +1,18 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 // ignore: depend_on_referenced_packages
 import 'package:shared_preferences_platform_interface/shared_preferences_platform_interface.dart';
+// ignore: depend_on_referenced_packages
+import 'package:shared_preferences_platform_interface/types.dart';
 import 'package:study_assistant_mobile/src/local/local_assignment_repository.dart';
+import 'package:study_assistant_mobile/src/services/assignment_change_log.dart';
 import 'package:journal_core/journal_core.dart';
+
+import '../support/core_test_fakes.dart' as core_fakes;
+import '../support/test_assembler.dart';
 
 void main() {
   const work = 'cx:work:1:2:3';
@@ -1430,6 +1437,150 @@ void main() {
       },
     );
   });
+
+  test(
+    'reconcileExternalSyncState short-circuits on switch checkpoint and owner mismatch before reading timestamps',
+    () async {
+      await TestStorageSeeder.seedThroughRepositories();
+      final store = JournalTestHarness.createControllers(
+        notificationService: core_fakes.Notifications(),
+        sessionStore: core_fakes.Session(),
+        widgetSnapshotService: core_fakes.WidgetService(),
+        chaoxingClient: core_fakes.Client(),
+        manageBackgroundSchedule: false,
+      );
+      addTearDown(store.dispose);
+      await store.restoreSession();
+      expect(store.session.isAuthenticated, isTrue);
+
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString('journal_account_switch', 'busy');
+      await prefs.setInt('sync_data_at', 42);
+      expect(await store.syncController.reconcileExternalSyncState(), isFalse);
+
+      await prefs.remove('journal_account_switch');
+      await prefs.setString(
+        'journal_account_owner',
+        AccountIdentity.hash('foreign-student'),
+      );
+      await prefs.setInt('sync_attempt_at', 42);
+      expect(await store.syncController.reconcileExternalSyncState(), isFalse);
+    },
+  );
+
+  test(
+    'direct saveCourseTermPreferences skips reload on hot cache and rejects pending switch checkpoint without recovering it',
+    () async {
+      final originalPlatform = SharedPreferencesStorePlatform.instance;
+      final countingStore = _CountingPreferencesStore();
+      SharedPreferencesStorePlatform.instance = countingStore;
+      SharedPreferences.resetStatic();
+      addTearDown(() {
+        SharedPreferencesStorePlatform.instance = originalPlatform;
+        SharedPreferences.resetStatic();
+      });
+
+      final repo = LocalAssignmentRepository();
+      addTearDown(repo.dispose);
+      await repo.activateAccount('syntheticA');
+
+      final startReads = countingStore.getAllCount;
+      await repo.saveCourseTermPreferences(
+        const CourseTermPreferences.empty(),
+        'syntheticA',
+      );
+      expect(countingStore.getAllCount - startReads, 0);
+
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString('journal_account_switch', '{damaged');
+      await expectLater(
+        repo.saveCourseTermPreferences(
+          const CourseTermPreferences.empty(),
+          'syntheticA',
+        ),
+        throwsA(isA<StaleSessionWriteException>()),
+      );
+      expect(prefs.containsKey('journal_account_switch'), isTrue);
+      expect(
+        prefs.containsKey('journal_account_switch_recovery_backup'),
+        isFalse,
+      );
+    },
+  );
+
+  test(
+    'syncAssignments samples change-log clock inside the scoped write lease after admission',
+    () async {
+      await TestStorageSeeder.seedThroughRepositories();
+      final repo = _ObservedScopedWriteRepository();
+      addTearDown(repo.dispose);
+      final store = JournalTestHarness.createControllers(
+        repository: repo,
+        sessionStore: core_fakes.Session(),
+        notificationService: core_fakes.Notifications(),
+        widgetSnapshotService: core_fakes.WidgetService(),
+        chaoxingClient: core_fakes.Client(),
+        manageBackgroundSchedule: false,
+        clock: () => DateTime.utc(
+          2026,
+          12,
+          7,
+          0,
+          0,
+          Zone.current[_scopedWriteZoneMark] == true ? 2 : 1,
+        ),
+      );
+      addTearDown(store.dispose);
+      await store.restoreSession();
+
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(
+        AssignmentChangeLog.key,
+        '{"version":1,"initialized":true,"events":[]}',
+      );
+      await store.sync.syncAssignments();
+
+      final seconds = store.sync.changes
+          .map((AssignmentChange c) => c.at.toUtc().second)
+          .toList();
+      expect(seconds, isNotEmpty);
+      expect(seconds, everyElement(2));
+    },
+  );
+}
+
+final Object _scopedWriteZoneMark = Object();
+
+class _ObservedScopedWriteRepository extends LocalAssignmentRepository {
+  @override
+  Future<T> runScopedWrite<T>(
+    Future<T> Function(SharedPreferences) action, {
+    String? account,
+    Future<bool> Function()? canCommit,
+    String rejectedMessage = 'rejected',
+  }) => super.runScopedWrite(
+    (SharedPreferences p) => runZoned(
+      () => action(p),
+      zoneValues: <Object?, Object?>{_scopedWriteZoneMark: true},
+    ),
+    account: account,
+    canCommit: canCommit,
+    rejectedMessage: rejectedMessage,
+  );
+}
+
+class _CountingPreferencesStore extends InMemorySharedPreferencesStore {
+  _CountingPreferencesStore() : super.empty();
+
+  int getAllCount = 0;
+
+  @override
+  Future<Map<String, Object>> getAllWithParameters(
+    GetAllParameters parameters,
+  ) {
+    getAllCount++;
+    return super.getAllWithParameters(parameters);
+  }
 }
 
 class _FailingPinPreferences extends InMemorySharedPreferencesStore {

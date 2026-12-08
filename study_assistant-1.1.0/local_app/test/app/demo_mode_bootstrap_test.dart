@@ -155,27 +155,27 @@ void main() {
         );
         addTearDown(demo.dispose);
 
-        expect(demo.assignmentStore.isAuthenticated, isTrue);
-        expect(demo.assignmentStore.assignments, isNotEmpty);
-        expect(demo.assignmentStore.syncReport.phase, SyncPhase.success);
-        expect(demo.assignmentStore.syncReport.issues, isEmpty);
+        expect(demo.controllers.session.isAuthenticated, isTrue);
+        expect(demo.controllers.home.assignments, isNotEmpty);
+        expect(demo.controllers.sync.syncReport.phase, SyncPhase.success);
+        expect(demo.controllers.sync.syncReport.issues, isEmpty);
         expect(
-          demo.assignmentStore.findAssignment(
+          demo.controllers.home.findAssignment(
             DemoDataCatalog.primaryAssignmentId,
           ),
           isNotNull,
         );
-        expect(demo.campusStore.isBound, isTrue);
+        expect(demo.campusController.isBound, isTrue);
         expect(
-          demo.campusStore.nextClass(DemoDataCatalog.fixedNow)?.$1.title,
+          demo.campusController.nextClass(DemoDataCatalog.fixedNow)?.$1.title,
           '操作系统原理',
         );
 
         await tester.pumpWidget(
           StudyAssistantApp(
-            assignmentStore: demo.assignmentStore,
+            scope: demo.scope,
             notificationService: demo.notificationService,
-            campusStore: demo.campusStore,
+            campusController: demo.campusController,
             updateController: demo.updateController,
             clock: () => demo.scenario.clockNow,
             permissionSettingsService: demo.permissionSettingsService,
@@ -200,13 +200,13 @@ void main() {
         );
         addTearDown(demo.dispose);
 
-        expect(demo.assignmentStore.isAuthenticated, isFalse);
+        expect(demo.controllers.session.isAuthenticated, isFalse);
 
         await tester.pumpWidget(
           StudyAssistantApp(
-            assignmentStore: demo.assignmentStore,
+            scope: demo.scope,
             notificationService: demo.notificationService,
-            campusStore: demo.campusStore,
+            campusController: demo.campusController,
             updateController: demo.updateController,
             clock: () => demo.scenario.clockNow,
             permissionSettingsService: demo.permissionSettingsService,
@@ -230,10 +230,16 @@ void main() {
         );
         addTearDown(demo.dispose);
 
-        expect(demo.assignmentStore.cloudSyncState.isConfigured, isTrue);
-        expect(demo.assignmentStore.cloudSyncState.enabled, isTrue);
-        expect(demo.assignmentStore.cloudSyncState.hasRecoveryCode, isTrue);
-        expect(demo.assignmentStore.cloudSyncState.hasStorageError, isFalse);
+        expect(demo.controllers.cloudSync.cloudSyncState.isConfigured, isTrue);
+        expect(demo.controllers.cloudSync.cloudSyncState.enabled, isTrue);
+        expect(
+          demo.controllers.cloudSync.cloudSyncState.hasRecoveryCode,
+          isTrue,
+        );
+        expect(
+          demo.controllers.cloudSync.cloudSyncState.hasStorageError,
+          isFalse,
+        );
       },
     );
 
@@ -246,7 +252,7 @@ void main() {
         );
         addTearDown(demo.dispose);
 
-        final primary = demo.assignmentStore.findAssignment(
+        final primary = demo.controllers.home.findAssignment(
           DemoDataCatalog.primaryAssignmentId,
         )!;
         final validWorkUrl =
@@ -255,16 +261,18 @@ void main() {
             '&workId=${primary.workId}';
         final updatedPrimary = primary.copyWith(submitUrl: validWorkUrl);
         expect(AssignmentWebLink.validatedUrl(updatedPrimary), validWorkUrl);
-        await demo.assignmentStore.repository.mergeAndSave([updatedPrimary]);
-        await demo.assignmentStore.restoreSession();
-        await demo.assignmentStore.savePersonal(
+        await demo.controllers.syncController.courseworkRepository.mergeAndSave(
+          [updatedPrimary],
+        );
+        await demo.controllers.restoreSession();
+        await demo.controllers.notebook.savePersonal(
           (w) => w.withWork(
             DemoDataCatalog.primaryAssignmentId,
             const PersonalWork(
               links: [PersonalLink('实验指导书', 'https://example.com/lab')],
             ),
           ),
-          demo.assignmentStore.accountEpoch,
+          demo.controllers.session.accountEpoch,
         );
 
         final spyLinks = _RecordingDemoExternalLinkService();
@@ -275,9 +283,9 @@ void main() {
 
         await tester.pumpWidget(
           StudyAssistantApp(
-            assignmentStore: demo.assignmentStore,
+            scope: demo.scope,
             notificationService: demo.notificationService,
-            campusStore: demo.campusStore,
+            campusController: demo.campusController,
             updateController: demo.updateController,
             clock: () => demo.scenario.clockNow,
             permissionSettingsService: spyPerms,

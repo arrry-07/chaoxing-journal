@@ -13,9 +13,14 @@ import 'package:shared_preferences_platform_interface/shared_preferences_platfor
 // ignore: depend_on_referenced_packages
 import 'package:shared_preferences_platform_interface/types.dart';
 import 'package:study_assistant_mobile/src/local/local_assignment_repository.dart';
-import 'package:study_assistant_mobile/src/services/background_check_settings.dart';
+import 'package:study_assistant_mobile/src/local/native_shared_prefs_adapter.dart';
+import 'package:study_assistant_mobile/src/local/shared_prefs_campus_cache_repository.dart';
+import 'package:study_assistant_mobile/src/local/shared_prefs_device_settings_repository.dart';
+import 'package:study_assistant_mobile/src/local/shared_prefs_notification_ledger_repository.dart';
+import 'package:study_assistant_mobile/src/local/shared_prefs_personal_state_direct_writes_repository.dart';
+import 'package:study_assistant_mobile/src/local/shared_prefs_reminder_settings_direct_writes_repository.dart';
+import 'package:study_assistant_mobile/src/local/shared_prefs_sync_metadata_repository.dart';
 import 'package:study_assistant_mobile/src/services/local_notification_service.dart';
-import 'package:study_assistant_mobile/src/services/reminder_rule_store.dart';
 import 'package:timezone/timezone.dart' as tz;
 
 const String _prefsPrefix = 'flutter.';
@@ -394,6 +399,7 @@ class _BaselineNotificationContractDriver
       _service = null {
     _service = LocalNotificationService(
       plugin: _plugin,
+      ledgerRepository: const SharedPrefsNotificationLedgerRepository(),
       clock: () => DateTime.utc(2026, 12, 7, 10, 0),
     );
   }
@@ -519,157 +525,9 @@ class _SharedPrefsContractPeer implements StorageContractPeer {
   CloudSyncRepository get cloudSync => _repo;
 }
 
-/// Thin forwarding adapter implementing [ReminderSettingsDirectWritesRepository]
-/// strictly by delegating to baseline [LocalAssignmentRepository],
-/// [ReminderRuleStore], and [BackgroundCheckSettingsStore] in production order
-/// (ruling #1 / constraint #2).
-class BaselineReminderDirectWritesAdapter
-    implements ReminderSettingsDirectWritesRepository {
-  BaselineReminderDirectWritesAdapter({
-    required LocalAssignmentRepository repository,
-    ReminderRuleStore? reminderRuleStore,
-    BackgroundCheckSettingsStore backgroundCheckSettingsStore =
-        const BackgroundCheckSettingsStore(),
-  }) : _repository = repository,
-       _reminderRuleStore = reminderRuleStore ?? ReminderRuleStore(),
-       _backgroundCheckSettingsStore = backgroundCheckSettingsStore;
-
-  final LocalAssignmentRepository _repository;
-  final ReminderRuleStore _reminderRuleStore;
-  final BackgroundCheckSettingsStore _backgroundCheckSettingsStore;
-
-  @override
-  Future<void> saveAllowUrgentNightBreakthrough(
-    bool enabled,
-    String account, {
-    Future<bool> Function()? canCommit,
-  }) => _repository.runScopedWrite(
-    (SharedPreferences prefs) =>
-        _repository.writeAllowUrgentNightBreakthroughInPrefs(prefs, enabled),
-    account: account,
-    canCommit: canCommit,
-  );
-
-  @override
-  Future<void> saveDeadlineChannelSelection(
-    String channelId,
-    String account, {
-    bool markV3AutoMigrated = false,
-    Future<bool> Function()? canCommit,
-  }) => _repository.runScopedWrite(
-    (SharedPreferences prefs) async {
-      await _repository.writeDeadlineChannelIdInPrefs(prefs, channelId);
-      if (markV3AutoMigrated) {
-        // Match production `assignment_store_reminders.dart:198-201` and
-        // `assignment_store_session.dart:1152-1155`: a negative receipt on the
-        // V3 migration marker does not reload or fail the channel save.
-        await prefs.setBool(
-          LocalAssignmentRepository.deadlineChannelV3AutoMigratedKey,
-          true,
-        );
-      }
-    },
-    account: account,
-    canCommit: canCommit,
-  );
-
-  @override
-  Future<bool> loadDeadlineChannelV3AutoMigrated(String account) async {
-    // Match production `assignment_store_session.dart:1134-1137`: read the
-    // current SharedPreferences cache directly without entering runScopedWrite
-    // (no reload or checkpoint recovery side-effects).
-    final prefs = await SharedPreferences.getInstance();
-    return prefs.getBool(
-          LocalAssignmentRepository.deadlineChannelV3AutoMigratedKey,
-        ) ??
-        false;
-  }
-
-  @override
-  Future<void> markDeadlineChannelV3AutoMigrated(
-    String account, {
-    Future<bool> Function()? canCommit,
-  }) => _repository.runScopedWrite(
-    (SharedPreferences prefs) async {
-      // Match production `assignment_store_session.dart:1175-1181`: record the
-      // flag inside the scoped write without reloading or throwing on `false`.
-      await prefs.setBool(
-        LocalAssignmentRepository.deadlineChannelV3AutoMigratedKey,
-        true,
-      );
-    },
-    account: account,
-    canCommit: canCommit,
-  );
-
-  @override
-  Future<List<int>> loadOffsetsMinutes() =>
-      _reminderRuleStore.loadOffsetsMinutes();
-
-  @override
-  Future<List<int>> saveOffsetsMinutes(
-    List<int> offsetsMinutes, {
-    String? account,
-    Future<bool> Function()? canCommit,
-  }) {
-    if (account == null && canCommit == null) {
-      return _reminderRuleStore.saveOffsetsMinutes(offsetsMinutes);
-    }
-    return _repository.runScopedWrite(
-      (_) => _reminderRuleStore.saveOffsetsMinutes(offsetsMinutes),
-      account: account,
-      canCommit: canCommit,
-    );
-  }
-
-  @override
-  Future<void> clearOffsets({Future<bool> Function()? canCommit}) {
-    if (canCommit == null) {
-      return _reminderRuleStore.clear();
-    }
-    return _repository.runScopedWrite(
-      (SharedPreferences prefs) => _reminderRuleStore.clear(prefs: prefs),
-      canCommit: canCommit,
-    );
-  }
-
-  @override
-  Future<BackgroundCheckSettings> loadAndMigrateBackgroundCheck({
-    String? account,
-    Future<bool> Function()? canCommit,
-    bool reloadIfUnlocked = true,
-  }) {
-    if (!reloadIfUnlocked || account != null || canCommit != null) {
-      return _repository.runScopedWrite(
-        (SharedPreferences prefs) =>
-            _backgroundCheckSettingsStore.loadAndMigrate(prefs: prefs),
-        account: account,
-        canCommit: canCommit,
-      );
-    }
-    return _backgroundCheckSettingsStore.loadAndMigrate();
-  }
-
-  @override
-  Future<void> saveBackgroundCheck(
-    BackgroundCheckSettings settings, {
-    String? account,
-    Future<bool> Function()? canCommit,
-  }) {
-    if (account == null && canCommit == null) {
-      return _backgroundCheckSettingsStore.save(settings);
-    }
-    return _repository.runScopedWrite(
-      (SharedPreferences prefs) =>
-          _backgroundCheckSettingsStore.save(settings, prefs: prefs),
-      account: account,
-      canCommit: canCommit,
-    );
-  }
-}
-
 /// Host [StorageContractHarness] binding the behavioral contract suite to the
-/// real baseline [LocalAssignmentRepository] and [LocalNotificationService].
+/// real production [LocalAssignmentRepository], class-B repository
+/// implementations, and [LocalNotificationService].
 class SharedPrefsContractHarness implements StorageContractHarness {
   SharedPrefsContractHarness._(
     this._originalPlatform,
@@ -715,10 +573,37 @@ class SharedPrefsContractHarness implements StorageContractHarness {
   AssignmentPureMerger get mergeAssignmentsPure =>
       LocalAssignmentRepository.mergeAssignments;
 
-  /// Host-only thin adapter forwarding class-B reminder-settings writes to the
-  /// baseline repository, [ReminderRuleStore], and [BackgroundCheckSettingsStore].
-  BaselineReminderDirectWritesAdapter createReminderDirectWritesAdapter() =>
-      BaselineReminderDirectWritesAdapter(repository: _repo);
+  /// Production class-B reminder-settings direct-writes repository sharing
+  /// [_repo]'s write queue and native write lease.
+  SharedPrefsReminderSettingsDirectWritesRepository
+  createReminderDirectWritesAdapter() =>
+      SharedPrefsReminderSettingsDirectWritesRepository(repository: _repo);
+
+  /// Production class-B personal-state direct-writes repository sharing [_repo].
+  SharedPrefsPersonalStateDirectWritesRepository
+  createPersonalStateDirectWritesRepository() =>
+      SharedPrefsPersonalStateDirectWritesRepository(repository: _repo);
+
+  /// Production class-B sync-metadata repository sharing [_repo].
+  SharedPrefsSyncMetadataRepository createSyncMetadataRepository() =>
+      SharedPrefsSyncMetadataRepository(repository: _repo);
+
+  /// Production device-settings & fence repository sharing [_repo].
+  SharedPrefsDeviceSettingsRepository createDeviceSettingsRepository() =>
+      SharedPrefsDeviceSettingsRepository(repository: _repo);
+
+  /// Production campus cache repository.
+  SharedPrefsCampusCacheRepository createCampusCacheRepository() =>
+      const SharedPrefsCampusCacheRepository();
+
+  /// Production notification ledger repository.
+  SharedPrefsNotificationLedgerRepository
+  createNotificationLedgerRepository() =>
+      const SharedPrefsNotificationLedgerRepository();
+
+  /// Production cross-engine native SharedPreferences adapter.
+  NativeSharedPrefsAdapter createNativeSharedPrefsAdapter() =>
+      const NativeSharedPrefsAdapter();
 
   /// Baseline repository instance backing this harness (for side-by-side
   /// adapter-vs-production parity tests in the host entrypoint).
@@ -881,6 +766,7 @@ class LegacyPrefsContractFixture {
     final plugin = _ContractNotificationsPlugin();
     final notifications = LocalNotificationService(
       plugin: plugin,
+      ledgerRepository: const SharedPrefsNotificationLedgerRepository(),
       clock: () => DateTime.utc(2026, 12, 7, 10, 0),
     );
     return LegacyPrefsContractFixture._(

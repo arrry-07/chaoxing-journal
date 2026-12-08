@@ -276,7 +276,7 @@ void main() {
     final old = _oldWork(99);
     await repository.mergeAndSave([old]);
     final notifications = _RecordingNotificationService();
-    final store = JournalTestHarness.createStore(
+    final store = JournalTestHarness.createControllers(
       sessionStore: _MemorySessionStore(account: 'student'),
       notificationService: notifications,
       widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -292,16 +292,16 @@ void main() {
     await store.restoreSession();
     notifications.scheduledIds.clear();
 
-    final syncing = store.syncAssignments();
+    final syncing = store.sync.syncAssignments();
     await secondPageStarted.future;
     await pumpEventQueue();
 
     expect(
-      store.homeDisplayAssignments.map((item) => item.id),
+      store.home.homeDisplayAssignments.map((item) => item.id),
       contains('cx:work:1:2:1'),
       reason: '第二页等待时第一页应已显示',
     );
-    expect(store.homeSyncProgress, isNotNull);
+    expect(store.home.homeSyncProgress, isNotNull);
     expect(
       (await repository.loadJournal()).map((item) => item.id),
       ['cx:work:1:2:99'],
@@ -316,14 +316,14 @@ void main() {
     secondPageGate.complete();
     await syncing;
 
-    expect(store.error, isNotNull);
-    expect(store.homeSyncProgress, isNull);
+    expect(store.sync.error, isNotNull);
+    expect(store.home.homeSyncProgress, isNull);
     expect(
       (await repository.loadJournal()).map((item) => item.id),
       ['cx:work:1:2:99'],
       reason: '整轮失败后仍保留旧正式缓存',
     );
-    expect(store.homeDisplayAssignments.map((item) => item.id), [
+    expect(store.home.homeDisplayAssignments.map((item) => item.id), [
       'cx:work:1:2:99',
     ]);
     expect(notifications.scheduledIds, isNot(contains('cx:work:1:2:1')));
@@ -364,7 +364,7 @@ void main() {
     );
     final repository = _BlockingCourseRepository();
     await repository.mergeAndSave([_oldWork(99, courseId: '2')]);
-    final store = JournalTestHarness.createStore(
+    final store = JournalTestHarness.createControllers(
       sessionStore: _MemorySessionStore(account: 'student'),
       notificationService: _RecordingNotificationService(),
       widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -379,7 +379,7 @@ void main() {
     addTearDown(store.dispose);
     await store.restoreSession();
 
-    final syncing = store.syncAssignments();
+    final syncing = store.sync.syncAssignments();
     await secondPageStarted.future;
     secondPageGate.complete();
     await Future.any([
@@ -387,20 +387,20 @@ void main() {
       syncing.then(
         (_) => fail(
           'Sync ended before saving: '
-          '${store.syncReport.phase}, '
-          '${store.syncReport.issues.map((i) => '${i.kind}/${i.circuitOpen}')}',
+          '${store.sync.syncReport.phase}, '
+          '${store.sync.syncReport.issues.map((i) => '${i.kind}/${i.circuitOpen}')}',
         ),
       ),
     ]);
     await pumpEventQueue();
 
-    expect(store.homeSyncProgress?.stage, AssignmentSyncStage.saving);
+    expect(store.home.homeSyncProgress?.stage, AssignmentSyncStage.saving);
     expect(
-      store.homeDisplayAssignments.map((item) => item.id),
+      store.home.homeDisplayAssignments.map((item) => item.id),
       contains('cx:work:1:2:1'),
     );
     expect(
-      store.homeDisplayAssignments.map((item) => item.id),
+      store.home.homeDisplayAssignments.map((item) => item.id),
       isNot(contains('cx:work:2:2:2')),
       reason: 'saving 阶段不能把已撤回的课程行重新发布',
     );
@@ -409,7 +409,7 @@ void main() {
     await syncing;
 
     expect(
-      store.homeDisplayAssignments.map((item) => item.id),
+      store.home.homeDisplayAssignments.map((item) => item.id),
       isNot(contains('cx:work:2:2:2')),
     );
     expect(

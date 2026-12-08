@@ -1,7 +1,9 @@
 import 'package:dio/dio.dart';
+import 'package:study_assistant_mobile/src/platform/generated/permissions_and_links.g.dart';
+import '../support/pigeon_test_helper.dart';
+import '../support/test_assembler.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:study_assistant_mobile/src/app/app_shell.dart';
@@ -11,21 +13,27 @@ import 'package:study_assistant_mobile/src/features/widgets/journal_context_menu
 import 'package:study_assistant_mobile/src/features/widgets/journal_picker_sheet.dart';
 import 'package:study_assistant_mobile/src/features/widgets/journal_swipe_tile.dart';
 import 'package:chaoxing_client/chaoxing_client.dart';
-import 'package:study_assistant_mobile/src/services/external_link_service.dart';
 import 'package:journal_core/journal_core.dart';
-import 'package:study_assistant_mobile/src/services/assignment_store.dart';
 import 'package:study_assistant_mobile/src/services/interaction_feedback_service.dart';
 import 'package:study_assistant_mobile/src/services/local_notification_service.dart';
 import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
 import 'package:study_assistant_mobile/src/services/widget_snapshot_service.dart';
 
-class _HubSyncStore extends AssignmentStore {
+class _HubSyncStore extends TestJournalScope {
   _HubSyncStore(this.onSync, this.onChapters)
-    : super(
+    : super.create(
         sessionStore: SecureSessionStore(),
         notificationService: LocalNotificationService(),
         widgetSnapshotService: WidgetSnapshotService(),
-      );
+      ) {
+    bindOverrides(
+      session: _HubSessionView(controllers!.session, this),
+      sync: _HubSyncView(controllers!.sync, this),
+      courses: _HubCoursesView(controllers!.courses, this),
+      home: _HubHomeView(controllers!.home, this),
+      notebook: _HubNotebookView(controllers!.notebook, this),
+    );
+  }
 
   final Future<void> Function() onSync;
   final Future<bool> Function(String? courseKey) onChapters;
@@ -36,30 +44,82 @@ class _HubSyncStore extends AssignmentStore {
   final List<CourseRef> fakeCourses = const [
     CourseRef(courseId: '10', clazzId: '20', name: '高等数学'),
   ];
+}
+
+class _HubSessionView extends DelegatingSessionAuthActions {
+  _HubSessionView(super.base, this._owner) : super(pulse: _owner.pulse);
+  final _HubSyncStore _owner;
 
   @override
   bool get isAuthenticated => true;
+  @override
+  int get accountEpoch => _owner.nextEpoch;
+  @override
+  String? get error => _owner.nextError;
+}
+
+class _HubCoursesView extends DelegatingCourseCatalogActions {
+  _HubCoursesView(super.base, this._owner) : super(pulse: _owner.pulse);
+  final _HubSyncStore _owner;
 
   @override
-  int get accountEpoch => nextEpoch;
+  bool get isAuthenticated => true;
+  @override
+  int get accountEpoch => _owner.nextEpoch;
+  @override
+  String? get error => _owner.nextError;
+  @override
+  List<CourseRef> get courses => _owner.fakeCourses;
+}
+
+class _HubHomeView extends DelegatingHomeCourseworkFeed {
+  _HubHomeView(super.base, this._owner) : super(pulse: _owner.pulse);
+  final _HubSyncStore _owner;
 
   @override
-  String? get error => nextError;
+  bool get isAuthenticated => true;
+  @override
+  int get accountEpoch => _owner.nextEpoch;
+  @override
+  String? get error => _owner.nextError;
+  @override
+  List<CourseRef> get courses => _owner.fakeCourses;
+}
+
+class _HubNotebookView extends DelegatingManualNotebookActions {
+  _HubNotebookView(super.base, this._owner) : super(pulse: _owner.pulse);
+  final _HubSyncStore _owner;
 
   @override
-  List<CourseRef> get courses => fakeCourses;
+  bool get isAuthenticated => true;
+  @override
+  int get accountEpoch => _owner.nextEpoch;
+  @override
+  String? get error => _owner.nextError;
+  @override
+  List<CourseRef> get courses => _owner.fakeCourses;
+}
 
+class _HubSyncView extends DelegatingSyncStatusFeed {
+  _HubSyncView(super.base, this._owner) : super(pulse: _owner.pulse);
+  final _HubSyncStore _owner;
+
+  @override
+  bool get isAuthenticated => true;
+  @override
+  int get accountEpoch => _owner.nextEpoch;
+  @override
+  String? get error => _owner.nextError;
   @override
   Future<void> syncAssignments() async {
-    await onSync();
-    syncReport = nextReport;
-    notifyListeners();
+    await _owner.onSync();
+    _owner.replaceSyncReportForTest(_owner.nextReport);
   }
 
   @override
   Future<bool> syncCourseChapters({String? courseKey}) async {
-    final ok = await onChapters(courseKey);
-    notifyListeners();
+    final ok = await _owner.onChapters(courseKey);
+    _owner.publishForTest();
     return ok;
   }
 }
@@ -69,33 +129,28 @@ void main() {
     test(
       'subdomain cookie does not poison parent .chaoxing.com, empty pair does not wipe valid cookie, and malformed cookies are counted',
       () async {
-        const channel = MethodChannel('study_assistant/external_links');
         var round = 0;
-        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-            .setMockMethodCallHandler(channel, (call) async {
-              expect(call.method, 'verifySession');
-              round++;
-              if (round == 1) {
-                return [
-                  {
-                    'url': 'https://chaoxing.com/',
-                    'cookies': 'UID=12345; sharedTok=parentVal',
-                  },
-                  {
-                    'url': 'https://mooc1.chaoxing.com/',
-                    'cookies':
-                        'sharedTok=mooc1Only; UID=; bad name=1; broken=has space',
-                  },
-                ];
-              }
-              return const [];
-            });
-        addTearDown(
-          () => TestDefaultBinaryMessengerBinding
-              .instance
-              .defaultBinaryMessenger
-              .setMockMethodCallHandler(channel, null),
-        );
+        PigeonMockRegistry.mockExternalLinks((method, args) {
+          expect(method, 'verifySession');
+          round++;
+          if (round == 1) {
+            return VerificationSessionResultDto(
+              origins: [
+                VerificationOriginCookiesDto(
+                  url: 'https://chaoxing.com/',
+                  cookies: 'UID=12345; sharedTok=parentVal',
+                ),
+                VerificationOriginCookiesDto(
+                  url: 'https://mooc1.chaoxing.com/',
+                  cookies:
+                      'sharedTok=mooc1Only; UID=; bad name=1; broken=has space',
+                ),
+              ],
+            );
+          }
+          return VerificationSessionResultDto(origins: const []);
+        });
+        addTearDown(() => PigeonMockRegistry.mockExternalLinks(null));
 
         final sent = <String, String>{};
         final dio = Dio()
@@ -338,21 +393,14 @@ void main() {
         addTearDown(InteractionFeedback.debugReset);
         debugDefaultTargetPlatformOverride = TargetPlatform.android;
         try {
-          const channel = MethodChannel('study_assistant/interaction_sound');
           final kinds = <String>[];
-          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-              .setMockMethodCallHandler(channel, (call) async {
-                if (call.method == 'feedback') {
-                  kinds.add((call.arguments as Map)['kind'] as String);
-                }
-                return null;
-              });
-          addTearDown(
-            () => TestDefaultBinaryMessengerBinding
-                .instance
-                .defaultBinaryMessenger
-                .setMockMethodCallHandler(channel, null),
-          );
+          PigeonMockRegistry.mockInteractionSound((method, args) {
+            if (method == 'feedback' && args[0] is String) {
+              kinds.add(args[0]! as String);
+            }
+            return null;
+          });
+          addTearDown(() => PigeonMockRegistry.mockInteractionSound(null));
 
           var clock = DateTime.utc(2026, 11, 22, 12, 0, 10);
           InteractionFeedback.now = () => clock;
@@ -397,21 +445,14 @@ void main() {
         addTearDown(InteractionFeedback.debugReset);
         debugDefaultTargetPlatformOverride = TargetPlatform.android;
         try {
-          const channel = MethodChannel('study_assistant/interaction_sound');
           final kinds = <String>[];
-          tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
-            channel,
-            (call) async {
-              if (call.method == 'feedback') {
-                kinds.add((call.arguments as Map)['kind'] as String);
-              }
-              return null;
-            },
-          );
-          addTearDown(
-            () => tester.binding.defaultBinaryMessenger
-                .setMockMethodCallHandler(channel, null),
-          );
+          PigeonMockRegistry.mockInteractionSound((method, args) {
+            if (method == 'feedback' && args[0] is String) {
+              kinds.add(args[0]! as String);
+            }
+            return null;
+          });
+          addTearDown(() => PigeonMockRegistry.mockInteractionSound(null));
 
           var syncOk = true;
           var chapterOk = true;
@@ -438,9 +479,12 @@ void main() {
 
           // 1. AssignmentDetailScreen refresh
           await tester.pumpWidget(
-            MaterialApp(
-              theme: StudyAssistantTheme.light,
-              home: AssignmentDetailScreen(store: store, assignmentId: work.id),
+            JournalScope(
+              data: store,
+              child: MaterialApp(
+                theme: StudyAssistantTheme.light,
+                home: AssignmentDetailScreen(assignmentId: work.id),
+              ),
             ),
           );
           await tester.pumpAndSettle();
@@ -467,9 +511,12 @@ void main() {
 
           // 2. CourseStudyHubScreen notices refresh
           await tester.pumpWidget(
-            MaterialApp(
-              theme: StudyAssistantTheme.light,
-              home: CourseStudyHubScreen(store: store, initialTab: 'notices'),
+            JournalScope(
+              data: store,
+              child: MaterialApp(
+                theme: StudyAssistantTheme.light,
+                home: CourseStudyHubScreen(initialTab: 'notices'),
+              ),
             ),
           );
           await tester.pumpAndSettle();
@@ -483,9 +530,12 @@ void main() {
 
           // 3. CourseStudyHubScreen chapters refresh (header + per-course)
           await tester.pumpWidget(
-            MaterialApp(
-              theme: StudyAssistantTheme.light,
-              home: CourseStudyHubScreen(store: store, initialTab: 'chapters'),
+            JournalScope(
+              data: store,
+              child: MaterialApp(
+                theme: StudyAssistantTheme.light,
+                home: CourseStudyHubScreen(initialTab: 'chapters'),
+              ),
             ),
           );
           await tester.pumpAndSettle();
@@ -526,21 +576,18 @@ void main() {
         });
         debugDefaultTargetPlatformOverride = TargetPlatform.android;
         try {
-          const channel = MethodChannel('study_assistant/interaction_sound');
           final calls = <Map<Object?, Object?>>[];
-          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-              .setMockMethodCallHandler(channel, (call) async {
-                if (call.method == 'feedback') {
-                  calls.add(Map<Object?, Object?>.from(call.arguments as Map));
-                }
-                return null;
+          PigeonMockRegistry.mockInteractionSound((method, args) {
+            if (method == 'feedback') {
+              calls.add({
+                'kind': args[0],
+                'sound': args[1],
+                'haptics': args[2],
               });
-          addTearDown(
-            () => TestDefaultBinaryMessengerBinding
-                .instance
-                .defaultBinaryMessenger
-                .setMockMethodCallHandler(channel, null),
-          );
+            }
+            return null;
+          });
+          addTearDown(() => PigeonMockRegistry.mockInteractionSound(null));
 
           var clock = DateTime.utc(2026, 12, 5, 10, 0, 0);
           InteractionFeedback.now = () => clock;

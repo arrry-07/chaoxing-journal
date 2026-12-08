@@ -1,24 +1,27 @@
 import 'dart:async';
+import '../support/test_assembler.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:study_assistant_mobile/src/app/app_shell.dart';
 import 'package:study_assistant_mobile/src/features/assignment_list_screen.dart';
 import 'package:journal_core/journal_core.dart';
-import 'package:study_assistant_mobile/src/services/assignment_store.dart';
 import 'package:study_assistant_mobile/src/services/local_notification_service.dart';
 import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
 import 'package:study_assistant_mobile/src/services/widget_snapshot_service.dart';
 
-class _Store extends AssignmentStore {
+class _Store extends TestJournalScope {
   _Store({
     this.result = const SyncReport(phase: SyncPhase.success),
     this.throws = false,
-  }) : super(
+  }) : super.create(
          sessionStore: SecureSessionStore(),
          notificationService: LocalNotificationService(),
          widgetSnapshotService: WidgetSnapshotService(),
-       );
+       ) {
+    bindOverrides(sync: _RefreshFeedbackSyncView(controllers!.sync, this));
+  }
+
   final gate = Completer<void>();
   final SyncReport result;
   final bool throws;
@@ -26,27 +29,31 @@ class _Store extends AssignmentStore {
   int verifyCalls = 0;
   int retryAfterVerificationCalls = 0;
   bool verificationSucceeds = true;
+}
+
+class _RefreshFeedbackSyncView extends DelegatingSyncStatusFeed {
+  _RefreshFeedbackSyncView(super.base, this._owner)
+    : super(pulse: _owner.pulse);
+  final _Store _owner;
+
   @override
   Future<void> syncAssignments() async {
-    calls++;
-    // Simulate a queued operation: the store has not emitted loading yet.
-    await gate.future;
-    if (throws) throw StateError('fixture failure');
-    syncReport = result;
-    notifyListeners();
+    _owner.calls++;
+    await _owner.gate.future;
+    if (_owner.throws) throw StateError('fixture failure');
+    _owner.replaceSyncReportForTest(_owner.result);
   }
 
   @override
   Future<bool> verifySessionInBrowser({bool courseInspection = false}) async {
-    verifyCalls++;
-    return verificationSucceeds;
+    _owner.verifyCalls++;
+    return _owner.verificationSucceeds;
   }
 
   @override
   Future<void> retryLastSyncAfterVerification() async {
-    retryAfterVerificationCalls++;
-    syncReport = result;
-    notifyListeners();
+    _owner.retryAfterVerificationCalls++;
+    _owner.replaceSyncReportForTest(_owner.result);
   }
 }
 
@@ -68,7 +75,7 @@ void main() {
       routes: [
         GoRoute(
           path: '/assignments',
-          builder: (_, __) => Scaffold(body: AssignmentListScreen(store: s)),
+          builder: (_, __) => Scaffold(body: AssignmentListScreen()),
         ),
         GoRoute(
           path: '/sync',
@@ -85,9 +92,12 @@ void main() {
     addTearDown(s.dispose);
     addTearDown(router.dispose);
     await t.pumpWidget(
-      MaterialApp.router(
-        theme: StudyAssistantTheme.light,
-        routerConfig: router,
+      JournalScope(
+        data: s,
+        child: MaterialApp.router(
+          theme: StudyAssistantTheme.light,
+          routerConfig: router,
+        ),
       ),
     );
     return router;
@@ -233,9 +243,11 @@ void main() {
     'home verification resume delegates to retryLastSyncAfterVerification instead of syncAssignments',
     (t) async {
       final s = _Store()
-        ..syncReport = const SyncReport(
-          phase: SyncPhase.partial,
-          issues: [SyncIssue(SyncIssueKind.verificationRequired, '需要安全验证')],
+        ..replaceSyncReportForTest(
+          const SyncReport(
+            phase: SyncPhase.partial,
+            issues: [SyncIssue(SyncIssueKind.verificationRequired, '需要安全验证')],
+          ),
         );
       s.gate.complete();
       await show(t, s);

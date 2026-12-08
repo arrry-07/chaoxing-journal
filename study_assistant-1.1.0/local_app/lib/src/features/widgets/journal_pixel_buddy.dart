@@ -8,9 +8,9 @@ import 'package:flutter/physics.dart';
 import '../../app/journal.dart';
 import '../../app/journal_motion.dart';
 import 'package:journal_core/journal_core.dart';
-import '../../services/clawd_companion_controller.dart';
+import '../../app/clawd_companion_controller.dart';
 
-export '../../services/clawd_companion_controller.dart'
+export '../../app/clawd_companion_controller.dart'
     show JournalPixelBuddyMood, journalBuddyTapWhisper;
 
 const List<String> kJournalSpinnerGlyphs = ['·', '✢', '✳', '✶', '✻', '✽'];

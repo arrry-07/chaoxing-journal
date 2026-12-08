@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
+import '../support/test_assembler.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:study_assistant_mobile/src/features/daily_plan_screen.dart';
 import 'package:journal_core/journal_core.dart';
-import 'package:study_assistant_mobile/src/services/assignment_store.dart';
 import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
 import 'package:study_assistant_mobile/src/services/local_notification_service.dart';
 import 'package:study_assistant_mobile/src/services/widget_snapshot_service.dart';
@@ -37,16 +37,35 @@ Assignment row(
   ),
 );
 
-class PickerStore extends AssignmentStore {
+class PickerStore extends TestJournalScope {
   PickerStore(this.rows)
-    : super(
+    : super.create(
         sessionStore: SecureSessionStore(),
         notificationService: LocalNotificationService(),
         widgetSnapshotService: WidgetSnapshotService(),
-      );
+      ) {
+    bindOverrides(
+      home: _PickerHomeView(controllers!.home, this),
+      courses: _PickerCoursesView(controllers!.courses, this),
+    );
+  }
   final List<Assignment> rows;
+}
+
+class _PickerHomeView extends DelegatingHomeCourseworkFeed {
+  _PickerHomeView(super.base, this._owner) : super(pulse: _owner.pulse);
+  final PickerStore _owner;
+
   @override
-  List<Assignment> get courseAssignments => List.of(rows);
+  List<Assignment> get courseAssignments => List<Assignment>.of(_owner.rows);
+}
+
+class _PickerCoursesView extends DelegatingCourseCatalogActions {
+  _PickerCoursesView(super.base, this._owner) : super(pulse: _owner.pulse);
+  final PickerStore _owner;
+
+  @override
+  List<Assignment> get courseAssignments => List<Assignment>.of(_owner.rows);
 }
 
 void main() {
@@ -124,7 +143,12 @@ void main() {
         row('5', start: start, lifecycle: 'cancelled'),
       ]);
       addTearDown(store.dispose);
-      await tester.pumpWidget(MaterialApp(home: DailyPlanScreen(store: store)));
+      await tester.pumpWidget(
+        JournalScope(
+          data: store,
+          child: MaterialApp(home: DailyPlanScreen()),
+        ),
+      );
       await tester.ensureVisible(find.text('添加作业到计划'));
       await tester.tap(find.text('添加作业到计划'));
       await tester.pumpAndSettle();

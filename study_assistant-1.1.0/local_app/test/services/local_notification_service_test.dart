@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 // Flutter's notification plugin uses this zone clock to validate schedules.
 // ignore: depend_on_referenced_packages
 import 'package:clock/clock.dart';
@@ -9,14 +11,16 @@ import 'package:flutter_local_notifications_platform_interface/flutter_local_not
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:journal_core/journal_core.dart';
-import 'package:study_assistant_mobile/src/services/assignment_store.dart';
+import 'package:study_assistant_mobile/src/platform/generated/permissions_and_links.g.dart';
 import 'package:study_assistant_mobile/src/services/local_notification_service.dart';
+import '../support/pigeon_test_helper.dart';
 import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
 import 'package:study_assistant_mobile/src/services/widget_snapshot_service.dart';
 import 'package:timezone/data/latest.dart' as timezone_data;
 import 'package:timezone/timezone.dart' as tz;
 
 import '../support/reminder_health_fixtures.dart' as fixture;
+import '../support/test_assembler.dart';
 
 class _InvalidSchedulePlugin extends AndroidFlutterLocalNotificationsPlugin {
   final modes = <AndroidScheduleMode>[];
@@ -46,7 +50,6 @@ void main() {
     const notifications = MethodChannel(
       'dexterous.com/flutter/local_notifications',
     );
-    const permissions = MethodChannel('study_assistant/permissions');
     final calls = <MethodCall>[];
     String? failingQuery;
 
@@ -59,7 +62,10 @@ void main() {
           AndroidFlutterLocalNotificationsPlugin();
       final messenger =
           TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
-      messenger.setMockMethodCallHandler(permissions, (call) async => 35);
+      PigeonMockRegistry.mockPermissions((method, _) {
+        if (method == 'getAndroidSdkInt') return 35;
+        throw MissingPluginException(method);
+      });
       messenger.setMockMethodCallHandler(notifications, (call) async {
         calls.add(call);
         if (call.method == failingQuery) {
@@ -79,7 +85,7 @@ void main() {
       });
       addTearDown(() {
         messenger.setMockMethodCallHandler(notifications, null);
-        messenger.setMockMethodCallHandler(permissions, null);
+        PigeonMockRegistry.mockPermissions(null);
         FlutterLocalNotificationsPlatform.instance =
             AndroidFlutterLocalNotificationsPlugin();
         debugDefaultTargetPlatformOverride = null;
@@ -220,14 +226,14 @@ void main() {
         final service = LocalNotificationService();
         final health = await service.inspectHealth();
         expect(health.queryErrors, ['通知渠道状态读取失败']);
-        final store = AssignmentStore(
+        final store = JournalTestHarness.createControllers(
           sessionStore: SecureSessionStore(),
           notificationService: service,
           widgetSnapshotService: WidgetSnapshotService(),
           manageBackgroundSchedule: false,
         );
         addTearDown(store.dispose);
-        final result = await store.explainReminder(
+        final result = await store.reminders.explainReminder(
           kind: 'assignment',
           id: 'gone',
         );
@@ -418,14 +424,17 @@ void main() {
 
         failChannelQuery = false;
         SharedPreferences.setMockInitialValues({});
-        messenger.setMockMethodCallHandler(permissions, (call) async {
+        PigeonMockRegistry.mockPermissions((_, _) {
           throw MissingPluginException('missing permissions in worker');
         });
         expect(
           await LocalNotificationService().resolveDefaultDeadlineChannel(),
           LocalNotificationService.assignmentV3Channel,
         );
-        messenger.setMockMethodCallHandler(permissions, (call) async => 35);
+        PigeonMockRegistry.mockPermissions((method, _) {
+          if (method == 'getAndroidSdkInt') return 35;
+          throw MissingPluginException(method);
+        });
       },
     );
 
@@ -434,46 +443,46 @@ void main() {
       () async {
         final messenger =
             TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
-        messenger.setMockMethodCallHandler(permissions, (call) async {
-          if (call.method == 'getAndroidSdkInt') return 35;
-          if (call.method == 'inspectNotificationHealthDetails') {
-            return {
-              'channels': {
-                'assignment_deadlines': {
-                  'exists': true,
-                  'importance': 4,
-                  'soundMuted': true,
-                  'customSound': false,
-                  'vibrationEnabled': false,
-                  'lockscreenVisibility': 0,
-                },
-                'assignment_deadlines_v3': {
-                  'exists': true,
-                  'importance': 4,
-                  'soundMuted': false,
-                  'customSound': true,
-                  'vibrationEnabled': true,
-                  'lockscreenVisibility': 1,
-                },
-                'assignment_silent': {
-                  'exists': true,
-                  'importance': 2,
-                  'soundMuted': true,
-                  'customSound': false,
-                  'vibrationEnabled': false,
-                  'lockscreenVisibility': 0,
-                },
+        PigeonMockRegistry.mockPermissions((method, _) {
+          if (method == 'getAndroidSdkInt') return 35;
+          if (method == 'inspectNotificationHealthDetails') {
+            return NotificationHealthDetailsDto(
+              channels: {
+                'assignment_deadlines': NotificationChannelHealthDto(
+                  exists: true,
+                  importance: 4,
+                  soundMuted: true,
+                  customSound: false,
+                  vibrationEnabled: false,
+                  lockscreenVisibility: 0,
+                ),
+                'assignment_deadlines_v3': NotificationChannelHealthDto(
+                  exists: true,
+                  importance: 4,
+                  soundMuted: false,
+                  customSound: true,
+                  vibrationEnabled: true,
+                  lockscreenVisibility: 1,
+                ),
+                'assignment_silent': NotificationChannelHealthDto(
+                  exists: true,
+                  importance: 2,
+                  soundMuted: true,
+                  customSound: false,
+                  vibrationEnabled: false,
+                  lockscreenVisibility: 0,
+                ),
               },
-              'ignoringBatteryOptimizations': false,
-              'lockscreenShowNotifications': true,
-              'lockscreenAllowPrivateNotifications': false,
-              'ringerMode': 'normal',
-              'notificationStreamVolume': 0,
-              'notificationStreamMaxVolume': 7,
-              'notificationStreamMuted': false,
-            };
+              ignoringBatteryOptimizations: false,
+              lockscreenShowNotifications: true,
+              lockscreenAllowPrivateNotifications: false,
+              ringerMode: 'normal',
+              notificationStreamVolume: 0,
+              notificationStreamMaxVolume: 7,
+              notificationStreamMuted: false,
+            );
           }
-          return null;
+          throw MissingPluginException(method);
         });
         messenger.setMockMethodCallHandler(notifications, (call) async {
           calls.add(call);
@@ -518,12 +527,12 @@ void main() {
         expect(health.notificationStreamVolume, 0);
         expect(health.notificationStreamMaxVolume, 7);
 
-        messenger.setMockMethodCallHandler(permissions, (call) async {
-          if (call.method == 'getAndroidSdkInt') return 35;
-          if (call.method == 'inspectNotificationHealthDetails') {
+        PigeonMockRegistry.mockPermissions((method, _) {
+          if (method == 'getAndroidSdkInt') return 35;
+          if (method == 'inspectNotificationHealthDetails') {
             throw MissingPluginException('missing details handler');
           }
-          return null;
+          throw MissingPluginException(method);
         });
         final fallbackHealth = await service.inspectHealth();
         expect(fallbackHealth.queryErrors, isEmpty);
@@ -537,18 +546,16 @@ void main() {
     test(
       'previewNotificationChime returns volume/mute state and degrades cleanly when unsupported',
       () async {
-        final messenger =
-            TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
-        messenger.setMockMethodCallHandler(permissions, (call) async {
-          if (call.method == 'previewNotificationChime') {
-            return {
-              'played': false,
-              'notificationStreamVolume': 0,
-              'notificationStreamMaxVolume': 7,
-              'notificationStreamMuted': false,
-              'ringerMode': 'normal',
-              'interruptionFilter': 'all',
-            };
+        PigeonMockRegistry.mockPermissions((method, _) {
+          if (method == 'previewNotificationChime') {
+            return NotificationChimePreviewDto(
+              played: false,
+              notificationStreamVolume: 0,
+              notificationStreamMaxVolume: 7,
+              notificationStreamMuted: false,
+              ringerMode: 'normal',
+              interruptionFilter: 'all',
+            );
           }
           return 35;
         });
@@ -561,16 +568,16 @@ void main() {
         expect(zeroResult.isDoNotDisturbActive, isFalse);
 
         for (final dndFilter in ['none', 'alarms', 'priority']) {
-          messenger.setMockMethodCallHandler(permissions, (call) async {
-            if (call.method == 'previewNotificationChime') {
-              return {
-                'played': false,
-                'notificationStreamVolume': 5,
-                'notificationStreamMaxVolume': 7,
-                'notificationStreamMuted': false,
-                'ringerMode': 'normal',
-                'interruptionFilter': dndFilter,
-              };
+          PigeonMockRegistry.mockPermissions((method, _) {
+            if (method == 'previewNotificationChime') {
+              return NotificationChimePreviewDto(
+                played: false,
+                notificationStreamVolume: 5,
+                notificationStreamMaxVolume: 7,
+                notificationStreamMuted: false,
+                ringerMode: 'normal',
+                interruptionFilter: dndFilter,
+              );
             }
             return 35;
           });
@@ -582,8 +589,8 @@ void main() {
           expect(dndResult.isDoNotDisturbActive, isTrue);
         }
 
-        messenger.setMockMethodCallHandler(permissions, (call) async {
-          if (call.method == 'previewNotificationChime') {
+        PigeonMockRegistry.mockPermissions((method, _) {
+          if (method == 'previewNotificationChime') {
             throw MissingPluginException('not available');
           }
           return 35;
@@ -592,7 +599,10 @@ void main() {
             .previewNotificationChime();
         expect(unsupported.supported, isFalse);
         expect(unsupported.played, isFalse);
-        messenger.setMockMethodCallHandler(permissions, (call) async => 35);
+        PigeonMockRegistry.mockPermissions((method, _) {
+          if (method == 'getAndroidSdkInt') return 35;
+          throw MissingPluginException(method);
+        });
       },
     );
 
@@ -681,127 +691,163 @@ void main() {
     );
   });
 
-  group(
-    'notification privacy, Darwin details, payload prefix and tap routing',
-    () {
-      setUp(() {
-        SharedPreferences.setMockInitialValues({});
-      });
+  group('notification privacy, Darwin details, payload prefix and tap routing', () {
+    setUp(() {
+      SharedPreferences.setMockInitialValues({});
+    });
 
-      test(
-        'defaults to private lock-screen visibility and reminder category',
-        () async {
-          final plugin = _RecordingNotificationsPlugin();
-          final now = DateTime.utc(2026, 12, 7, 2, 0);
-          final service = LocalNotificationService(
-            plugin: plugin,
-            clock: () => now,
+    test(
+      'defaults to private lock-screen visibility and reminder category',
+      () async {
+        final plugin = _RecordingNotificationsPlugin();
+        final now = DateTime.utc(2026, 12, 7, 2, 0);
+        final service = LocalNotificationService(
+          plugin: plugin,
+          clock: () => now,
+        );
+        expect(service.showDetails, isFalse);
+
+        await service.rescheduleAssignments(
+          [
+            Assignment(
+              id: 'cx:work:1:2:hw-1',
+              courseName: '计算机网络',
+              title: '实验三报告',
+              deadlineAt: now.add(const Duration(hours: 6)),
+              deadlineTrusted: true,
+              requirementsText: '',
+              status: 'pending',
+              lastSyncedAt: now,
+            ),
+          ],
+          offsetsMinutes: const [60],
+        );
+
+        expect(service.lastWarning, isNull);
+        expect(plugin.zonedSchedules, isNotEmpty);
+        for (final scheduled in plugin.zonedSchedules) {
+          expect(scheduled.body, isNot(contains('计算机网络')));
+          expect(scheduled.body, isNot(contains('实验三报告')));
+          expect(
+            scheduled.details?.android?.visibility,
+            NotificationVisibility.private,
           );
-          expect(service.showDetails, isFalse);
-
-          await service.rescheduleAssignments(
-            [
-              Assignment(
-                id: 'cx:work:1:2:hw-1',
-                courseName: '计算机网络',
-                title: '实验三报告',
-                deadlineAt: now.add(const Duration(hours: 6)),
-                deadlineTrusted: true,
-                requirementsText: '',
-                status: 'pending',
-                lastSyncedAt: now,
-              ),
-            ],
-            offsetsMinutes: const [60],
+          expect(
+            scheduled.details?.android?.category,
+            AndroidNotificationCategory.reminder,
           );
+          expect(scheduled.details?.iOS?.presentBanner, isTrue);
+          expect(scheduled.details?.iOS?.presentList, isTrue);
+          expect(
+            scheduled.details?.iOS?.interruptionLevel,
+            InterruptionLevel.active,
+          );
+          expect(
+            scheduled.payload,
+            'a:studyassistant:///assignments/${Uri.encodeComponent('cx:work:1:2:hw-1')}',
+          );
+        }
+      },
+    );
 
-          expect(service.lastWarning, isNull);
-          expect(plugin.zonedSchedules, isNotEmpty);
-          for (final scheduled in plugin.zonedSchedules) {
-            expect(scheduled.body, isNot(contains('计算机网络')));
-            expect(scheduled.body, isNot(contains('实验三报告')));
-            expect(
-              scheduled.details?.android?.visibility,
-              NotificationVisibility.private,
-            );
-            expect(
-              scheduled.details?.android?.category,
-              AndroidNotificationCategory.reminder,
-            );
-            expect(scheduled.details?.iOS?.presentBanner, isTrue);
-            expect(scheduled.details?.iOS?.presentList, isTrue);
-            expect(
-              scheduled.details?.iOS?.interruptionLevel,
-              InterruptionLevel.active,
-            );
-            expect(
-              scheduled.payload,
-              'a:studyassistant:///assignments/${Uri.encodeComponent('cx:work:1:2:hw-1')}',
-            );
-          }
-        },
-      );
+    test(
+      'cancelPrivateSchedules removes a: payloads and keeps unrelated ones',
+      () async {
+        final plugin = _RecordingNotificationsPlugin()
+          ..pending = [
+            const PendingNotificationRequest(
+              101,
+              '作业提醒',
+              '内容',
+              'a:studyassistant:///assignments/hw-1',
+            ),
+            const PendingNotificationRequest(
+              102,
+              '系统提示',
+              '内容',
+              'other:keep-me',
+            ),
+          ];
+        final service = LocalNotificationService(plugin: plugin);
+        await service.cancelPrivateSchedules();
 
-      test(
-        'cancelPrivateSchedules removes a: payloads and keeps unrelated ones',
-        () async {
-          final plugin = _RecordingNotificationsPlugin()
-            ..pending = [
-              const PendingNotificationRequest(
-                101,
-                '作业提醒',
-                '内容',
-                'a:studyassistant:///assignments/hw-1',
-              ),
-              const PendingNotificationRequest(
-                102,
-                '系统提示',
-                '内容',
-                'other:keep-me',
-              ),
-            ];
-          final service = LocalNotificationService(plugin: plugin);
-          await service.cancelPrivateSchedules();
+        expect(plugin.cancelledIds, contains(101));
+        expect(plugin.cancelledIds, isNot(contains(102)));
+      },
+    );
 
-          expect(plugin.cancelledIds, contains(101));
-          expect(plugin.cancelledIds, isNot(contains(102)));
-        },
-      );
-
-      test(
-        'initialize wires tap responses and launch details into payload handler',
-        () async {
-          final plugin = _RecordingNotificationsPlugin()
-            ..launchDetails = const NotificationAppLaunchDetails(
-              true,
-              notificationResponse: NotificationResponse(
-                notificationResponseType:
-                    NotificationResponseType.selectedNotification,
-                payload: 'a:studyassistant:///assignments/launch-1',
-              ),
-            );
-          final received = <String>[];
-          final service = LocalNotificationService(plugin: plugin);
-          await service.initialize(onPayload: received.add);
-
-          expect(received, ['studyassistant:///assignments/launch-1']);
-          expect(plugin.onTap, isNotNull);
-
-          plugin.onTap!(
-            const NotificationResponse(
+    test(
+      'initialize wires tap responses and launch details into payload handler',
+      () async {
+        final plugin = _RecordingNotificationsPlugin()
+          ..launchDetails = const NotificationAppLaunchDetails(
+            true,
+            notificationResponse: NotificationResponse(
               notificationResponseType:
                   NotificationResponseType.selectedNotification,
-              payload: 'a:studyassistant:///assignments/tap-2',
+              payload: 'a:studyassistant:///assignments/launch-1',
             ),
           );
-          expect(received, [
-            'studyassistant:///assignments/launch-1',
-            'studyassistant:///assignments/tap-2',
-          ]);
-        },
-      );
-    },
-  );
+        final received = <String>[];
+        final service = LocalNotificationService(plugin: plugin);
+        await service.initialize(onPayload: received.add);
+
+        expect(received, ['studyassistant:///assignments/launch-1']);
+        expect(plugin.onTap, isNotNull);
+
+        plugin.onTap!(
+          const NotificationResponse(
+            notificationResponseType:
+                NotificationResponseType.selectedNotification,
+            payload: 'a:studyassistant:///assignments/tap-2',
+          ),
+        );
+        expect(received, [
+          'studyassistant:///assignments/launch-1',
+          'studyassistant:///assignments/tap-2',
+        ]);
+      },
+    );
+
+    test(
+      'orphan cleanup blocks cross-category cancellation when damaged legacy journal stores version as 1.0',
+      () async {
+        const oldAssignmentId = 720;
+        const oldManualId = 721;
+        const newAssignmentId = 2000000720;
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.setStringList(
+          'notification_schedule_v2_active_assignments',
+          const <String>['$oldAssignmentId'],
+        );
+        await prefs.setStringList(
+          'notification_schedule_v2_active_manual',
+          const <String>['$oldManualId'],
+        );
+        await prefs.setString(
+          'notification_schedule_v2_journal_manual',
+          jsonEncode(<String, Object>{
+            'version': 1.0,
+            'phase': 'committed',
+            'oldIds': const <int>[oldAssignmentId],
+            'newIds': const <int>[newAssignmentId],
+          }),
+        );
+        final plugin = _RecordingNotificationsPlugin()
+          ..pending = const <PendingNotificationRequest>[
+            PendingNotificationRequest(oldAssignmentId, '作业旧提醒', '', 'a:old'),
+            PendingNotificationRequest(newAssignmentId, '作业新提醒', '', 'a:new'),
+            PendingNotificationRequest(oldManualId, '个人旧提醒', '', 'p:old'),
+          ];
+
+        final service = LocalNotificationService(plugin: plugin);
+        await expectLater(service.recoverPendingSchedules(), throwsStateError);
+
+        expect(plugin.cancelledIds, isEmpty);
+        expect(await service.hasPendingScheduleRecovery(), isTrue);
+      },
+    );
+  });
 }
 
 class _RecordedSchedule {

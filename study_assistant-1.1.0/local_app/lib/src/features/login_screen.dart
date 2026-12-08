@@ -3,7 +3,7 @@ import '../app/journal.dart';
 import '../app/app_deep_links.dart';
 import 'package:go_router/go_router.dart';
 
-import '../services/assignment_store.dart';
+import '../domain/scope/journal_scope.dart';
 import 'agreement_screen.dart';
 import 'widgets/journal_buttons.dart';
 import 'widgets/journal_feature_card.dart';
@@ -12,12 +12,12 @@ import 'widgets/journal_grouped_card.dart';
 class LoginScreen extends StatefulWidget {
   const LoginScreen({
     super.key,
-    required this.store,
+    this.session,
     this.returnTo,
     this.campusAvailable = false,
   });
 
-  final AssignmentStore store;
+  final SessionAuthActions? session;
   final String? returnTo;
   final bool campusAvailable;
 
@@ -30,6 +30,20 @@ class _LoginScreenState extends State<LoginScreen> {
   final _chaoxingPassword = TextEditingController();
   bool _accepted = false;
   bool _obscurePassword = true;
+  SessionAuthActions? _boundSession;
+  Listenable? _boundSessionListenable;
+
+  Listenable _resolveSessionListenable(SessionAuthActions session) {
+    if (!identical(_boundSession, session) || _boundSessionListenable == null) {
+      _boundSession = session;
+      _boundSessionListenable = Listenable.merge(<Listenable>[
+        session.contextListenable,
+        session.isBusyListenable,
+        session.authListenable,
+      ]);
+    }
+    return _boundSessionListenable!;
+  }
 
   @override
   void dispose() {
@@ -40,8 +54,9 @@ class _LoginScreenState extends State<LoginScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final session = widget.session ?? JournalScope.sessionOf(context);
     return AnimatedBuilder(
-      animation: widget.store,
+      animation: _resolveSessionListenable(session),
       builder: (context, _) {
         final journal = Journal.of(context);
         final horizontalPadding = MediaQuery.sizeOf(context).width < 360
@@ -51,7 +66,7 @@ class _LoginScreenState extends State<LoginScreen> {
             _chaoxingAccount.text.trim().isNotEmpty &&
             _chaoxingPassword.text.isNotEmpty &&
             _accepted &&
-            !widget.store.isLoading;
+            !session.isLoading;
 
         return Scaffold(
           backgroundColor: journal.paper,
@@ -106,14 +121,14 @@ class _LoginScreenState extends State<LoginScreen> {
                           ),
                           onChanged: () => setState(() {}),
                         ),
-                        if (widget.store.error != null) ...[
+                        if (session.error != null) ...[
                           const SizedBox(height: 14),
-                          _LoginErrorCard(message: widget.store.error!),
+                          _LoginErrorCard(message: session.error!),
                         ],
                         const SizedBox(height: JournalSpacing.lg),
                         JournalPrimaryButton(
                           label: '登录学习通',
-                          loading: widget.store.isLoading,
+                          loading: session.isLoading,
                           onPressed: canLogin ? _login : null,
                         ),
                       ],
@@ -123,7 +138,7 @@ class _LoginScreenState extends State<LoginScreen> {
                 const SizedBox(height: 14),
                 _AgreementPanel(
                   accepted: _accepted,
-                  enabled: !widget.store.isLoading,
+                  enabled: !session.isLoading,
                   onChanged: (value) => setState(() => _accepted = value),
                   onOpen: (kind) =>
                       Navigator.of(context, rootNavigator: true).push(
@@ -168,7 +183,7 @@ class _LoginScreenState extends State<LoginScreen> {
                     icon: Icons.school_rounded,
                     title: '长沙理工校园服务',
                     subtitle: '无需登录学习通 · 直接查课表、成绩与电量',
-                    onTap: widget.store.isLoading
+                    onTap: session.isLoading
                         ? null
                         : () => context.push('/campus'),
                   ),
@@ -182,13 +197,14 @@ class _LoginScreenState extends State<LoginScreen> {
   }
 
   Future<void> _login() async {
-    await widget.store.loginChaoxing(
+    final session = widget.session ?? JournalScope.readSessionOf(context);
+    await session.loginChaoxing(
       account: _chaoxingAccount.text,
       password: _chaoxingPassword.text,
       agreementAccepted: _accepted,
     );
     if (!mounted) return;
-    if (widget.store.isAuthenticated && widget.store.error == null) {
+    if (session.isAuthenticated && session.error == null) {
       context.go(loginSuccessLocation(widget.returnTo));
     }
   }

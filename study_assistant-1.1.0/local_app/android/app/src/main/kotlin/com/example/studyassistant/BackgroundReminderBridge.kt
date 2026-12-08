@@ -5,16 +5,38 @@ import android.os.Handler
 import android.os.Looper
 import android.util.Log
 import androidx.core.app.NotificationManagerCompat
+import com.example.studyassistant.pigeon.ApplyReminderPlanRequestDto
+import com.example.studyassistant.pigeon.BackgroundReminderHealthDto
+import com.example.studyassistant.pigeon.BackgroundRemindersHostApi
+import com.example.studyassistant.pigeon.FlutterError
+import com.example.studyassistant.pigeon.RecordReminderAttemptDto
+import com.example.studyassistant.pigeon.ReminderEventDto
+import com.example.studyassistant.pigeon.ReminderHistoryControlDto
+import com.example.studyassistant.pigeon.ReminderHistoryItemDto
+import com.example.studyassistant.pigeon.ReminderHistoryLogoutFinishDto
+import com.example.studyassistant.pigeon.ReminderHistoryLogoutStartDto
+import com.example.studyassistant.pigeon.ReminderHistoryPageDto
+import com.example.studyassistant.pigeon.ReminderHistorySessionEnableDto
+import com.example.studyassistant.pigeon.ReminderNativeSubjectEvidenceDto
+import com.example.studyassistant.pigeon.ReminderObservationContextDto
+import com.example.studyassistant.pigeon.ReminderObservationDto
+import com.example.studyassistant.pigeon.ReminderPlanApplyResultDto
+import com.example.studyassistant.pigeon.ReminderPlanStateDto
+import com.example.studyassistant.pigeon.ReminderPluginSubjectEvidenceDto
+import com.example.studyassistant.pigeon.ReminderScheduleOutcomeDto
+import com.example.studyassistant.pigeon.ReminderScheduleOutcomeResultDto
+import com.example.studyassistant.pigeon.ReminderSettingsUpdateDto
+import com.example.studyassistant.pigeon.ReminderSnapshotDto
+import com.example.studyassistant.pigeon.ReminderSubjectEvidenceDto
+import com.example.studyassistant.pigeon.ReminderSubjectRefDto
+import com.example.studyassistant.pigeon.SyncLeaseAcquisitionDto
+import com.example.studyassistant.pigeon.TestDeadlineNotificationOutcomeDto
 import io.flutter.embedding.engine.FlutterEngine
-import io.flutter.plugin.common.MethodChannel
-import org.json.JSONArray
-import org.json.JSONObject
 import java.time.Instant
 import java.time.ZonedDateTime
 import java.util.concurrent.Executors
 
 object BackgroundReminderBridge {
-    const val CHANNEL = PlatformChannels.BACKGROUND_REMINDERS
     private const val TAG = "BackgroundReminderBridge"
     private const val CONFIRMATION_TIMEOUT_SECONDS = 10L
     private val leaseExecutor = Executors.newCachedThreadPool()
@@ -29,6 +51,7 @@ object BackgroundReminderBridge {
     fun attach(engine: FlutterEngine, context: Context) {
         val appContext = context.applicationContext
         val database = ReminderDatabase.get(appContext)
+        val messenger = engine.dartExecutor.binaryMessenger
         val leaseRequests = BackgroundLeaseRequests(
             waitExecutor = leaseExecutor,
             dispatch = { action -> mainHandler.post(action) },
@@ -53,6 +76,7 @@ object BackgroundReminderBridge {
 
                 override fun onEngineWillDestroy() {
                     leaseRequests.destroy()
+                    BackgroundRemindersHostApi.setUp(messenger, null)
                 }
             },
         )
@@ -60,19 +84,32 @@ object BackgroundReminderBridge {
         val tasks = NativeReminderTasks(reminderExecutor) { action ->
             mainHandler.post(action)
         }
-        MethodChannel(engine.dartExecutor.binaryMessenger, CHANNEL).setMethodCallHandler { call, result ->
-            try {
-                when (call.method) {
-                    "ping" -> result.success(true)
-                    "ensureActiveAccount" -> tasks.execute(result) { reply ->
-                        val accountHash = call.requiredString("accountHash")
+        BackgroundRemindersHostApi.setUp(
+            messenger,
+            object : BackgroundRemindersHostApi {
+                override fun ping(): Boolean = true
+
+                override fun ensureActiveAccount(
+                    accountHash: String,
+                    callback: (Result<Long>) -> Unit,
+                ) {
+                    tasks.executePigeon(callback) {
+                        val validHash = requireNonBlank(accountHash, "accountHash")
                         BackgroundWorkScheduler.retireLegacyWork(appContext)
-                        reply.success(database.ensureActiveAccount(accountHash).sessionEpoch)
+                        database.ensureActiveAccount(validHash).sessionEpoch
                     }
-                    "switchAccount" -> tasks.execute(result) { reply ->
-                        val target = call.requiredString("accountHash")
-                        val previous = database.activeAccount()?.accountHash?.takeIf { it != target }
-                            ?: call.argument<String>("previousAccountHash")
+                }
+
+                override fun switchAccount(
+                    accountHash: String,
+                    previousAccountHash: String?,
+                    callback: (Result<Long>) -> Unit,
+                ) {
+                    tasks.executePigeon(callback) {
+                        val target = requireNonBlank(accountHash, "accountHash")
+                        val previous = database.activeAccount()?.accountHash
+                            ?.takeIf { it != target }
+                            ?: previousAccountHash
                         val switchingFrom = previous?.takeIf { it.isNotBlank() && it != target }
                         val targetBefore = switchingFrom?.let { database.readAccount(target) }
                         if (switchingFrom != null) {
@@ -113,82 +150,97 @@ object BackgroundReminderBridge {
                                 state.sessionEpoch,
                             )
                         }
-                        reply.success(state.sessionEpoch)
+                        state.sessionEpoch
                     }
-                    "rotateSessionEpoch" -> tasks.execute(result) { reply ->
-                        val accountHash = call.requiredString("accountHash")
-                        database.readAccount(accountHash)?.let { previous ->
+                }
+
+                override fun rotateSessionEpoch(
+                    accountHash: String,
+                    callback: (Result<Long>) -> Unit,
+                ) {
+                    tasks.executePigeon(callback) {
+                        val validHash = requireNonBlank(accountHash, "accountHash")
+                        database.readAccount(validHash)?.let { previous ->
                             BackgroundWorkScheduler.cancelAllForAccount(
                                 appContext,
-                                accountHash,
+                                validHash,
                                 previous.sessionEpoch,
                             )
                         }
                         AssignmentNotificationPublisher.cancelForAccount(
                             appContext,
                             database,
-                            accountHash,
+                            validHash,
                         )
-                        val epoch = database.rotateSessionEpoch(accountHash)
+                        val epoch = database.rotateSessionEpoch(validHash)
                         BackgroundWorkScheduler.cancelAllForAccount(
                             appContext,
-                            accountHash,
+                            validHash,
                             epoch,
                         )
-                        reply.success(epoch)
+                        epoch
                     }
-                    "clearActiveAccount" -> tasks.execute(result) { reply ->
-                        val accountHash = call.requiredString("accountHash")
-                        database.readAccount(accountHash)?.let { previous ->
+                }
+
+                override fun clearActiveAccount(
+                    accountHash: String,
+                    callback: (Result<Long>) -> Unit,
+                ) {
+                    tasks.executePigeon(callback) {
+                        val validHash = requireNonBlank(accountHash, "accountHash")
+                        database.readAccount(validHash)?.let { previous ->
                             BackgroundWorkScheduler.cancelAllForAccount(
                                 appContext,
-                                accountHash,
+                                validHash,
                                 previous.sessionEpoch,
                             )
                         } ?: BackgroundWorkScheduler.retireLegacyWork(appContext)
                         AssignmentNotificationPublisher.cancelForAccount(
                             appContext,
                             database,
-                            accountHash,
+                            validHash,
                         )
-                        val epoch = database.clearActiveAccount(accountHash)
+                        val epoch = database.clearActiveAccount(validHash)
                         if (database.activeAccount() == null) {
                             AssignmentWidgetProvider.clearForUnauthenticated(appContext)
                         }
-                        reply.success(epoch)
+                        epoch
                     }
-                    "isSessionCurrent" -> tasks.execute(result) { reply ->
-                        reply.success(
-                            database.isSessionCurrent(
-                                call.requiredString("accountHash"),
-                                call.requiredLong("sessionEpoch"),
-                            ),
+                }
+
+                override fun isSessionCurrent(
+                    accountHash: String,
+                    sessionEpoch: Long,
+                    callback: (Result<Boolean>) -> Unit,
+                ) {
+                    tasks.executePigeon(callback) {
+                        database.isSessionCurrent(
+                            requireNonBlank(accountHash, "accountHash"),
+                            sessionEpoch,
                         )
                     }
-                    "updateSettings" -> tasks.execute(result) { reply ->
-                        val accountHash = call.requiredString("accountHash")
+                }
+
+                override fun updateSettings(
+                    settings: ReminderSettingsUpdateDto,
+                    callback: (Result<Unit>) -> Unit,
+                ) {
+                    tasks.executePigeon(callback) {
+                        val accountHash = requireNonBlank(settings.accountHash, "accountHash")
                         val previousChannel = database.readAccount(accountHash)?.deadlineChannelId
-                        val requestedChannel = call.argument<String>("deadlineChannelId")
                         val normalizedRequested =
-                            DeadlineChannelPolicy.normalizeChannelId(requestedChannel)
+                            DeadlineChannelPolicy.normalizeChannelId(settings.deadlineChannelId)
                         val state = database.updateSettings(
                             accountHash = accountHash,
-                            sessionEpoch = call.requiredLong("sessionEpoch"),
-                            backgroundEnabled =
-                                call.argument<Boolean>("enabled") == true,
-                            intervalMinutes = call.daytimeIntervalMinutes(),
-                            listenerEnabled =
-                                call.argument<Boolean>(
-                                    "notificationListenerEnabled",
-                                ) == true,
-                            newAssignmentEnabled =
-                                call.argument<Boolean>(
-                                    "newAssignmentReminderEnabled",
-                                ) == true,
-                            showDetails =
-                                call.argument<Boolean>("showDetails") == true,
-                            allowUrgentNightBreakthrough =
-                                call.argument<Boolean>("allowUrgentNightBreakthrough"),
+                            sessionEpoch = settings.sessionEpoch,
+                            backgroundEnabled = settings.enabled,
+                            intervalMinutes = NativeReminderPolicy.normalizeDaytimeIntervalMinutes(
+                                settings.intervalMinutes.toInt(),
+                            ),
+                            listenerEnabled = settings.notificationListenerEnabled,
+                            newAssignmentEnabled = settings.newAssignmentReminderEnabled,
+                            showDetails = settings.showDetails,
+                            allowUrgentNightBreakthrough = settings.allowUrgentNightBreakthrough,
                             deadlineChannelId = normalizedRequested,
                         )
                         AssignmentNotificationPublisher.ensureChannels(
@@ -205,9 +257,7 @@ object BackgroundReminderBridge {
                                 accountHash,
                             )
                         }
-                        val reconcileSchedules =
-                            call.argument<Boolean>("reconcileSchedules") != false
-                        if (reconcileSchedules) {
+                        if (settings.reconcileSchedules) {
                             BackgroundWorkScheduler.reconcileDaytime(
                                 appContext,
                                 database,
@@ -247,184 +297,268 @@ object BackgroundReminderBridge {
                                 )
                             }
                         }
-                        reply.success(null)
                     }
-                    "reconcileDaytimeSchedule" -> tasks.execute(result) { reply ->
-                        val target =
-                            ReminderDatabase.parseInstant(call.argument("targetAt"))
+                }
+
+                override fun reconcileDaytimeSchedule(
+                    targetAt: String?,
+                    enabled: Boolean,
+                    intervalMinutes: Long,
+                    callback: (Result<Unit>) -> Unit,
+                ) {
+                    tasks.executePigeon(callback) {
+                        val target = ReminderDatabase.parseInstant(targetAt)
                         BackgroundWorkScheduler.reconcileDaytime(
                             appContext,
                             database,
                             target,
-                            call.argument<Boolean>("enabled") == true,
-                            call.daytimeIntervalMinutes(),
+                            enabled,
+                            NativeReminderPolicy.normalizeDaytimeIntervalMinutes(
+                                intervalMinutes.toInt(),
+                            ),
                         )
-                        reply.success(null)
                     }
-                    "acquireSyncLease" -> {
-                        val accountHash = call.requiredString("accountHash")
+                }
+
+                override fun acquireSyncLease(
+                    accountHash: String,
+                    requestId: String,
+                    requestedAt: String,
+                    callback: (Result<SyncLeaseAcquisitionDto>) -> Unit,
+                ) {
+                    try {
+                        val validHash = requireNonBlank(accountHash, "accountHash")
+                        val validRequestId = requireNonBlank(requestId, "requestId")
                         leaseRequests.acquireSync(
-                            accountHash,
-                            call.requiredString("requestId"),
+                            validHash,
+                            validRequestId,
                             {
-                                val state = database.readAccount(accountHash)
+                                val state = database.readAccount(validHash)
                                 mapOf(
                                     "lastAttemptAt" to state?.lastAttemptAt?.toIsoUtc(),
-                                    "lastFullSuccessAt" to
-                                        state?.lastFullSuccessAt?.toIsoUtc(),
+                                    "lastFullSuccessAt" to state?.lastFullSuccessAt?.toIsoUtc(),
                                 )
                             },
-                            result.toLeaseReply(),
+                            syncLeaseReply(callback),
+                        )
+                    } catch (error: Exception) {
+                        callback(
+                            Result.failure(
+                                FlutterError("background_reminder_error", error.message, null),
+                            ),
                         )
                     }
-                    "confirmSyncLease" -> result.success(
-                        leaseRequests.confirmSync(
-                            call.requiredString("accountHash"),
-                            call.requiredString("requestId"),
-                        ),
+                }
+
+                override fun confirmSyncLease(
+                    accountHash: String,
+                    requestId: String,
+                ): Boolean = syncCall {
+                    leaseRequests.confirmSync(
+                        requireNonBlank(accountHash, "accountHash"),
+                        requireNonBlank(requestId, "requestId"),
                     )
-                    "cancelSyncLeaseAcquisition" -> {
+                }
+
+                override fun cancelSyncLeaseAcquisition(
+                    accountHash: String,
+                    requestId: String,
+                ) {
+                    syncCall {
                         leaseRequests.cancelSync(
-                            call.requiredString("accountHash"),
-                            call.requiredString("requestId"),
+                            requireNonBlank(accountHash, "accountHash"),
+                            requireNonBlank(requestId, "requestId"),
                         )
-                        result.success(null)
                     }
-                    "releaseSyncLease" -> {
+                }
+
+                override fun releaseSyncLease(
+                    accountHash: String,
+                    requestId: String,
+                ) {
+                    syncCall {
                         leaseRequests.releaseSync(
-                            call.requiredString("accountHash"),
-                            call.requiredString("requestId"),
+                            requireNonBlank(accountHash, "accountHash"),
+                            requireNonBlank(requestId, "requestId"),
                         )
-                        result.success(null)
                     }
-                    "acquireWriteLease" -> {
+                }
+
+                override fun acquireWriteLease(
+                    owner: String,
+                    requestId: String,
+                    callback: (Result<Boolean>) -> Unit,
+                ) {
+                    try {
                         leaseRequests.acquireWrite(
-                            call.requiredString("owner"),
-                            call.requiredString("requestId"),
-                            result.toLeaseReply(),
+                            requireNonBlank(owner, "owner"),
+                            requireNonBlank(requestId, "requestId"),
+                            writeLeaseReply(callback),
+                        )
+                    } catch (error: Exception) {
+                        callback(
+                            Result.failure(
+                                FlutterError("background_reminder_error", error.message, null),
+                            ),
                         )
                     }
-                    "confirmWriteLease" -> result.success(
-                        leaseRequests.confirmWrite(
-                            call.requiredString("owner"),
-                            call.requiredString("requestId"),
-                        ),
+                }
+
+                override fun confirmWriteLease(
+                    owner: String,
+                    requestId: String,
+                ): Boolean = syncCall {
+                    leaseRequests.confirmWrite(
+                        requireNonBlank(owner, "owner"),
+                        requireNonBlank(requestId, "requestId"),
                     )
-                    "cancelWriteLeaseAcquisition" -> {
+                }
+
+                override fun cancelWriteLeaseAcquisition(
+                    owner: String,
+                    requestId: String,
+                ) {
+                    syncCall {
                         leaseRequests.cancelWrite(
-                            call.requiredString("owner"),
-                            call.requiredString("requestId"),
+                            requireNonBlank(owner, "owner"),
+                            requireNonBlank(requestId, "requestId"),
                         )
-                        result.success(null)
                     }
-                    "releaseWriteLease" -> {
+                }
+
+                override fun releaseWriteLease(
+                    owner: String,
+                    requestId: String,
+                ) {
+                    syncCall {
                         leaseRequests.releaseWrite(
-                            call.requiredString("owner"),
-                            call.requiredString("requestId"),
+                            requireNonBlank(owner, "owner"),
+                            requireNonBlank(requestId, "requestId"),
                         )
-                        result.success(null)
                     }
-                    "markPendingUpdate" -> tasks.execute(result) { reply ->
+                }
+
+                override fun markPendingUpdate(
+                    accountHash: String,
+                    sessionEpoch: Long,
+                    callback: (Result<Unit>) -> Unit,
+                ) {
+                    tasks.executePigeon(callback) {
                         database.markPendingUpdate(
-                            call.requiredString("accountHash"),
-                            call.requiredLong("sessionEpoch"),
+                            requireNonBlank(accountHash, "accountHash"),
+                            sessionEpoch,
                         )
-                        reply.success(null)
                     }
-                    "authorizeNotificationRemoteStart" -> tasks.execute(result) { reply ->
+                }
+
+                override fun authorizeNotificationRemoteStart(
+                    accountHash: String,
+                    sessionEpoch: Long,
+                    claimToken: String,
+                    workerId: String,
+                    callback: (Result<String>) -> Unit,
+                ) {
+                    tasks.executePigeon(callback) {
                         val authorization = database.authorizeNotificationRemoteStart(
-                            accountHash = call.requiredString("accountHash"),
-                            sessionEpoch = call.requiredLong("sessionEpoch"),
-                            claimToken = call.requiredString("claimToken"),
-                            ownerWorkId = call.requiredString("workerId"),
+                            accountHash = requireNonBlank(accountHash, "accountHash"),
+                            sessionEpoch = sessionEpoch,
+                            claimToken = requireNonBlank(claimToken, "claimToken"),
+                            ownerWorkId = requireNonBlank(workerId, "workerId"),
                         )
-                        reply.success(
-                            when (authorization) {
-                                NotificationRemoteAuthorization.GRANTED -> "granted"
-                                NotificationRemoteAuthorization.OUTSIDE_WINDOW ->
-                                    "outsideWindow"
-                                NotificationRemoteAuthorization.STALE -> "stale"
-                            },
-                        )
+                        when (authorization) {
+                            NotificationRemoteAuthorization.GRANTED -> "granted"
+                            NotificationRemoteAuthorization.OUTSIDE_WINDOW -> "outsideWindow"
+                            NotificationRemoteAuthorization.STALE -> "stale"
+                        }
                     }
-                    "loadPlanState" -> tasks.execute(result) { reply ->
+                }
+
+                override fun loadPlanState(
+                    accountHash: String,
+                    sessionEpoch: Long,
+                    callback: (Result<ReminderPlanStateDto>) -> Unit,
+                ) {
+                    tasks.executePigeon(callback) {
                         val state = database.loadPlanState(
-                            call.requiredString("accountHash"),
-                            call.requiredLong("sessionEpoch"),
+                            requireNonBlank(accountHash, "accountHash"),
+                            sessionEpoch,
                         )
-                        reply.success(
-                            mapOf(
-                                "baselineCompleted" to state.baselineCompleted,
-                                "baselinedSources" to state.baselinedSources.toList(),
-                                "knownAssignmentIds" to state.knownAssignmentIds.toList(),
-                                "sentNewAssignmentIds" to state.sentNewAssignmentIds.toList(),
-                                "lastAttemptAt" to state.lastAttemptAt?.toIsoUtc(),
-                                "lastFullSuccessAt" to state.lastFullSuccessAt?.toIsoUtc(),
-                                "pendingUpdate" to state.pendingUpdate,
-                                "mutationVersion" to state.mutationVersion,
-                            ),
+                        ReminderPlanStateDto(
+                            baselineCompleted = state.baselineCompleted,
+                            baselinedSources = state.baselinedSources.toList(),
+                            knownAssignmentIds = state.knownAssignmentIds.toList(),
+                            sentNewAssignmentIds = state.sentNewAssignmentIds.toList(),
+                            lastAttemptAt = state.lastAttemptAt?.toIsoUtc(),
+                            lastFullSuccessAt = state.lastFullSuccessAt?.toIsoUtc(),
+                            pendingUpdate = state.pendingUpdate,
+                            mutationVersion = state.mutationVersion,
                         )
                     }
-                    "applyPlan" -> tasks.execute(result) { reply ->
-                        val accountHash = call.requiredString("accountHash")
-                        val sessionEpoch = call.requiredLong("sessionEpoch")
-                        val snapshots = jsonObjectList(call.argument("snapshots"))
-                            .map {
-                                ReminderDatabase.snapshotFromJson(
-                                    accountHash,
-                                    sessionEpoch,
-                                    it,
-                                )
-                            }
-                        val events = jsonObjectList(call.argument("events"))
-                            .map {
-                                ReminderDatabase.eventFromJson(
-                                    accountHash,
-                                    sessionEpoch,
-                                    it,
-                                )
-                            }
-                        reply.success(
-                            applyPlanAndRecord(
-                                appContext = appContext,
-                                database = database,
-                                accountHash = accountHash,
-                                sessionEpoch = sessionEpoch,
-                                baselineCompleted =
-                                    call.argument<Boolean>("baselineCompleted") == true,
-                                knownIds = stringSet(call.argument("knownAssignmentIds")),
-                                snapshots = snapshots,
-                                events = events,
-                                completedAt = ReminderDatabase.parseInstant(
-                                    call.argument("completedAt"),
-                                ) ?: System.currentTimeMillis(),
-                                failure = call.argument<String>("failure"),
-                                syncCompleted =
-                                    call.argument<Boolean>("syncCompleted") == true,
-                                expectedMutationVersion =
-                                    call.requiredLong("expectedMutationVersion"),
-                                baselinedSources =
-                                    call.argument<List<String>>("baselinedSources")?.toSet(),
-                            ),
+                }
+
+                override fun applyPlan(
+                    request: ApplyReminderPlanRequestDto,
+                    callback: (Result<ReminderPlanApplyResultDto>) -> Unit,
+                ) {
+                    tasks.executePigeon(callback) {
+                        val accountHash = requireNonBlank(request.accountHash, "accountHash")
+                        val snapshots = request.snapshots.map { dto ->
+                            dto.toStoredSnapshot(accountHash, request.sessionEpoch)
+                        }
+                        val events = request.events.map { dto ->
+                            dto.toStoredEvent(accountHash, request.sessionEpoch)
+                        }
+                        val resultMap = applyPlanAndRecord(
+                            appContext = appContext,
+                            database = database,
+                            accountHash = accountHash,
+                            sessionEpoch = request.sessionEpoch,
+                            baselineCompleted = request.baselineCompleted,
+                            knownIds = request.knownAssignmentIds.toSet(),
+                            snapshots = snapshots,
+                            events = events,
+                            completedAt = ReminderDatabase.parseInstant(request.completedAt)
+                                ?: System.currentTimeMillis(),
+                            failure = request.failure,
+                            syncCompleted = request.syncCompleted,
+                            expectedMutationVersion = request.expectedMutationVersion,
+                            baselinedSources = request.baselinedSources?.toSet(),
+                        )
+                        ReminderPlanApplyResultDto(
+                            scheduledDeadlineCount =
+                                (resultMap["scheduledDeadlineCount"] as Number).toLong(),
+                            pendingNewCount = (resultMap["pendingNewCount"] as Number).toLong(),
+                            warning = resultMap["warning"] as String?,
                         )
                     }
-                    "recordAttempt" -> tasks.execute(result) { reply ->
+                }
+
+                override fun recordAttempt(
+                    request: RecordReminderAttemptDto,
+                    callback: (Result<Unit>) -> Unit,
+                ) {
+                    tasks.executePigeon(callback) {
                         database.recordAttempt(
-                            accountHash = call.requiredString("accountHash"),
-                            sessionEpoch = call.requiredLong("sessionEpoch"),
-                            attemptedAt = ReminderDatabase.parseInstant(
-                                call.argument("attemptedAt"),
-                            ) ?: System.currentTimeMillis(),
-                            dataSucceeded = call.argument<Boolean>("dataSucceeded") == true,
-                            fullSucceeded = call.argument<Boolean>("fullSucceeded") == true,
-                            failure = call.argument<String>("failure"),
+                            accountHash = requireNonBlank(request.accountHash, "accountHash"),
+                            sessionEpoch = request.sessionEpoch,
+                            attemptedAt = ReminderDatabase.parseInstant(request.attemptedAt)
+                                ?: System.currentTimeMillis(),
+                            dataSucceeded = request.dataSucceeded,
+                            fullSucceeded = request.fullSucceeded,
+                            failure = request.failure,
                         )
-                        reply.success(null)
                     }
-                    "inspectHealth" -> tasks.execute(result) { reply ->
+                }
+
+                override fun inspectHealth(
+                    accountHash: String,
+                    sessionEpoch: Long,
+                    callback: (Result<BackgroundReminderHealthDto>) -> Unit,
+                ) {
+                    tasks.executePigeon(callback) {
                         val state = database.loadPlanState(
-                            call.requiredString("accountHash"),
-                            call.requiredLong("sessionEpoch"),
+                            requireNonBlank(accountHash, "accountHash"),
+                            sessionEpoch,
                         )
                         val counts = database.counts(state.accountHash)
                         val queryErrors = mutableListOf<String>()
@@ -432,205 +566,343 @@ object BackgroundReminderBridge {
                             NotificationManagerCompat.getEnabledListenerPackages(appContext)
                                 .contains(appContext.packageName)
                         } catch (error: RuntimeException) {
-                            Log.w(TAG, "listener_permission_read_failed:${error.javaClass.simpleName}")
+                            Log.w(
+                                TAG,
+                                "listener_permission_read_failed:${error.javaClass.simpleName}",
+                            )
                             queryErrors.add("通知使用权状态读取失败")
                             false
                         }
-                        reply.success(
-                            mapOf(
-                                "backgroundEnabled" to state.backgroundEnabled,
-                                "intervalMinutes" to state.intervalMinutes,
-                                "newAssignmentReminderEnabled" to state.newAssignmentEnabled,
-                                "notificationListenerEnabled" to state.listenerEnabled,
-                                "notificationListenerGranted" to listenerGranted,
-                                "nextCheckAt" to state.nextCheckAt?.toIsoUtc(),
-                                "pendingNewCount" to counts.first,
-                                "pendingDeadlineCount" to counts.second,
-                                "baselineCompleted" to state.baselineCompleted,
-                                "pendingSignalCount" to counts.third,
-                                "migrationPending" to
-                                    (state.migrationState != "native_active" || state.pendingUpdate),
-                                "lastFailure" to state.lastFailure,
-                                "queryErrors" to queryErrors,
-                            ),
+                        BackgroundReminderHealthDto(
+                            backgroundEnabled = state.backgroundEnabled,
+                            intervalMinutes = state.intervalMinutes.toLong(),
+                            newAssignmentReminderEnabled = state.newAssignmentEnabled,
+                            notificationListenerEnabled = state.listenerEnabled,
+                            notificationListenerGranted = listenerGranted,
+                            nextCheckAt = state.nextCheckAt?.toIsoUtc(),
+                            pendingNewCount = counts.first.toLong(),
+                            pendingDeadlineCount = counts.second.toLong(),
+                            baselineCompleted = state.baselineCompleted,
+                            pendingSignalCount = counts.third.toLong(),
+                            migrationPending =
+                                (state.migrationState != "native_active" || state.pendingUpdate),
+                            lastFailure = state.lastFailure,
+                            queryErrors = queryErrors,
                         )
                     }
-                    "cancelAssignmentReminders" -> tasks.execute(result) { reply ->
+                }
+
+                override fun cancelAssignmentReminders(
+                    accountHash: String,
+                    callback: (Result<Unit>) -> Unit,
+                ) {
+                    tasks.executePigeon(callback) {
                         AssignmentNotificationPublisher.cancelForAccount(
                             appContext,
                             database,
-                            call.requiredString("accountHash"),
+                            requireNonBlank(accountHash, "accountHash"),
                         )
-                        reply.success(null)
                     }
-                    "cancelAssignmentDeliveryKeepEvents" -> tasks.execute(result) { reply ->
+                }
+
+                override fun cancelAssignmentDeliveryKeepEvents(
+                    accountHash: String,
+                    callback: (Result<Unit>) -> Unit,
+                ) {
+                    tasks.executePigeon(callback) {
                         AssignmentNotificationPublisher.cancelDeliveryForPrivacy(
                             appContext,
                             database,
-                            call.requiredString("accountHash"),
+                            requireNonBlank(accountHash, "accountHash"),
                         )
-                        reply.success(null)
                     }
-                    "getReminderHistoryControl" -> tasks.execute(result) { reply ->
+                }
+
+                override fun getReminderHistoryControl(
+                    accountHash: String?,
+                    sessionEpoch: Long?,
+                    callback: (Result<ReminderHistoryControlDto>) -> Unit,
+                ) {
+                    tasks.executePigeon(callback) {
                         val snapshot = ReminderHistoryStore.controlSnapshot(
                             appContext,
-                            call.argument<String>("accountHash"),
-                            call.argument<Number>("sessionEpoch")?.toLong(),
+                            accountHash,
+                            sessionEpoch,
                         )
-                        reply.success(
-                            mapOf(
-                                "historyGeneration" to snapshot.historyGeneration,
-                                "recordingEnabled" to snapshot.recordingEnabled,
-                                "ownerMatches" to snapshot.ownerMatches,
-                                "purgePending" to snapshot.purgePending,
-                                "purgeToken" to snapshot.purgeToken,
-                            ),
+                        ReminderHistoryControlDto(
+                            historyGeneration = snapshot.historyGeneration,
+                            recordingEnabled = snapshot.recordingEnabled,
+                            ownerMatches = snapshot.ownerMatches,
+                            purgePending = snapshot.purgePending,
+                            purgeToken = snapshot.purgeToken,
                         )
                     }
-                    "acquireReminderObservationContext" -> tasks.execute(result) { reply ->
-                        val context = ReminderHistoryStore.acquireObservationContext(
+                }
+
+                override fun acquireReminderObservationContext(
+                    accountHash: String,
+                    sessionEpoch: Long,
+                    callback: (Result<ReminderObservationContextDto>) -> Unit,
+                ) {
+                    tasks.executePigeon(callback) {
+                        val ctx = ReminderHistoryStore.acquireObservationContext(
                             appContext,
                             database,
-                            call.requiredString("accountHash"),
-                            call.requiredLong("sessionEpoch"),
+                            requireNonBlank(accountHash, "accountHash"),
+                            sessionEpoch,
                         )
-                        reply.success(context.toBridgeMap())
-                    }
-                    "appendReminderObservation" -> tasks.execute(result) { reply ->
-                        val context = call.requiredObservationContext()
-                        val observation = call.requiredObservation()
-                        reply.success(
-                            ReminderHistoryStore.appendObservation(
-                                appContext,
-                                database,
-                                context,
-                                observation,
-                            ),
+                        ReminderObservationContextDto(
+                            accountHash = ctx.accountHash,
+                            sessionEpoch = ctx.sessionEpoch,
+                            historyGeneration = ctx.historyGeneration,
+                            operationSequence = ctx.operationSequence,
                         )
                     }
-                    "recordReminderScheduleOutcome" -> tasks.execute(result) { reply ->
-                        val context = call.requiredObservationContext()
-                        val outcomes = jsonObjectList(call.argument("outcomes")).map {
+                }
+
+                override fun appendReminderObservation(
+                    context: ReminderObservationContextDto,
+                    observation: ReminderObservationDto,
+                    callback: (Result<String>) -> Unit,
+                ) {
+                    tasks.executePigeon(callback) {
+                        ReminderHistoryStore.appendObservation(
+                            appContext,
+                            database,
+                            context.toNativeContext(),
+                            observation.toNativeInput(),
+                        )
+                    }
+                }
+
+                override fun recordReminderScheduleOutcome(
+                    context: ReminderObservationContextDto,
+                    outcomes: List<ReminderScheduleOutcomeDto>,
+                    callback: (Result<ReminderScheduleOutcomeResultDto>) -> Unit,
+                ) {
+                    tasks.executePigeon(callback) {
+                        val mapped = outcomes.map { item ->
                             ReminderScheduleOutcomeInput(
-                                subjectKind = it.getString("subjectKind"),
-                                subjectId = it.optString("subjectId")
-                                    .takeIf { value -> value.isNotBlank() },
-                                logicalKey = it.getString("logicalKey"),
-                                category = it.getString("category"),
-                                stage = it.getString("stage"),
-                                reasonCode = it.optString("reasonCode")
-                                    .takeIf { value -> value.isNotBlank() },
-                                observedAt = ReminderDatabase.parseInstant(
-                                    it.opt("observedAt"),
-                                ),
-                                scheduledAt = ReminderDatabase.parseInstant(
-                                    it.opt("scheduledAt"),
-                                ),
-                                notificationId = if (it.has("notificationId") &&
-                                    !it.isNull("notificationId")
-                                ) {
-                                    it.getInt("notificationId")
-                                } else {
-                                    null
-                                },
-                                expectedPayload = it.optString("expectedPayload")
-                                    .takeIf { value -> value.isNotBlank() },
-                                evidenceState = it.optString("evidenceState")
-                                    .takeIf { value -> value.isNotBlank() },
-                                batchKey = it.optString("batchKey")
-                                    .takeIf { value -> value.isNotBlank() },
+                                subjectKind = item.subjectKind,
+                                subjectId = item.subjectId?.takeIf { it.isNotBlank() },
+                                logicalKey = item.logicalKey,
+                                category = item.category,
+                                stage = item.stage,
+                                reasonCode = item.reasonCode?.takeIf { it.isNotBlank() },
+                                observedAt = ReminderDatabase.parseInstant(item.observedAt),
+                                scheduledAt = ReminderDatabase.parseInstant(item.scheduledAt),
+                                notificationId = item.notificationId?.toInt(),
+                                expectedPayload = item.expectedPayload?.takeIf { it.isNotBlank() },
+                                evidenceState = item.evidenceState?.takeIf { it.isNotBlank() },
+                                batchKey = item.batchKey?.takeIf { it.isNotBlank() },
                             )
                         }
-                        reply.success(
-                            ReminderHistoryStore.recordScheduleOutcome(
-                                appContext,
-                                database,
-                                context,
-                                outcomes,
-                            ),
+                        val result = ReminderHistoryStore.recordScheduleOutcome(
+                            appContext,
+                            database,
+                            context.toNativeContext(),
+                            mapped,
+                        )
+                        ReminderScheduleOutcomeResultDto(
+                            evidenceUpdated = (result["evidenceUpdated"] as Number).toLong(),
+                            evidenceIgnored = (result["evidenceIgnored"] as Number).toLong(),
+                            inserted = (result["inserted"] as Number).toLong(),
+                            duplicate = (result["duplicate"] as Number).toLong(),
+                            expired = (result["expired"] as Number).toLong(),
+                            warning = result["warning"] as String?,
                         )
                     }
-                    "listReminderHistory" -> tasks.execute(result) { reply ->
-                        val context = call.requiredObservationContext()
-                        reply.success(
-                            ReminderHistoryStore.listHistory(
-                                appContext,
-                                database,
-                                context,
-                                snapshotMaxId = call.argument<Number>("snapshotMaxId")
-                                    ?.toLong(),
-                                beforeId = call.argument<Number>("beforeId")?.toLong(),
-                                category = call.argument<String>("category"),
-                                subjectRefs = call.subjectRefPairs(),
-                            ),
-                        )
-                    }
-                    "inspectReminderSubjects" -> tasks.execute(result) { reply ->
-                        val context = call.requiredObservationContext()
-                        val refs = jsonObjectList(call.argument("subjectRefs")).map {
-                            it.getString("kind") to
-                                it.optString("id").takeIf { value -> value.isNotBlank() }
-                        }
-                        reply.success(
-                            ReminderHistoryStore.inspectSubjects(
-                                appContext,
-                                database,
-                                context,
-                                refs,
-                            ),
-                        )
-                    }
-                    "beginReminderHistoryLogout" -> tasks.execute(result) { reply ->
-                        reply.success(
-                            ReminderHistoryStore.beginLogout(
-                                appContext,
-                                call.requiredLong("expectedHistoryGeneration"),
-                                call.requiredString("requestId"),
-                            ),
-                        )
-                    }
-                    "finishReminderHistoryLogout" -> tasks.execute(result) { reply ->
-                        reply.success(
-                            ReminderHistoryStore.finishLogout(
-                                appContext,
-                                database,
-                                call.requiredString("purgeToken"),
-                            ),
-                        )
-                    }
-                    "enableReminderHistorySession" -> tasks.execute(result) { reply ->
-                        reply.success(
-                            ReminderHistoryStore.enableSession(
-                                appContext,
-                                database,
-                                call.requiredString("accountHash"),
-                                call.requiredLong("sessionEpoch"),
-                                call.requiredLong("expectedHistoryGeneration"),
-                            ),
-                        )
-                    }
-                    "sendTestDeadlineNotification" -> tasks.execute(result) { reply ->
-                        val delayMillis =
-                            (call.argument<Number>("delayMillis")?.toLong() ?: 3_000L)
-                                .coerceIn(0L, 10_000L)
-                        reply.success(
-                            AssignmentNotificationPublisher.publishTestDeadlineNotification(
-                                context = appContext,
-                                database = database,
-                                accountHash = call.argument<String>("accountHash"),
-                                requestedChannelId = call.argument<String>("channelId"),
-                                delayMillis = delayMillis,
-                            ).toMap(),
-                        )
-                    }
-                    else -> result.notImplemented()
                 }
-            } catch (error: ReminderHistoryException) {
-                result.error(error.code, error.message, null)
-            } catch (error: Exception) {
-                result.error("background_reminder_error", error.message, null)
-            }
-        }
+
+                override fun listReminderHistory(
+                    context: ReminderObservationContextDto,
+                    snapshotMaxId: Long?,
+                    beforeId: Long?,
+                    category: String?,
+                    subjectRefs: List<ReminderSubjectRefDto>,
+                    callback: (Result<ReminderHistoryPageDto>) -> Unit,
+                ) {
+                    tasks.executePigeon(callback) {
+                        val result = ReminderHistoryStore.listHistory(
+                            appContext,
+                            database,
+                            context.toNativeContext(),
+                            snapshotMaxId = snapshotMaxId,
+                            beforeId = beforeId,
+                            category = category,
+                            subjectRefs = subjectRefs.toRefPairs(),
+                        )
+                        val rawItems = (result["items"] as? List<*>)
+                            ?.filterIsInstance<Map<*, *>>()
+                            .orEmpty()
+                        ReminderHistoryPageDto(
+                            items = rawItems.map { item ->
+                                ReminderHistoryItemDto(
+                                    id = (item["id"] as Number).toLong(),
+                                    observationId = item["observationId"] as String,
+                                    operationSequence = (item["operationSequence"] as Number)
+                                        .toLong(),
+                                    subjectKind = item["subjectKind"] as String,
+                                    subjectId = item["subjectId"] as String?,
+                                    logicalKey = item["logicalKey"] as String,
+                                    category = item["category"] as String,
+                                    stage = item["stage"] as String,
+                                    reasonCode = item["reasonCode"] as String?,
+                                    observedAt = (item["observedAt"] as Number).toLong(),
+                                    scheduledAt = (item["scheduledAt"] as? Number)?.toLong(),
+                                    notificationId = (item["notificationId"] as? Number)?.toLong(),
+                                    batchKey = item["batchKey"] as String?,
+                                )
+                            },
+                            snapshotMaxId = (result["snapshotMaxId"] as Number).toLong(),
+                            nextBeforeId = (result["nextBeforeId"] as? Number)?.toLong(),
+                            checkedAt = (result["checkedAt"] as Number).toLong(),
+                            historyGeneration = (result["historyGeneration"] as Number).toLong(),
+                        )
+                    }
+                }
+
+                override fun inspectReminderSubjects(
+                    context: ReminderObservationContextDto,
+                    subjectRefs: List<ReminderSubjectRefDto>,
+                    callback: (Result<ReminderSubjectEvidenceDto>) -> Unit,
+                ) {
+                    tasks.executePigeon(callback) {
+                        val result = ReminderHistoryStore.inspectSubjects(
+                            appContext,
+                            database,
+                            context.toNativeContext(),
+                            subjectRefs.toRefPairs(),
+                        )
+                        val nativeEvents = (result["nativeEvents"] as? List<*>)
+                            ?.filterIsInstance<Map<*, *>>()
+                            .orEmpty()
+                            .map { item ->
+                                ReminderNativeSubjectEvidenceDto(
+                                    subjectKind = item["subjectKind"] as String,
+                                    subjectId = item["subjectId"] as String?,
+                                    eventId = item["eventId"] as String,
+                                    category = item["category"] as String,
+                                    logicalKey = item["logicalKey"] as String,
+                                    state = item["state"] as String,
+                                    scheduledAt = (item["scheduledAt"] as? Number)?.toLong(),
+                                    notificationId = (item["notificationId"] as? Number)?.toLong(),
+                                    evidenceAt = (item["evidenceAt"] as? Number)?.toLong(),
+                                    alarmScheduled = item["alarmScheduled"] as? Boolean,
+                                )
+                            }
+                        val pluginEvidence = (result["pluginEvidence"] as? List<*>)
+                            ?.filterIsInstance<Map<*, *>>()
+                            .orEmpty()
+                            .map { item ->
+                                ReminderPluginSubjectEvidenceDto(
+                                    subjectKind = item["subjectKind"] as String,
+                                    subjectId = item["subjectId"] as String?,
+                                    logicalKey = item["logicalKey"] as String,
+                                    category = item["category"] as String,
+                                    state = item["state"] as String,
+                                    scheduledAt = (item["scheduledAt"] as? Number)?.toLong(),
+                                    notificationId = (item["notificationId"] as? Number)?.toLong(),
+                                    expectedPayload = item["expectedPayload"] as String?,
+                                    evidenceAt = (item["evidenceAt"] as? Number)?.toLong(),
+                                )
+                            }
+                        val warnings = (result["queryWarnings"] as? List<*>)
+                            ?.filterIsInstance<String>()
+                            .orEmpty()
+                        ReminderSubjectEvidenceDto(
+                            checkedAt = (result["checkedAt"] as Number).toLong(),
+                            nativeEvents = nativeEvents,
+                            pluginEvidence = pluginEvidence,
+                            queryWarnings = warnings,
+                            historyGeneration = (result["historyGeneration"] as Number).toLong(),
+                        )
+                    }
+                }
+
+                override fun beginReminderHistoryLogout(
+                    expectedHistoryGeneration: Long,
+                    requestId: String,
+                    accountHash: String,
+                    sessionEpoch: Long,
+                    callback: (Result<ReminderHistoryLogoutStartDto>) -> Unit,
+                ) {
+                    tasks.executePigeon(callback) {
+                        val result = ReminderHistoryStore.beginLogout(
+                            appContext,
+                            expectedHistoryGeneration,
+                            requireNonBlank(requestId, "requestId"),
+                        )
+                        ReminderHistoryLogoutStartDto(
+                            state = result["state"] as String,
+                            historyGeneration = (result["historyGeneration"] as Number).toLong(),
+                            purgeToken = result["purgeToken"] as String?,
+                        )
+                    }
+                }
+
+                override fun finishReminderHistoryLogout(
+                    purgeToken: String,
+                    callback: (Result<ReminderHistoryLogoutFinishDto>) -> Unit,
+                ) {
+                    tasks.executePigeon(callback) {
+                        val result = ReminderHistoryStore.finishLogout(
+                            appContext,
+                            database,
+                            requireNonBlank(purgeToken, "purgeToken"),
+                        )
+                        ReminderHistoryLogoutFinishDto(
+                            cleared = result["cleared"] == true,
+                            historyGeneration = (result["historyGeneration"] as Number).toLong(),
+                        )
+                    }
+                }
+
+                override fun enableReminderHistorySession(
+                    accountHash: String,
+                    sessionEpoch: Long,
+                    expectedHistoryGeneration: Long,
+                    callback: (Result<ReminderHistorySessionEnableDto>) -> Unit,
+                ) {
+                    tasks.executePigeon(callback) {
+                        val result = ReminderHistoryStore.enableSession(
+                            appContext,
+                            database,
+                            requireNonBlank(accountHash, "accountHash"),
+                            sessionEpoch,
+                            expectedHistoryGeneration,
+                        )
+                        ReminderHistorySessionEnableDto(
+                            historyGeneration = (result["historyGeneration"] as Number).toLong(),
+                            recordingEnabled = result["recordingEnabled"] == true,
+                        )
+                    }
+                }
+
+                override fun sendTestDeadlineNotification(
+                    accountHash: String?,
+                    channelId: String?,
+                    delayMillis: Long,
+                    callback: (Result<TestDeadlineNotificationOutcomeDto>) -> Unit,
+                ) {
+                    tasks.executePigeon(callback) {
+                        val result = AssignmentNotificationPublisher.publishTestDeadlineNotification(
+                            context = appContext,
+                            database = database,
+                            accountHash = accountHash,
+                            requestedChannelId = channelId,
+                            delayMillis = delayMillis.coerceIn(0L, 10_000L),
+                        )
+                        TestDeadlineNotificationOutcomeDto(
+                            status = result.status,
+                            channelId = result.channelId,
+                            warning = result.warning,
+                            retryAfterAt = result.retryAfterAt,
+                        )
+                    }
+                }
+            },
+        )
     }
 
     internal fun applyPlanAndRecord(
@@ -733,103 +1005,142 @@ object BackgroundReminderBridge {
         )
     }
 
-    private fun io.flutter.plugin.common.MethodCall.daytimeIntervalMinutes(): Int =
-        NativeReminderPolicy.normalizeDaytimeIntervalMinutes(
-            argument<Int>("intervalMinutes") ?: NativeReminderPolicy.DEFAULT_DAYTIME_INTERVAL_MINUTES,
-        )
-
-    private fun io.flutter.plugin.common.MethodCall.requiredString(key: String): String =
-        argument<String>(key)?.takeIf { it.isNotBlank() }
-            ?: throw IllegalArgumentException("缺少参数 $key")
-
-    private fun MethodChannel.Result.toLeaseReply(): BackgroundLeaseRequests.Reply =
-        object : BackgroundLeaseRequests.Reply {
-            override fun success(value: Any?) {
-                this@toLeaseReply.success(value)
-            }
-
-            override fun error(error: Exception) {
-                this@toLeaseReply.error(
-                    "background_reminder_error",
-                    error.message ?: error.javaClass.simpleName,
-                    null,
-                )
-            }
+    private inline fun <T> syncCall(action: () -> T): T {
+        try {
+            return action()
+        } catch (error: ReminderHistoryException) {
+            throw FlutterError(error.code, error.message, null)
+        } catch (error: FlutterError) {
+            throw error
+        } catch (error: Exception) {
+            throw FlutterError("background_reminder_error", error.message, null)
         }
-
-    private fun io.flutter.plugin.common.MethodCall.requiredLong(key: String): Long =
-        (argument<Number>(key) ?: throw IllegalArgumentException("缺少参数 $key")).toLong()
-
-    private fun io.flutter.plugin.common.MethodCall.requiredObservationContext():
-        ReminderObservationContext {
-        val value = argument<Map<*, *>>("context")
-            ?: throw IllegalArgumentException("缺少参数 context")
-        fun requiredString(key: String): String =
-            (value[key] as? String)?.takeIf { it.isNotBlank() }
-                ?: throw IllegalArgumentException("缺少参数 context.$key")
-        fun requiredLong(key: String): Long =
-            (value[key] as? Number)?.toLong()
-                ?: throw IllegalArgumentException("缺少参数 context.$key")
-        return ReminderObservationContext(
-            accountHash = requiredString("accountHash"),
-            sessionEpoch = requiredLong("sessionEpoch"),
-            historyGeneration = requiredLong("historyGeneration"),
-            operationSequence = requiredLong("operationSequence"),
-        )
     }
 
-    private fun io.flutter.plugin.common.MethodCall.requiredObservation():
-        ReminderHistoryObservationInput {
-        val value = argument<Map<*, *>>("observation")
-            ?: throw IllegalArgumentException("缺少参数 observation")
-        fun requiredString(key: String): String =
-            (value[key] as? String)?.takeIf { it.isNotBlank() }
-                ?: throw IllegalArgumentException("缺少参数 observation.$key")
-        fun optionalString(key: String): String? =
-            (value[key] as? String)?.takeIf { it.isNotBlank() }
-        return ReminderHistoryObservationInput(
-            observationId = optionalString("observationId"),
-            ordinal = (value["ordinal"] as? Number)?.toInt() ?: 0,
-            subjectKind = requiredString("subjectKind"),
-            subjectId = optionalString("subjectId"),
-            logicalKey = requiredString("logicalKey"),
-            category = requiredString("category"),
-            stage = requiredString("stage"),
-            reasonCode = optionalString("reasonCode"),
-            observedAt = ReminderDatabase.parseInstant(value["observedAt"]),
-            scheduledAt = ReminderDatabase.parseInstant(value["scheduledAt"]),
-            notificationId = (value["notificationId"] as? Number)?.toInt(),
-            batchKey = optionalString("batchKey"),
-        )
-    }
+    private fun requireNonBlank(value: String, key: String): String =
+        value.takeIf { it.isNotBlank() } ?: throw IllegalArgumentException("缺少参数 $key")
 
-    private fun io.flutter.plugin.common.MethodCall.subjectRefPairs():
-        List<Pair<String, String?>> = jsonObjectList(argument("subjectRefs")).map {
-            val kind = it.getString("kind")
-            val id = it.optString("id").takeIf { value -> value.isNotBlank() }
-            kind to id
+    private fun syncLeaseReply(
+        callback: (Result<SyncLeaseAcquisitionDto>) -> Unit,
+    ): BackgroundLeaseRequests.Reply = object : BackgroundLeaseRequests.Reply {
+        override fun success(value: Any?) {
+            val map = value as? Map<*, *>
+            callback(
+                Result.success(
+                    SyncLeaseAcquisitionDto(
+                        acquired = map?.get("acquired") == true,
+                        waited = map?.get("waited") == true,
+                        lastAttemptAt = map?.get("lastAttemptAt") as? String,
+                        lastFullSuccessAt = map?.get("lastFullSuccessAt") as? String,
+                    ),
+                ),
+            )
         }
 
-    private fun ReminderObservationContext.toBridgeMap() = mapOf(
-        "accountHash" to accountHash,
-        "sessionEpoch" to sessionEpoch,
-        "historyGeneration" to historyGeneration,
-        "operationSequence" to operationSequence,
+        override fun error(error: Exception) {
+            callback(
+                Result.failure(
+                    FlutterError(
+                        "background_reminder_error",
+                        error.message ?: error.javaClass.simpleName,
+                        null,
+                    ),
+                ),
+            )
+        }
+    }
+
+    private fun writeLeaseReply(
+        callback: (Result<Boolean>) -> Unit,
+    ): BackgroundLeaseRequests.Reply = object : BackgroundLeaseRequests.Reply {
+        override fun success(value: Any?) {
+            callback(Result.success(value == true))
+        }
+
+        override fun error(error: Exception) {
+            callback(
+                Result.failure(
+                    FlutterError(
+                        "background_reminder_error",
+                        error.message ?: error.javaClass.simpleName,
+                        null,
+                    ),
+                ),
+            )
+        }
+    }
+
+    private fun ReminderSnapshotDto.toStoredSnapshot(
+        accountHash: String,
+        sessionEpoch: Long,
+    ): StoredReminderSnapshot = StoredReminderSnapshot(
+        accountHash = accountHash,
+        assignmentId = assignmentId,
+        sessionEpoch = sessionEpoch,
+        courseName = courseName,
+        title = title,
+        deadlineAt = ReminderDatabase.parseInstant(deadlineAt),
+        deadlineTrusted = deadlineTrusted,
+        deadlineReadFailed = deadlineReadFailed,
+        status = status,
+        completed = completed,
+        hidden = hidden,
+        followed = followed,
+        formal = formal,
+        inAssignmentScope = inAssignmentScope,
+        eventKind = eventKind,
+        deadlineSource = deadlineSource.ifBlank { "unknown" },
     )
 
-    private fun jsonObjectList(value: Any?): List<JSONObject> {
-        val list = value as? List<*> ?: return emptyList()
-        return list.mapNotNull { item ->
-            when (item) {
-                is JSONObject -> item
-                is Map<*, *> -> JSONObject(item)
-                else -> null
-            }
-        }
-    }
+    private fun ReminderEventDto.toStoredEvent(
+        accountHash: String,
+        sessionEpoch: Long,
+    ): StoredReminderEvent = StoredReminderEvent(
+        eventId = eventId,
+        accountHash = accountHash,
+        sessionEpoch = sessionEpoch,
+        type = type,
+        eventKind = eventKind,
+        deadlineSource = deadlineSource.ifBlank { "unknown" },
+        assignmentId = assignmentId,
+        courseName = courseName,
+        title = title,
+        notifyAt = ReminderDatabase.parseInstant(notifyAt) ?: 0L,
+        deadlineAt = ReminderDatabase.parseInstant(deadlineAt),
+        offsets = offsets.map { it.toInt() },
+        slotKind = slotKind.ifBlank { "offset" },
+        batchId = batchId?.takeIf { it.isNotBlank() },
+        status = ReminderDatabase.STATUS_PENDING,
+        notificationId = ReminderDatabase.stableNotificationId(eventId),
+    )
 
-    private fun stringSet(value: Any?): Set<String> =
-        (value as? List<*>)?.mapNotNull { it as? String }?.toSet().orEmpty()
+    private fun ReminderObservationContextDto.toNativeContext(): ReminderObservationContext =
+        ReminderObservationContext(
+            accountHash = requireNonBlank(accountHash, "context.accountHash"),
+            sessionEpoch = sessionEpoch,
+            historyGeneration = historyGeneration,
+            operationSequence = operationSequence,
+        )
+
+    private fun ReminderObservationDto.toNativeInput(): ReminderHistoryObservationInput =
+        ReminderHistoryObservationInput(
+            observationId = observationId?.takeIf { it.isNotBlank() },
+            ordinal = ordinal.toInt(),
+            subjectKind = requireNonBlank(subjectKind, "observation.subjectKind"),
+            subjectId = subjectId?.takeIf { it.isNotBlank() },
+            logicalKey = requireNonBlank(logicalKey, "observation.logicalKey"),
+            category = requireNonBlank(category, "observation.category"),
+            stage = requireNonBlank(stage, "observation.stage"),
+            reasonCode = reasonCode?.takeIf { it.isNotBlank() },
+            observedAt = ReminderDatabase.parseInstant(observedAt),
+            scheduledAt = ReminderDatabase.parseInstant(scheduledAt),
+            notificationId = notificationId?.toInt(),
+            batchKey = batchKey?.takeIf { it.isNotBlank() },
+        )
+
+    private fun List<ReminderSubjectRefDto>.toRefPairs(): List<Pair<String, String?>> = map {
+        it.kind to it.id?.takeIf { value -> value.isNotBlank() }
+    }
 
     private fun Long.toIsoUtc(): String = Instant.ofEpochMilli(this).toString()
 }

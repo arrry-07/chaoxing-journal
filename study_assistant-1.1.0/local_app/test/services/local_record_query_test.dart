@@ -1,6 +1,5 @@
 import 'package:journal_core/journal_core.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:study_assistant_mobile/src/services/local_record_query.dart';
 import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
 import '../support/core_test_fakes.dart' as f;
 
@@ -185,7 +184,7 @@ void main() {
     () async {
       TestStorageSeeder.autoSyncDisabled();
       final now = DateTime.utc(2026, 11, 17, 2);
-      final store = JournalTestHarness.createStore(
+      final store = JournalTestHarness.createControllers(
         sessionStore: SecureSessionStore(),
         notificationService: FakeNotificationService(),
         widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -266,10 +265,10 @@ void main() {
         unfollowedWork,
         unsupportedActivity,
       ]);
-      await store.followCourse('99:1', false);
+      await store.courses.followCourse('99:1', false);
 
       // Overview buckets on Stats assignments must match LocalRecordQuery(followedStats) 1:1.
-      final stats = AssignmentStatistics(store.statsAssignments, now: now);
+      final stats = AssignmentStatistics(store.home.statsAssignments, now: now);
       expect(stats.completed, 1);
       expect(stats.pending, 2); // wPending + accExam
       expect(stats.expired, 1);
@@ -282,7 +281,7 @@ void main() {
         LocalRecordStatusFilter.unknown: stats.unknown,
       }.entries) {
         final result = LocalRecordQuery.query(
-          store,
+          store.home,
           LocalRecordFilterSpec(
             scope: LocalRecordScopeFilter.followedStats,
             status: entry.key,
@@ -294,7 +293,7 @@ void main() {
 
       // Same-name classes distinguish courseKey 10:2 vs 10:3.
       final class2Unfinished = LocalRecordQuery.query(
-        store,
+        store.home,
         const LocalRecordFilterSpec(
           scope: LocalRecordScopeFilter.followedStats,
           courseKey: '10:2',
@@ -308,14 +307,14 @@ void main() {
       ]);
 
       final sortedByLastSync = LocalRecordQuery.query(
-        store,
+        store.home,
         const LocalRecordFilterSpec(sort: LocalRecordSortOrder.lastSyncedDesc),
         now,
       );
       expect(sortedByLastSync.groups, isNotEmpty);
 
       final class3Unfinished = LocalRecordQuery.query(
-        store,
+        store.home,
         const LocalRecordFilterSpec(
           scope: LocalRecordScopeFilter.followedStats,
           courseKey: '10:3',
@@ -327,7 +326,7 @@ void main() {
 
       // Account exam scope only matches account exam.
       final accountExamResult = LocalRecordQuery.query(
-        store,
+        store.home,
         const LocalRecordFilterSpec(
           scope: LocalRecordScopeFilter.accountExam,
           status: LocalRecordStatusFilter.unfinished,
@@ -338,7 +337,7 @@ void main() {
 
       // Case-insensitive search matches lowercase/uppercase.
       final searchResult = LocalRecordQuery.query(
-        store,
+        store.home,
         const LocalRecordFilterSpec(query: 'pending CLASS'),
         now,
       );
@@ -407,15 +406,16 @@ void main() {
     () async {
       TestStorageSeeder.autoSyncDisabled();
       final now = DateTime.utc(2026, 11, 20, 4); // 2026-2027 fall
-      final store = JournalTestHarness.createStore(
+      final assembly = JournalTestHarness.assembleControllers(
         sessionStore: f.Session(),
         notificationService: FakeNotificationService(),
         widgetSnapshotService: FakeWidgetSnapshotService(),
         clock: () => now,
       );
+      final store = assembly.controllers;
       addTearDown(store.dispose);
-      await store.repository.activateAccount('A');
-      await store.repository.saveCourses(const [
+      await assembly.repository.activateAccount('A');
+      await assembly.repository.saveCourses(const [
         CourseRef(
           courseId: '1',
           clazzId: '10',
@@ -435,7 +435,7 @@ void main() {
           folderName: '2026年秋',
         ),
       ], account: 'A');
-      await store.repository.mergeAndSave([
+      await assembly.repository.mergeAndSave([
         _work(
           id: 'cur1',
           courseId: '1',
@@ -468,7 +468,7 @@ void main() {
         ),
       ]);
       await store.restoreSession();
-      await store.followCourse('99:1', false);
+      await store.courses.followCourse('99:1', false);
 
       final drilled = LocalRecordFilterSpec.fromQueryParameters(const {
         'from': 'stats',
@@ -486,7 +486,7 @@ void main() {
       expect(refined.termScope, CourseTermScope.pastTerms);
       expect(
         LocalRecordQuery.query(
-          store,
+          store.home,
           refined,
           now,
         ).groups.map((g) => g.primary.title),
@@ -499,7 +499,7 @@ void main() {
       expect(termOnly.isStatsScoped, isTrue);
       expect(
         LocalRecordQuery.query(
-          store,
+          store.home,
           termOnly,
           now,
         ).groups.map((g) => g.primary.title),
@@ -513,7 +513,7 @@ void main() {
       expect(switched.termScope, CourseTermScope.currentTerm);
       expect(
         LocalRecordQuery.query(
-          store,
+          store.home,
           switched,
           now,
         ).groups.map((g) => g.primary.title),
@@ -526,7 +526,7 @@ void main() {
       expect(reset.termScope, CourseTermScope.allTerms);
       expect(
         LocalRecordQuery.query(
-          store,
+          store.home,
           reset,
           now,
         ).groups.map((g) => g.primary.title).toSet(),
@@ -539,22 +539,23 @@ void main() {
     'findAnyAssignment resolves hidden records while findAssignment remains visible-only',
     () async {
       TestStorageSeeder.autoSyncDisabled();
-      final store = JournalTestHarness.createStore(
+      final assembly = JournalTestHarness.assembleControllers(
         sessionStore: f.Session(),
         notificationService: FakeNotificationService(),
         widgetSnapshotService: FakeWidgetSnapshotService(),
       );
+      final store = assembly.controllers;
       addTearDown(store.dispose);
       await store.restoreSession();
       final target = _work(id: 'h1', title: '隐藏记录', status: 'pending');
-      await store.repository.mergeAndSave([target]);
+      await assembly.repository.mergeAndSave([target]);
       await store.refreshAssignments();
-      expect(store.findAssignment(target.id), isNotNull);
+      expect(store.home.findAssignment(target.id), isNotNull);
 
-      await store.setAssignmentsHidden([target.id], true);
-      expect(store.findAssignment(target.id), isNull);
-      expect(store.findAnyAssignment(target.id)?.id, target.id);
-      expect(store.courseworkGroupFor(target.id)?.hidden, isTrue);
+      await store.home.setAssignmentsHidden([target.id], true);
+      expect(store.home.findAssignment(target.id), isNull);
+      expect(store.home.findAnyAssignment(target.id)?.id, target.id);
+      expect(store.home.courseworkGroupFor(target.id)?.hidden, isTrue);
     },
   );
 }

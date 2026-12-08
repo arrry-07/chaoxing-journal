@@ -3,14 +3,14 @@ import 'dart:ui' as ui;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart';
-import 'package:flutter/services.dart';
+import '../support/pigeon_test_helper.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:study_assistant_mobile/src/app/app_shell.dart';
 import 'package:study_assistant_mobile/src/app/journal.dart';
 import 'package:study_assistant_mobile/src/features/widgets/journal_pixel_buddy.dart';
 import 'package:study_assistant_mobile/src/features/widgets/journal_sliver_header.dart';
 import 'package:journal_core/journal_core.dart';
-import 'package:study_assistant_mobile/src/services/clawd_companion_controller.dart';
+import 'package:study_assistant_mobile/src/app/clawd_companion_controller.dart';
 import 'package:study_assistant_mobile/src/services/interaction_feedback_service.dart';
 
 void main() {
@@ -148,14 +148,14 @@ void main() {
       InteractionFeedback.debugReset();
       addTearDown(InteractionFeedback.debugReset);
       debugDefaultTargetPlatformOverride = TargetPlatform.android;
-      final messenger = t.binding.defaultBinaryMessenger;
-      const soundChannel = MethodChannel('study_assistant/interaction_sound');
       final feedbackKinds = <String>[];
-      messenger.setMockMethodCallHandler(soundChannel, (call) async {
-        feedbackKinds.add((call.arguments as Map)['kind'] as String);
+      PigeonMockRegistry.mockInteractionSound((method, args) {
+        if (method == 'feedback' && args[0] is String) {
+          feedbackKinds.add(args[0]! as String);
+        }
         return null;
       });
-      addTearDown(() => messenger.setMockMethodCallHandler(soundChannel, null));
+      addTearDown(() => PigeonMockRegistry.mockInteractionSound(null));
 
       try {
         // 1. Reduced motion: tap still triggers feedback & onTap, no spring/timers.
@@ -952,14 +952,14 @@ void main() {
       var fakeNow = DateTime(2026, 11, 26, 10, 0);
       InteractionFeedback.now = () => fakeNow;
       debugDefaultTargetPlatformOverride = TargetPlatform.android;
-      final messenger = t.binding.defaultBinaryMessenger;
-      const soundChannel = MethodChannel('study_assistant/interaction_sound');
       final feedbackKinds = <String>[];
-      messenger.setMockMethodCallHandler(soundChannel, (call) async {
-        feedbackKinds.add((call.arguments as Map)['kind'] as String);
+      PigeonMockRegistry.mockInteractionSound((method, args) {
+        if (method == 'feedback' && args[0] is String) {
+          feedbackKinds.add(args[0]! as String);
+        }
         return null;
       });
-      addTearDown(() => messenger.setMockMethodCallHandler(soundChannel, null));
+      addTearDown(() => PigeonMockRegistry.mockInteractionSound(null));
 
       try {
         var taps = 0;

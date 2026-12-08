@@ -5,6 +5,8 @@ import 'package:flutter/services.dart';
 
 import 'package:journal_core/journal_core.dart';
 
+import '../platform/generated/files_and_backup.g.dart';
+
 enum AttachmentPickIssue { none, tooLarge, noCamera, busy, invalid, failed }
 
 @immutable
@@ -42,14 +44,14 @@ class AttachmentBatchResult {
 enum AttachmentOpenStatus { ok, missingFile, noApp, failed }
 
 class ManualAttachmentService {
-  ManualAttachmentService({MethodChannel? channel})
-    : _channel = channel ?? ManualAttachmentService.channel;
+  ManualAttachmentService({ManualAttachmentsHostApi? api})
+    : _api = api ?? _defaultApi;
 
-  static const MethodChannel channel = MethodChannel(
-    PlatformChannels.manualAttachments,
-  );
+  static final _defaultApi = ManualAttachmentsHostApi();
+  static const _channelPrefix =
+      'dev.flutter.pigeon.study_assistant_mobile.ManualAttachmentsHostApi.';
 
-  final MethodChannel _channel;
+  final ManualAttachmentsHostApi _api;
   String? _cachedRootPath;
 
   String? get cachedRootPath => _cachedRootPath;
@@ -59,7 +61,7 @@ class ManualAttachmentService {
     _cachedRootPath = path;
   }
 
-  static bool _isUnmockedTestChannel(MethodChannel channel) {
+  static bool _isUnmockedTestMethod(String methodName) {
     if (!kDebugMode) return false;
     if (BindingBase.debugBindingType() == null) return true;
     try {
@@ -67,7 +69,11 @@ class ManualAttachmentService {
       if (messenger.runtimeType.toString() == 'TestDefaultBinaryMessenger') {
         final dynamic testMessenger = messenger;
         if (testMessenger.allMessagesHandler == null &&
-            testMessenger.checkMockMessageHandler(channel.name, null) == true) {
+            testMessenger.checkMockMessageHandler(
+                  '$_channelPrefix$methodName',
+                  null,
+                ) ==
+                true) {
           return true;
         }
       }
@@ -79,9 +85,9 @@ class ManualAttachmentService {
 
   Future<String?> getAttachmentRoot({bool refresh = false}) async {
     if (!refresh && _cachedRootPath != null) return _cachedRootPath;
-    if (_isUnmockedTestChannel(_channel)) return _cachedRootPath;
+    if (_isUnmockedTestMethod('getAttachmentRoot')) return _cachedRootPath;
     try {
-      final root = await _channel.invokeMethod<String>('getAttachmentRoot');
+      final root = await _api.getAttachmentRoot();
       if (root != null && root.trim().isNotEmpty) {
         _cachedRootPath = root.trim();
       }
@@ -106,40 +112,28 @@ class ManualAttachmentService {
   }
 
   Future<AttachmentSingleResult> capturePhoto() =>
-      _invokeSingle('capturePhoto', defaultFailureMessage: '拍照失败，请重试');
+      _invokeSingle(_api.capturePhoto, defaultFailureMessage: '拍照失败，请重试');
 
-  Future<AttachmentSingleResult> pickAttachmentFile() =>
-      _invokeSingle('pickAttachmentFile', defaultFailureMessage: '选择文件失败，请重试');
+  Future<AttachmentSingleResult> pickAttachmentFile() => _invokeSingle(
+    _api.pickAttachmentFile,
+    defaultFailureMessage: '选择文件失败，请重试',
+  );
 
   Future<AttachmentBatchResult> pickImages({required int maxCount}) async {
     if (maxCount <= 0) return const AttachmentBatchResult();
     final capped = maxCount.clamp(1, ManualAttachment.maxImagesPerEntry);
     try {
-      final raw = await _channel.invokeMapMethod<String, dynamic>(
-        'pickImages',
-        {'maxCount': capped},
-      );
+      final raw = await _api.pickImages(capped);
       if (raw == null) return const AttachmentBatchResult();
-      final skippedTooLarge = raw['skippedTooLarge'] is int
-          ? raw['skippedTooLarge'] as int
-          : 0;
-      final skippedFailed = raw['skippedFailed'] is int
-          ? raw['skippedFailed'] as int
-          : 0;
-      final rawItems = raw['items'];
+      final skippedTooLarge = raw.skippedTooLarge;
+      final skippedFailed = raw.skippedFailed;
       final parsed = <ManualAttachment>[];
-      if (rawItems is List) {
-        for (final item in rawItems) {
-          if (item is Map) {
-            try {
-              parsed.add(
-                _parseChannelAttachment(Map<String, dynamic>.from(item)),
-              );
-              if (parsed.length >= capped) break;
-            } on FormatException {
-              // Skip malformed channel item rather than corrupting notebook state.
-            }
-          }
+      for (final item in raw.items) {
+        try {
+          parsed.add(_parseChannelAttachment(item));
+          if (parsed.length >= capped) break;
+        } on FormatException {
+          // Skip malformed channel item rather than corrupting notebook state.
         }
       }
       String? summary;
@@ -185,10 +179,10 @@ class ManualAttachmentService {
       return AttachmentOpenStatus.missingFile;
     }
     try {
-      final code = await _channel.invokeMethod<String>('openAttachment', {
-        'relativePath': attachment.relativePath,
-        'mimeType': attachment.mimeType,
-      });
+      final code = await _api.openAttachment(
+        attachment.relativePath,
+        attachment.mimeType,
+      );
       return switch (code) {
         'ok' => AttachmentOpenStatus.ok,
         'missing_file' => AttachmentOpenStatus.missingFile,
@@ -207,12 +201,11 @@ class ManualAttachmentService {
       for (final path in relativePaths.toSet())
         if (ManualAttachment.isValidRelativePath(path)) path,
     ];
-    if (validPaths.isEmpty || _isUnmockedTestChannel(_channel)) return 0;
+    if (validPaths.isEmpty || _isUnmockedTestMethod('deleteAttachmentFiles')) {
+      return 0;
+    }
     try {
-      return await _channel.invokeMethod<int>('deleteAttachmentFiles', {
-            'relativePaths': validPaths,
-          }) ??
-          0;
+      return await _api.deleteAttachmentFiles(validPaths);
     } on PlatformException {
       return 0;
     } on MissingPluginException {
@@ -221,9 +214,9 @@ class ManualAttachmentService {
   }
 
   Future<bool> deleteAllAttachments() async {
-    if (_isUnmockedTestChannel(_channel)) return false;
+    if (_isUnmockedTestMethod('deleteAllAttachments')) return false;
     try {
-      return await _channel.invokeMethod<bool>('deleteAllAttachments') ?? false;
+      return await _api.deleteAllAttachments();
     } on PlatformException {
       return false;
     } on MissingPluginException {
@@ -232,11 +225,11 @@ class ManualAttachmentService {
   }
 
   Future<AttachmentSingleResult> _invokeSingle(
-    String method, {
+    Future<ChannelAttachmentPayloadDto?> Function() invoke, {
     required String defaultFailureMessage,
   }) async {
     try {
-      final raw = await _channel.invokeMapMethod<String, dynamic>(method);
+      final raw = await invoke();
       if (raw == null) return const AttachmentSingleResult();
       final attachment = _parseChannelAttachment(raw);
       return AttachmentSingleResult(attachment: attachment);
@@ -258,21 +251,18 @@ class ManualAttachmentService {
     }
   }
 
-  ManualAttachment _parseChannelAttachment(Map<String, dynamic> raw) {
-    final addedAtMs = raw['addedAtMs'];
-    final addedAtIso = addedAtMs is int
-        ? DateTime.fromMillisecondsSinceEpoch(
-            addedAtMs,
-            isUtc: true,
-          ).toIso8601String()
-        : raw['addedAt'];
+  ManualAttachment _parseChannelAttachment(ChannelAttachmentPayloadDto raw) {
+    final addedAtIso = DateTime.fromMillisecondsSinceEpoch(
+      raw.addedAtMs,
+      isUtc: true,
+    ).toIso8601String();
     return ManualAttachment.fromJson({
-      'id': raw['id'],
-      'kind': raw['kind'],
-      'name': raw['name'],
-      'relativePath': raw['relativePath'],
-      'mimeType': raw['mimeType'],
-      'sizeBytes': raw['sizeBytes'],
+      'id': raw.id,
+      'kind': raw.kind,
+      'name': raw.name,
+      'relativePath': raw.relativePath,
+      'mimeType': raw.mimeType,
+      'sizeBytes': raw.sizeBytes,
       'addedAt': addedAtIso,
     });
   }

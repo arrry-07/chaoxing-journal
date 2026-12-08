@@ -202,7 +202,7 @@ void main() {
     () async {
       TestStorageSeeder.autoSyncDisabled();
       final fgWidget = _Snapshot()..shouldFail = true;
-      final fgStore = JournalTestHarness.createStore(
+      final fgStore = JournalTestHarness.createControllers(
         sessionStore: f.Session(),
         notificationService: f.Notifications(),
         widgetSnapshotService: fgWidget,
@@ -211,11 +211,11 @@ void main() {
       );
       addTearDown(fgStore.dispose);
       await fgStore.restoreSession();
-      await fgStore.logout();
-      expect(fgStore.error, contains('桌面内容可能仍保留'));
+      await fgStore.session.logout();
+      expect(fgStore.session.error, contains('桌面内容可能仍保留'));
 
       final bgWidget = _Snapshot();
-      final bgStore = JournalTestHarness.createStore(
+      final bgStore = JournalTestHarness.createControllers(
         sessionStore: f.Session(),
         notificationService: f.Notifications(),
         widgetSnapshotService: bgWidget,
@@ -224,14 +224,14 @@ void main() {
       );
       addTearDown(bgStore.dispose);
       await bgStore.restoreSession();
-      await bgStore.syncAssignments();
+      await bgStore.sync.syncAssignments();
       expect(bgWidget.saveCalls, greaterThanOrEqualTo(1));
       expect(bgWidget.lastSavedAuthenticated, isTrue);
       expect(bgWidget.items, isNotEmpty);
 
       bgWidget.shouldFail = true;
-      await bgStore.syncAssignments();
-      expect(bgStore.error, isNull);
+      await bgStore.sync.syncAssignments();
+      expect(bgStore.sync.error, isNull);
     },
   );
 
@@ -249,7 +249,7 @@ void main() {
     });
     addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
     TestStorageSeeder.autoSyncDisabled();
-    final store = JournalTestHarness.createStore(
+    final store = JournalTestHarness.createControllers(
       sessionStore: f.Session(),
       notificationService: f.Notifications(),
       widgetSnapshotService: WidgetSnapshotService(),
@@ -258,12 +258,12 @@ void main() {
     );
     addTearDown(store.dispose);
     await store.restoreSession();
-    await store.syncAssignments();
+    await store.sync.syncAssignments();
     expect(data['assignment_authenticated'], isTrue);
     expect(jsonDecode(data['assignment_snapshot'] as String), isNotEmpty);
     expect(data['assignment_snapshot_at'], isA<String>());
 
-    await store.logout();
+    await store.session.logout();
 
     expect(data['assignment_authenticated'], isFalse);
     expect(jsonDecode(data['assignment_snapshot'] as String), isEmpty);
@@ -508,7 +508,7 @@ void main() {
       await repo.mergeAndSave([work1, work2, recalledWork], completeSync: true);
 
       final widget = _Snapshot(clock: () => fixedNow);
-      final store = JournalTestHarness.createStore(
+      final store = JournalTestHarness.createControllers(
         repository: repo,
         sessionStore: f.Session(),
         notificationService: f.Notifications(),
@@ -526,7 +526,7 @@ void main() {
 
       // 1. Manual deadline -> marks snapshot item manual with resolved time.
       final manualAt = fixedNow.add(const Duration(hours: 8));
-      expect(await store.setManualDeadline(work1, manualAt), isTrue);
+      expect(await store.home.setManualDeadline(work1, manualAt), isTrue);
       final afterManual = widget.items.singleWhere(
         (e) => e.assignmentId == 'cx:work:1:2:u1',
       );
@@ -534,20 +534,20 @@ void main() {
       expect(afterManual.deadlineAt!.toUtc(), manualAt.toUtc());
 
       // 2. Local completion -> removes from widget snapshot.
-      expect(await store.setLocallyCompleted(work1, true), isTrue);
+      expect(await store.home.setLocallyCompleted(work1, true), isTrue);
       expect(
         widget.items.any((e) => e.assignmentId == 'cx:work:1:2:u1'),
         isFalse,
       );
 
       // 3. Dismiss recall -> archived course disappears from widget; manual restore brings it back.
-      expect(await store.dismissCourseRecall(pastCourse.key), isTrue);
+      expect(await store.courses.dismissCourseRecall(pastCourse.key), isTrue);
       expect(
         widget.items.any((e) => e.assignmentId == 'cx:work:2:20:r1'),
         isFalse,
       );
       expect(
-        await store.setCourseArchiveMode(
+        await store.courses.setCourseArchiveMode(
           pastCourse.key,
           CourseArchiveMode.restored,
         ),
@@ -560,16 +560,16 @@ void main() {
 
       // 4. Backup restore re-projects coursework state to widget.
       final backupManualAt = fixedNow.add(const Duration(hours: 12));
-      expect(await store.setManualDeadline(work2, backupManualAt), isTrue);
+      expect(await store.home.setManualDeadline(work2, backupManualAt), isTrue);
       final backup = await repo.createBackupSnapshot('A');
-      expect(await store.setManualDeadline(work2, null), isTrue);
+      expect(await store.home.setManualDeadline(work2, null), isTrue);
       expect(
         widget.items
             .singleWhere((e) => e.assignmentId == 'cx:work:1:2:backup1')
             .deadlineSource,
         'official',
       );
-      expect(await store.restoreLocalBackup(backup), isTrue);
+      expect(await store.session.restoreLocalBackup(backup), isTrue);
       expect(
         widget.items
             .singleWhere((e) => e.assignmentId == 'cx:work:1:2:backup1')
@@ -579,12 +579,12 @@ void main() {
 
       // 5. Account switch clears old account widget snapshot before B writes anything.
       widget.history.clear();
-      await store.loginChaoxing(
+      await store.session.loginChaoxing(
         account: 'B',
         password: 'dummy',
         agreementAccepted: true,
       );
-      await store.syncAssignments();
+      await store.sync.syncAssignments();
       expect(widget.history.first.authenticated, isFalse);
       expect(widget.history.first.items, isEmpty);
       expect(widget.history.last.authenticated, isTrue);
@@ -595,7 +595,7 @@ void main() {
 
       // 6. Failed restoreSession fail-closes widget cache without throwing.
       final brokenWidget = _Snapshot(clock: () => fixedNow);
-      final brokenStore = JournalTestHarness.createStore(
+      final brokenStore = JournalTestHarness.createControllers(
         repository: _BrokenRestoreRepo(),
         sessionStore: f.Session(),
         notificationService: f.Notifications(),
@@ -605,7 +605,7 @@ void main() {
       );
       addTearDown(brokenStore.dispose);
       await brokenStore.restoreSession();
-      expect(brokenStore.isAuthenticated, isFalse);
+      expect(brokenStore.session.isAuthenticated, isFalse);
       expect(brokenWidget.saveCalls, greaterThanOrEqualTo(1));
       expect(brokenWidget.lastSavedAuthenticated, isFalse);
       expect(brokenWidget.items, isEmpty);
@@ -640,7 +640,7 @@ void main() {
     addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
     TestStorageSeeder.autoSyncDisabled();
 
-    final store = JournalTestHarness.createStore(
+    final store = JournalTestHarness.createControllers(
       sessionStore: f.Session(),
       notificationService: f.Notifications(),
       widgetSnapshotService: WidgetSnapshotService(clock: () => now),
@@ -654,8 +654,8 @@ void main() {
 
     final updatesBefore = updateCount;
     expect(
-      await store.saveDisplay(
-        store.display.copyWith(themeMode: JournalThemeMode.dark),
+      await store.display.saveDisplay(
+        store.display.display.copyWith(themeMode: JournalThemeMode.dark),
       ),
       isNull,
     );
@@ -663,8 +663,8 @@ void main() {
     expect(updateCount, updatesBefore + 1);
 
     expect(
-      await store.saveDisplay(
-        store.display.copyWith(themeMode: JournalThemeMode.light),
+      await store.display.saveDisplay(
+        store.display.display.copyWith(themeMode: JournalThemeMode.light),
       ),
       isNull,
     );
@@ -672,7 +672,7 @@ void main() {
     expect(updateCount, updatesBefore + 2);
 
     // Background headless sync must never overwrite foreground locked themeMode.
-    final bgStore = JournalTestHarness.createStore(
+    final bgStore = JournalTestHarness.createControllers(
       sessionStore: f.Session(),
       notificationService: f.Notifications(),
       widgetSnapshotService: WidgetSnapshotService(clock: () => now),
@@ -684,36 +684,36 @@ void main() {
     // Simulate bg isolate restoring stale themeMode before foreground switches to dark.
     await bgStore.restoreSession();
     expect(
-      await store.saveDisplay(
-        store.display.copyWith(themeMode: JournalThemeMode.dark),
+      await store.display.saveDisplay(
+        store.display.display.copyWith(themeMode: JournalThemeMode.dark),
       ),
       isNull,
     );
     expect(data['assignment_theme_mode'], 'dark');
     // Stale background isolate completes sync afterwards -> themeMode stays 'dark'.
-    await bgStore.syncAssignments();
+    await bgStore.sync.syncAssignments();
     expect(data['assignment_theme_mode'], 'dark');
 
     // If foreground themeMode write fails transiently, the next foreground sync retries it.
     failThemeWrite = true;
-    final transientErr = await store.saveDisplay(
-      store.display.copyWith(themeMode: JournalThemeMode.light),
+    final transientErr = await store.display.saveDisplay(
+      store.display.display.copyWith(themeMode: JournalThemeMode.light),
     );
     expect(transientErr, contains('小组件更新失败'));
     expect(data['assignment_theme_mode'], 'dark');
     failThemeWrite = false;
-    await store.syncAssignments();
+    await store.sync.syncAssignments();
     expect(data['assignment_theme_mode'], 'light');
     // If foreground themeMode write returns false on Android, foreground sync retries it too.
     returnFalseOnThemeWrite = true;
-    final falseErr = await store.saveDisplay(
-      store.display.copyWith(themeMode: JournalThemeMode.dark),
+    final falseErr = await store.display.saveDisplay(
+      store.display.display.copyWith(themeMode: JournalThemeMode.dark),
     );
     expect(falseErr, contains('小组件更新失败'));
     expect(data['assignment_theme_mode'], 'light');
     returnFalseOnThemeWrite = false;
-    await store.syncAssignments();
+    await store.sync.syncAssignments();
     expect(data['assignment_theme_mode'], 'dark');
-    expect(identical(store.courses, store.courses), isTrue);
+    expect(identical(store.courses.courses, store.courses.courses), isTrue);
   });
 }

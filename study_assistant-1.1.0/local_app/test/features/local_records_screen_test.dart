@@ -1,4 +1,5 @@
 import 'dart:typed_data';
+import 'package:study_assistant_mobile/src/local/local_assignment_repository.dart';
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
@@ -12,8 +13,6 @@ import 'package:study_assistant_mobile/src/features/widgets/journal_sliver_group
 import 'package:study_assistant_mobile/src/features/assignment_detail_screen.dart';
 import 'package:study_assistant_mobile/src/features/local_records_screen.dart';
 import 'package:journal_core/journal_core.dart';
-import 'package:study_assistant_mobile/src/services/assignment_store.dart';
-import 'package:study_assistant_mobile/src/services/local_record_query.dart';
 import '../support/core_test_fakes.dart' as f;
 
 import '../support/test_assembler.dart';
@@ -35,9 +34,9 @@ Assignment _record(String title, int index, {bool otherSource = false}) =>
       lastSyncedAt: _recordsNow,
     );
 
-Future<AssignmentStore> _recordsStore(List<Assignment> records) async {
+Future<JournalControllers> _recordsStore(List<Assignment> records) async {
   TestStorageSeeder.autoSyncDisabled();
-  final store = JournalTestHarness.createStore(
+  final store = JournalTestHarness.createControllers(
     sessionStore: f.Session(),
     notificationService: FakeNotificationService(),
     widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -48,18 +47,20 @@ Future<AssignmentStore> _recordsStore(List<Assignment> records) async {
   return store;
 }
 
-Future<AssignmentStore> _searchStore() =>
+Future<JournalControllers> _searchStore() =>
     _recordsStore([_record('牛顿力学实验', 1), _record('热学测验', 2)]);
 
 Widget _recordsApp(
-  AssignmentStore store, {
+  JournalControllers store, {
   LocalRecordFilterSpec initialFilter = const LocalRecordFilterSpec(),
-}) => MaterialApp(
-  theme: StudyAssistantTheme.light,
-  home: LocalRecordsScreen(
-    store: store,
-    clock: () => _recordsNow,
-    initialFilter: initialFilter,
+}) => JournalScope(
+  data: store,
+  child: MaterialApp(
+    theme: StudyAssistantTheme.light,
+    home: LocalRecordsScreen(
+      clock: () => _recordsNow,
+      initialFilter: initialFilter,
+    ),
   ),
 );
 
@@ -121,7 +122,7 @@ void main() {
     'local records screen supports source tabs, status chips, reset banner and detail restore of hidden item',
     (tester) async {
       TestStorageSeeder.autoSyncDisabled();
-      final store = JournalTestHarness.createStore(
+      final store = JournalTestHarness.createControllers(
         sessionStore: f.Session(),
         notificationService: FakeNotificationService(),
         widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -196,15 +197,16 @@ void main() {
         lastSyncedAt: now,
       );
 
-      await store.repository.mergeAndSave([
-        pendingWork,
-        completedWork,
-        hiddenExam,
-        hiddenExamNotice,
-        unsupported,
-      ]);
+      await (store.accountSessionRepository as LocalAssignmentRepository)
+          .mergeAndSave([
+            pendingWork,
+            completedWork,
+            hiddenExam,
+            hiddenExamNotice,
+            unsupported,
+          ]);
       await store.refreshAssignments();
-      await store.setAssignmentsHidden([
+      await store.home.setAssignmentsHidden([
         hiddenExam.id,
         hiddenExamNotice.id,
       ], true);
@@ -214,13 +216,11 @@ void main() {
             '/records?from=stats&scope=followedStats&status=pending',
         routes: [
           ShellRoute(
-            builder: (_, __, child) =>
-                AppShell(assignmentStore: store, child: child),
+            builder: (_, __, child) => AppShell(scope: store, child: child),
             routes: [
               GoRoute(
                 path: '/records',
                 builder: (_, state) => LocalRecordsScreen(
-                  store: store,
                   initialFilter: LocalRecordFilterSpec.fromQueryParameters(
                     state.uri.queryParameters,
                   ),
@@ -230,7 +230,6 @@ void main() {
               GoRoute(
                 path: '/assignments/:id',
                 builder: (_, state) => AssignmentDetailScreen(
-                  store: store,
                   assignmentId: state.pathParameters['id']!,
                   clock: () => now,
                 ),
@@ -242,9 +241,12 @@ void main() {
       addTearDown(router.dispose);
 
       await tester.pumpWidget(
-        MaterialApp.router(
-          theme: StudyAssistantTheme.light,
-          routerConfig: router,
+        JournalScope(
+          data: store,
+          child: MaterialApp.router(
+            theme: StudyAssistantTheme.light,
+            routerConfig: router,
+          ),
         ),
       );
       await tester.pumpAndSettle();
@@ -320,7 +322,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('已恢复到课业清单'), findsOneWidget);
-      expect(store.hiddenAssignments, isEmpty);
+      expect(store.home.hiddenAssignments, isEmpty);
       expect(find.text('安排每日计划'), findsOneWidget);
     },
   );
@@ -347,7 +349,6 @@ void main() {
           GoRoute(
             path: '/records',
             builder: (_, state) => LocalRecordsScreen(
-              store: store,
               clock: () => _recordsNow,
               initialFilter: LocalRecordFilterSpec.fromQueryParameters(
                 state.uri.queryParameters,
@@ -363,14 +364,17 @@ void main() {
       );
       addTearDown(router.dispose);
       await tester.pumpWidget(
-        MaterialApp.router(
-          theme: theme,
-          routerConfig: router,
-          builder: (context, child) => MediaQuery(
-            data: MediaQuery.of(
-              context,
-            ).copyWith(textScaler: TextScaler.linear(narrow ? 2 : 1)),
-            child: child!,
+        JournalScope(
+          data: store,
+          child: MaterialApp.router(
+            theme: theme,
+            routerConfig: router,
+            builder: (context, child) => MediaQuery(
+              data: MediaQuery.of(
+                context,
+              ).copyWith(textScaler: TextScaler.linear(narrow ? 2 : 1)),
+              child: child!,
+            ),
           ),
         ),
       );
@@ -388,7 +392,7 @@ void main() {
         await tester.pumpAndSettle();
         expect(tester.takeException(), isNull);
         expect(rowTitle, findsOneWidget);
-        expect(store.isLocallyCompleted(work), marked);
+        expect(store.home.isLocallyCompleted(work), marked);
         expect(find.text('本机标记'), marked ? findsOneWidget : findsNothing);
         final label = find.descendant(
           of: action,
@@ -439,10 +443,10 @@ void main() {
         await tester.tapAt(Offset(target.center.dx, target.top + 2));
         await tester.pumpAndSettle();
         expect(find.text('详情 ${work.id}'), findsNothing);
-        expect(store.findAnyAssignment(work.id)!.status, 'pending');
+        expect(store.home.findAnyAssignment(work.id)!.status, 'pending');
       }
 
-      expect(store.isLocallyCompleted(work), isFalse);
+      expect(store.home.isLocallyCompleted(work), isFalse);
       expect(find.text('标为完成'), findsOneWidget);
       expect(find.text('本机标记'), findsNothing);
       await tester.ensureVisible(rowTitle);
@@ -458,7 +462,7 @@ void main() {
     'local records screen clears scoped filters on account logout or change',
     (tester) async {
       TestStorageSeeder.autoSyncDisabled();
-      final store = JournalTestHarness.createStore(
+      final store = JournalTestHarness.createControllers(
         sessionStore: f.Session(),
         notificationService: FakeNotificationService(),
         widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -467,15 +471,17 @@ void main() {
       await store.restoreSession();
 
       await tester.pumpWidget(
-        MaterialApp(
-          theme: StudyAssistantTheme.light,
-          home: LocalRecordsScreen(
-            store: store,
-            initialFilter: const LocalRecordFilterSpec(
-              from: 'stats',
-              scope: LocalRecordScopeFilter.followedStats,
-              courseKey: '1:2',
-              query: 'old-query',
+        JournalScope(
+          data: store,
+          child: MaterialApp(
+            theme: StudyAssistantTheme.light,
+            home: LocalRecordsScreen(
+              initialFilter: const LocalRecordFilterSpec(
+                from: 'stats',
+                scope: LocalRecordScopeFilter.followedStats,
+                courseKey: '1:2',
+                query: 'old-query',
+              ),
             ),
           ),
         ),
@@ -485,7 +491,7 @@ void main() {
 
       await tester.enterText(find.byType(TextField), 'pending-query');
       await tester.pump(const Duration(milliseconds: 50));
-      await store.logout();
+      await store.session.logout();
       await tester.pumpAndSettle();
       expect(find.text('查看全部本机记录'), findsNothing);
       expect(find.text('0 条记录'), findsOneWidget);
@@ -800,74 +806,77 @@ void main() {
     (tester) async {
       TestStorageSeeder.autoSyncDisabled();
       final now = DateTime.utc(2026, 11, 20, 4); // 2026-2027 fall
-      final store = JournalTestHarness.createStore(
+      final store = JournalTestHarness.createControllers(
         sessionStore: f.Session(),
         notificationService: FakeNotificationService(),
         widgetSnapshotService: FakeWidgetSnapshotService(),
         clock: () => now,
       );
       addTearDown(store.dispose);
-      await store.repository.activateAccount('A');
-      await store.repository.saveCourses(const [
-        CourseRef(
-          courseId: '1',
-          clazzId: '10',
-          name: '本学期算法',
-          folderName: '2026年秋',
-        ),
-        CourseRef(
-          courseId: '2',
-          clazzId: '20',
-          name: '往期微积分',
-          folderName: '2025年秋',
-        ),
-        CourseRef(
-          courseId: '99',
-          clazzId: '1',
-          name: '未关注选修课',
-          folderName: '2026年秋',
-        ),
-      ], account: 'A');
-      await store.repository.mergeAndSave([
-        Assignment(
-          id: 'cx:work:1:10:cur1',
-          courseName: '本学期算法',
-          title: '本学期算法作业',
-          deadlineAt: now.add(const Duration(days: 2)),
-          requirementsText: '',
-          status: 'pending',
-          lastSyncedAt: now,
-        ),
-        Assignment(
-          id: 'cx:work:2:20:past1',
-          courseName: '往期微积分',
-          title: '往期微积分已提交',
-          deadlineAt: DateTime.utc(2025, 11, 10),
-          requirementsText: '',
-          status: 'submitted',
-          lastSyncedAt: now,
-        ),
-        Assignment(
-          id: 'cx:work:2:20:past2',
-          courseName: '往期微积分',
-          title: '往期微积分待核对',
-          deadlineAt: DateTime.utc(2025, 11, 12),
-          requirementsText: '',
-          status: 'unknown',
-          lastSyncedAt: now,
-        ),
-        Assignment(
-          id: 'cx:work:99:1:unfol1',
-          courseName: '未关注选修课',
-          title: '未关注选修作业',
-          deadlineAt: now.add(const Duration(days: 1)),
-          requirementsText: '',
-          status: 'pending',
-          lastSyncedAt: now,
-        ),
-      ]);
+      await (store.accountSessionRepository as LocalAssignmentRepository)
+          .activateAccount('A');
+      await (store.accountSessionRepository as LocalAssignmentRepository)
+          .saveCourses(const [
+            CourseRef(
+              courseId: '1',
+              clazzId: '10',
+              name: '本学期算法',
+              folderName: '2026年秋',
+            ),
+            CourseRef(
+              courseId: '2',
+              clazzId: '20',
+              name: '往期微积分',
+              folderName: '2025年秋',
+            ),
+            CourseRef(
+              courseId: '99',
+              clazzId: '1',
+              name: '未关注选修课',
+              folderName: '2026年秋',
+            ),
+          ], account: 'A');
+      await (store.accountSessionRepository as LocalAssignmentRepository)
+          .mergeAndSave([
+            Assignment(
+              id: 'cx:work:1:10:cur1',
+              courseName: '本学期算法',
+              title: '本学期算法作业',
+              deadlineAt: now.add(const Duration(days: 2)),
+              requirementsText: '',
+              status: 'pending',
+              lastSyncedAt: now,
+            ),
+            Assignment(
+              id: 'cx:work:2:20:past1',
+              courseName: '往期微积分',
+              title: '往期微积分已提交',
+              deadlineAt: DateTime.utc(2025, 11, 10),
+              requirementsText: '',
+              status: 'submitted',
+              lastSyncedAt: now,
+            ),
+            Assignment(
+              id: 'cx:work:2:20:past2',
+              courseName: '往期微积分',
+              title: '往期微积分待核对',
+              deadlineAt: DateTime.utc(2025, 11, 12),
+              requirementsText: '',
+              status: 'unknown',
+              lastSyncedAt: now,
+            ),
+            Assignment(
+              id: 'cx:work:99:1:unfol1',
+              courseName: '未关注选修课',
+              title: '未关注选修作业',
+              deadlineAt: now.add(const Duration(days: 1)),
+              requirementsText: '',
+              status: 'pending',
+              lastSyncedAt: now,
+            ),
+          ]);
       await store.restoreSession();
-      await store.followCourse('99:1', false);
+      await store.courses.followCourse('99:1', false);
 
       final initialPastSpec = LocalRecordFilterSpec.fromQueryParameters(const {
         'from': 'stats',
@@ -877,12 +886,14 @@ void main() {
       });
 
       await tester.pumpWidget(
-        MaterialApp(
-          theme: StudyAssistantTheme.light,
-          home: LocalRecordsScreen(
-            store: store,
-            clock: () => now,
-            initialFilter: initialPastSpec,
+        JournalScope(
+          data: store,
+          child: MaterialApp(
+            theme: StudyAssistantTheme.light,
+            home: LocalRecordsScreen(
+              clock: () => now,
+              initialFilter: initialPastSpec,
+            ),
           ),
         ),
       );
@@ -928,14 +939,16 @@ void main() {
       expect(find.text('本学期算法作业'), findsOneWidget);
 
       await tester.pumpWidget(
-        MaterialApp(
-          theme: StudyAssistantTheme.light,
-          home: LocalRecordsScreen(
-            store: store,
-            clock: () => now,
-            initialFilter: initialPastSpec.copyWith(
-              status: LocalRecordStatusFilter.all,
-              termScope: CourseTermScope.currentTerm,
+        JournalScope(
+          data: store,
+          child: MaterialApp(
+            theme: StudyAssistantTheme.light,
+            home: LocalRecordsScreen(
+              clock: () => now,
+              initialFilter: initialPastSpec.copyWith(
+                status: LocalRecordStatusFilter.all,
+                termScope: CourseTermScope.currentTerm,
+              ),
             ),
           ),
         ),
@@ -961,14 +974,16 @@ void main() {
       final store = await _recordsStore([work]);
 
       await tester.pumpWidget(
-        MaterialApp(
-          theme: StudyAssistantTheme.light,
-          home: LocalRecordsScreen(
-            store: store,
-            clock: () => _recordsNow,
-            initialFilter: const LocalRecordFilterSpec(
-              from: 'stats',
-              courseKey: '1:2',
+        JournalScope(
+          data: store,
+          child: MaterialApp(
+            theme: StudyAssistantTheme.light,
+            home: LocalRecordsScreen(
+              clock: () => _recordsNow,
+              initialFilter: const LocalRecordFilterSpec(
+                from: 'stats',
+                courseKey: '1:2',
+              ),
             ),
           ),
         ),

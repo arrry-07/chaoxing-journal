@@ -10,7 +10,6 @@ import 'package:study_assistant_mobile/src/app/app_shell.dart';
 import 'package:study_assistant_mobile/src/features/cloud_sync_screen.dart';
 import 'package:study_assistant_mobile/src/features/profile_screen.dart';
 import 'package:journal_core/journal_core.dart';
-import 'package:study_assistant_mobile/src/services/assignment_store.dart';
 import 'package:study_assistant_mobile/src/services/local_notification_service.dart';
 import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
 import '../support/test_assembler.dart';
@@ -85,7 +84,9 @@ void main() {
   ) async {
     final store = _Store()..checkpointBackupPresent = true;
     addTearDown(store.dispose);
-    await tester.pumpWidget(_app(CloudSyncScreen(store: store)));
+    await tester.pumpWidget(
+      JournalScope(data: store, child: _app(CloudSyncScreen())),
+    );
     final button = find.text('已核对，清除检查点备份');
     await tester.scrollUntilVisible(
       button.hitTestable(),
@@ -120,7 +121,9 @@ void main() {
       ..localUnabsorbed = 2
       ..set(_on);
     addTearDown(store.dispose);
-    await tester.pumpWidget(_app(CloudSyncScreen(store: store)));
+    await tester.pumpWidget(
+      JournalScope(data: store, child: _app(CloudSyncScreen())),
+    );
     expect(find.textContaining('新增的课业状态只保存在本机'), findsOneWidget);
     expect(find.textContaining('云端新增的课业状态没能存到本机'), findsOneWidget);
   });
@@ -146,7 +149,9 @@ void main() {
         ),
       );
     addTearDown(store.dispose);
-    await tester.pumpWidget(_app(CloudSyncScreen(store: store)));
+    await tester.pumpWidget(
+      JournalScope(data: store, child: _app(CloudSyncScreen())),
+    );
     expect(find.textContaining('本机待办已全部同步'), findsOneWidget);
     expect(find.text('置顶、课程设置、课业完成与手动截止：服务暂不可用'), findsOneWidget);
     store.nextStatus = CloudSyncStatus.unavailable;
@@ -181,7 +186,9 @@ void main() {
         ),
       );
     addTearDown(store.dispose);
-    await tester.pumpWidget(_app(CloudSyncScreen(store: store)));
+    await tester.pumpWidget(
+      JournalScope(data: store, child: _app(CloudSyncScreen())),
+    );
     expect(find.textContaining('请先保存恢复码'), findsOneWidget);
     expect(find.textContaining('重置云同步'), findsOneWidget);
     expect(find.text('重置本机同步密钥'), findsOneWidget);
@@ -190,13 +197,15 @@ void main() {
   testWidgets('unconfigured service degrades without actions', (tester) async {
     final store = _Store()..set(_unconfigured);
     addTearDown(store.dispose);
-    await tester.pumpWidget(_app(CloudSyncScreen(store: store)));
+    await tester.pumpWidget(
+      JournalScope(data: store, child: _app(CloudSyncScreen())),
+    );
     expect(find.text('云同步服务暂未启用'), findsOneWidget);
     expect(find.textContaining('本机待办不受影响'), findsOneWidget);
     expect(find.text('首次开启并生成恢复码'), findsNothing);
     expect(find.text('立即同步'), findsNothing);
     expect(store.newKeyCalls, 0);
-    expect(cloudSyncEntrySummary(store.cloudSyncState), '服务暂未配置');
+    expect(cloudSyncEntrySummary(store.cloudSync.cloudSyncState), '服务暂未配置');
   });
 
   testWidgets('invalid codes never reach the store; a valid code recovers', (
@@ -204,8 +213,13 @@ void main() {
   ) async {
     final store = _Store();
     addTearDown(store.dispose);
-    await tester.pumpWidget(_app(CloudSyncScreen(store: store)));
-    expect(cloudSyncEntrySummary(store.cloudSyncState), '未开启 · 同步待办、置顶与本机状态');
+    await tester.pumpWidget(
+      JournalScope(data: store, child: _app(CloudSyncScreen())),
+    );
+    expect(
+      cloudSyncEntrySummary(store.cloudSync.cloudSyncState),
+      '未开启 · 同步待办、置顶与本机状态',
+    );
 
     await tester.enterText(find.byType(TextField), 'AAAA');
     await tester.pump();
@@ -247,7 +261,9 @@ void main() {
   testWidgets('new key enables sync and asks to save the code', (tester) async {
     final store = _Store();
     addTearDown(store.dispose);
-    await tester.pumpWidget(_app(CloudSyncScreen(store: store)));
+    await tester.pumpWidget(
+      JournalScope(data: store, child: _app(CloudSyncScreen())),
+    );
     expect(store.exportCalls, 0);
     expect(
       find.byKey(const ValueKey('cloud-sync-revealed-code')),
@@ -269,10 +285,12 @@ void main() {
     expect(find.textContaining('请妥善保存'), findsOneWidget);
     // Scrolled to the code card; the sync button is still in the tree.
     expect(find.text('立即同步', skipOffstage: false), findsOneWidget);
-    expect(cloudSyncEntrySummary(store.cloudSyncState), '已同步');
+    expect(cloudSyncEntrySummary(store.cloudSync.cloudSyncState), '已同步');
 
     await tester.pumpWidget(const SizedBox());
-    await tester.pumpWidget(_app(CloudSyncScreen(store: store)));
+    await tester.pumpWidget(
+      JournalScope(data: store, child: _app(CloudSyncScreen())),
+    );
     await tester.pump();
     expect(find.text(_fakeCode), findsNothing);
     expect(
@@ -287,7 +305,9 @@ void main() {
   ) async {
     final store = _Store()..nextStatus = CloudSyncStatus.unavailable;
     addTearDown(store.dispose);
-    await tester.pumpWidget(_app(CloudSyncScreen(store: store)));
+    await tester.pumpWidget(
+      JournalScope(data: store, child: _app(CloudSyncScreen())),
+    );
     await tester.tap(find.text('首次开启并生成恢复码'));
     await tester.pumpAndSettle();
     expect(
@@ -305,7 +325,9 @@ void main() {
   ) async {
     final store = _Store()..throwStorage = true;
     addTearDown(store.dispose);
-    await tester.pumpWidget(_app(CloudSyncScreen(store: store)));
+    await tester.pumpWidget(
+      JournalScope(data: store, child: _app(CloudSyncScreen())),
+    );
     await tester.tap(find.text('首次开启并生成恢复码'));
     await tester.pumpAndSettle();
     expect(store.exportCalls, 0);
@@ -322,7 +344,9 @@ void main() {
   ) async {
     final store = _Store()..newKeyGate = Completer<CloudSyncResult>();
     addTearDown(store.dispose);
-    await tester.pumpWidget(_app(CloudSyncScreen(store: store)));
+    await tester.pumpWidget(
+      JournalScope(data: store, child: _app(CloudSyncScreen())),
+    );
     await tester.tap(find.text('首次开启并生成恢复码'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
@@ -361,7 +385,9 @@ void main() {
         ..nextStatus = CloudSyncStatus.recoveredPending
         ..nextPending = 2;
       addTearDown(store.dispose);
-      await tester.pumpWidget(_app(CloudSyncScreen(store: store)));
+      await tester.pumpWidget(
+        JournalScope(data: store, child: _app(CloudSyncScreen())),
+      );
       final code = CloudSyncRecoveryCode.generate().format();
       await tester.enterText(find.byType(TextField), code);
       await tester.pump();
@@ -380,7 +406,9 @@ void main() {
   ) async {
     final store = _Store()..nextStatus = CloudSyncStatus.vaultNotFound;
     addTearDown(store.dispose);
-    await tester.pumpWidget(_app(CloudSyncScreen(store: store)));
+    await tester.pumpWidget(
+      JournalScope(data: store, child: _app(CloudSyncScreen())),
+    );
     final code = CloudSyncRecoveryCode.generate().format();
     final typed = code.toLowerCase().replaceAll('-', '');
     await tester.enterText(find.byType(TextField), typed);
@@ -388,7 +416,7 @@ void main() {
     await tester.tap(find.text('恢复并同步'));
     await tester.pumpAndSettle();
     expect(store.recoveryCodes.length, 1);
-    expect(store.cloudSyncState.hasRecoveryCode, isFalse);
+    expect(store.cloudSync.cloudSyncState.hasRecoveryCode, isFalse);
     expect(find.textContaining('云端没有与此恢复码匹配的数据'), findsOneWidget);
     expect(find.byType(TextField), findsOneWidget);
     expect(
@@ -418,7 +446,9 @@ void main() {
       () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
           .setMockMethodCallHandler(SystemChannels.platform, null),
     );
-    await tester.pumpWidget(_app(CloudSyncScreen(store: store)));
+    await tester.pumpWidget(
+      JournalScope(data: store, child: _app(CloudSyncScreen())),
+    );
     expect(find.text(_fakeCode), findsNothing);
     expect(store.exportCalls, 0);
 
@@ -455,12 +485,14 @@ void main() {
         ..set(_on)
         ..syncGate = Completer<CloudSyncResult>();
       addTearDown(store.dispose);
-      await tester.pumpWidget(_app(CloudSyncScreen(store: store)));
+      await tester.pumpWidget(
+        JournalScope(data: store, child: _app(CloudSyncScreen())),
+      );
       await tester.tap(find.text('立即同步'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
       expect(store.syncCalls, 1);
-      expect(store.cloudSyncState.isSyncing, isTrue);
+      expect(store.cloudSync.cloudSyncState.isSyncing, isTrue);
       // Sync is in flight (its button shows progress); pause stays available.
       expect(find.text('立即同步'), findsNothing);
       expect(_buttonEnabled(tester, '暂停云同步'), isTrue);
@@ -473,7 +505,7 @@ void main() {
       // The store guard flips enabled at once; the page shows the pause even
       // while the stale sync is still settling. The pause itself has settled,
       // so resume is already available.
-      expect(store.cloudSyncState.enabled, isFalse);
+      expect(store.cloudSync.cloudSyncState.enabled, isFalse);
       expect(find.text('云同步已暂停'), findsOneWidget);
       expect(_buttonEnabled(tester, '继续云同步'), isTrue);
 
@@ -497,7 +529,9 @@ void main() {
       ..set(_on)
       ..pauseGate = Completer<CloudSyncResult>();
     addTearDown(store.dispose);
-    await tester.pumpWidget(_app(CloudSyncScreen(store: store)));
+    await tester.pumpWidget(
+      JournalScope(data: store, child: _app(CloudSyncScreen())),
+    );
     await tester.tap(find.text('暂停云同步'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
@@ -525,13 +559,18 @@ void main() {
   ) async {
     final store = _Store()..set(_on);
     addTearDown(store.dispose);
-    await tester.pumpWidget(_app(CloudSyncScreen(store: store)));
+    await tester.pumpWidget(
+      JournalScope(data: store, child: _app(CloudSyncScreen())),
+    );
     await tester.tap(find.text('暂停云同步'));
     await tester.pumpAndSettle();
     expect(store.pauseCalls, 1);
     expect(store.forgetCalls, 0);
     expect(find.text('云同步已暂停'), findsOneWidget);
-    expect(cloudSyncEntrySummary(store.cloudSyncState), '已暂停，恢复码保留在本机');
+    expect(
+      cloudSyncEntrySummary(store.cloudSync.cloudSyncState),
+      '已暂停，恢复码保留在本机',
+    );
 
     await tester.tap(find.text('继续云同步'));
     await tester.pumpAndSettle();
@@ -557,7 +596,9 @@ void main() {
       ..set(_on)
       ..exportGate = Completer<String?>();
     addTearDown(store.dispose);
-    await tester.pumpWidget(_app(CloudSyncScreen(store: store)));
+    await tester.pumpWidget(
+      JournalScope(data: store, child: _app(CloudSyncScreen())),
+    );
     await tester.tap(find.text('查看 / 复制恢复码'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('查看恢复码'));
@@ -566,7 +607,7 @@ void main() {
     expect(store.exportCalls, 1);
 
     store.activeAccount = 'bob';
-    store.notifyListeners();
+    store.publishForTest();
     await tester.pump();
     store.exportGate!.complete(_fakeCode);
     await tester.pump();
@@ -584,7 +625,9 @@ void main() {
   ) async {
     final store = _Store()..set(_on);
     addTearDown(store.dispose);
-    await tester.pumpWidget(_app(CloudSyncScreen(store: store)));
+    await tester.pumpWidget(
+      JournalScope(data: store, child: _app(CloudSyncScreen())),
+    );
     for (final (status, expected) in [
       (CloudSyncStatus.vaultNotFound, '云端没有与此恢复码匹配的数据'),
       (CloudSyncStatus.authenticationFailed, '恢复码与云端数据不匹配'),
@@ -626,7 +669,9 @@ void main() {
       ..set(_on)
       ..throwStorage = true;
     addTearDown(store.dispose);
-    await tester.pumpWidget(_app(CloudSyncScreen(store: store)));
+    await tester.pumpWidget(
+      JournalScope(data: store, child: _app(CloudSyncScreen())),
+    );
     await tester.tap(find.text('立即同步'));
     await tester.pumpAndSettle();
     expect(find.textContaining('本机同步设置读写失败'), findsOneWidget);
@@ -653,7 +698,9 @@ void main() {
         ),
       );
     addTearDown(store.dispose);
-    await tester.pumpWidget(_app(CloudSyncScreen(store: store)));
+    await tester.pumpWidget(
+      JournalScope(data: store, child: _app(CloudSyncScreen())),
+    );
     await tester.scrollUntilVisible(
       find.textContaining('未同步的删除仍保留在本机'),
       200,
@@ -676,7 +723,10 @@ void main() {
         final store = _Store()..set(initial);
         addTearDown(store.dispose);
         await tester.pumpWidget(
-          _app(CloudSyncScreen(store: store), theme: theme, scale: 1.6),
+          JournalScope(
+            data: store,
+            child: _app(CloudSyncScreen(), theme: theme, scale: 1.6),
+          ),
         );
         await tester.pump();
         for (var step = 0; step < 6; step++) {
@@ -696,10 +746,7 @@ void main() {
     final router = GoRouter(
       initialLocation: '/profile',
       routes: [
-        GoRoute(
-          path: '/profile',
-          builder: (_, __) => ProfileScreen(store: store),
-        ),
+        GoRoute(path: '/profile', builder: (_, __) => ProfileScreen()),
         GoRoute(
           path: '/settings/cloud-sync',
           builder: (_, __) => const Scaffold(body: Text('云同步路由目标')),
@@ -708,9 +755,12 @@ void main() {
     );
     addTearDown(router.dispose);
     await tester.pumpWidget(
-      MaterialApp.router(
-        theme: StudyAssistantTheme.light,
-        routerConfig: router,
+      JournalScope(
+        data: store,
+        child: MaterialApp.router(
+          theme: StudyAssistantTheme.light,
+          routerConfig: router,
+        ),
       ),
     );
     await tester.scrollUntilVisible(find.text('待办云同步'), 400);
@@ -733,7 +783,7 @@ void main() {
     addTearDown(store.dispose);
     await tester.pumpWidget(
       StudyAssistantApp(
-        assignmentStore: store,
+        scope: store,
         notificationService: LocalNotificationService(),
       ),
     );
@@ -744,13 +794,18 @@ void main() {
   });
 }
 
-class _Store extends AssignmentStore {
+class _Store extends TestJournalScope {
   _Store()
-    : super(
+    : super.create(
         sessionStore: SecureSessionStore(),
         notificationService: FakeNotificationService(),
         widgetSnapshotService: FakeWidgetSnapshotService(),
-      );
+      ) {
+    bindOverrides(
+      cloudSync: _CloudSyncFakeView(controllers!.cloudSync, this),
+      session: _CloudSessionFakeView(controllers!.session, this),
+    );
+  }
 
   ManualCloudSyncState _state = _off;
   String activeAccount = 'alice';
@@ -760,28 +815,6 @@ class _Store extends AssignmentStore {
   bool checkpointBackupPresent = false;
   int checkpointClearCalls = 0;
   int cloudDropped = 0, localUnabsorbed = 0;
-  @override
-  bool get hasCloudCheckpointRecoveryBackup => checkpointBackupPresent;
-  @override
-  int get courseworkCloudSyncDropped => cloudDropped;
-  @override
-  int get courseworkCloudSyncUnabsorbed => localUnabsorbed;
-
-  @override
-  String? get cloudCheckpointRecoveryFingerprint =>
-      checkpointBackupPresent ? 'fixture-fingerprint' : null;
-
-  @override
-  Future<bool> clearCloudCheckpointRecoveryBackup(
-    int expectedEpoch,
-    String fingerprint,
-  ) async {
-    expect(fingerprint, 'fixture-fingerprint');
-    checkpointClearCalls++;
-    checkpointBackupPresent = false;
-    notifyListeners();
-    return true;
-  }
 
   CloudSyncStatus nextStatus = CloudSyncStatus.synced;
   int nextPending = 0, nextConflicts = 0, nextDeleteConflicts = 0;
@@ -790,16 +823,9 @@ class _Store extends AssignmentStore {
   final recoveryCodes = <String>[];
   var _keepOffOnFailure = false;
 
-  @override
-  ManualCloudSyncState get cloudSyncState => _state;
-  @override
-  String? get account => activeAccount;
-  @override
-  bool get isAuthenticated => true;
-
   void set(ManualCloudSyncState next) {
     _state = next;
-    notifyListeners();
+    publishForTest();
   }
 
   ManualCloudSyncState _withEnabled(bool enabled, {bool syncing = false}) =>
@@ -832,7 +858,6 @@ class _Store extends AssignmentStore {
     );
     _state = ManualCloudSyncState(
       isConfigured: true,
-      // A failed recovery keeps sync off so the user can fix the code.
       enabled: _keepOffOnFailure ? enabled && recovered : enabled,
       hasRecoveryCode: _keepOffOnFailure ? hasKey && recovered : hasKey,
       isSyncing: false,
@@ -843,66 +868,123 @@ class _Store extends AssignmentStore {
       lastResult: result,
       hasStorageError: false,
     );
-    notifyListeners();
+    publishForTest();
     return result;
   }
 
+  Future<bool> _clearCheckpoint(int expectedEpoch, String fingerprint) async {
+    expect(fingerprint, 'fixture-fingerprint');
+    checkpointClearCalls++;
+    checkpointBackupPresent = false;
+    publishForTest();
+    return true;
+  }
+}
+
+class _CloudSessionFakeView extends DelegatingSessionAuthActions {
+  _CloudSessionFakeView(super.base, this._owner) : super(pulse: _owner.pulse);
+  final _Store _owner;
+
+  @override
+  String? get account => _owner.activeAccount;
+  @override
+  bool get isAuthenticated => true;
+  @override
+  bool get hasCloudCheckpointRecoveryBackup => _owner.checkpointBackupPresent;
+  @override
+  String? get cloudCheckpointRecoveryFingerprint =>
+      _owner.checkpointBackupPresent ? 'fixture-fingerprint' : null;
+  @override
+  Future<bool> clearCloudCheckpointRecoveryBackup(
+    int expectedEpoch,
+    String fingerprint,
+  ) => _owner._clearCheckpoint(expectedEpoch, fingerprint);
+}
+
+class _CloudSyncFakeView extends DelegatingCloudSyncActions {
+  _CloudSyncFakeView(super.base, this._owner) : super(pulse: _owner.pulse);
+  final _Store _owner;
+
+  @override
+  String? get account => _owner.activeAccount;
+  @override
+  bool get isAuthenticated => true;
+  @override
+  ManualCloudSyncState get cloudSyncState => _owner._state;
+  @override
+  bool get hasCloudCheckpointRecoveryBackup => _owner.checkpointBackupPresent;
+  @override
+  int get courseworkCloudSyncDropped => _owner.cloudDropped;
+  @override
+  int get courseworkCloudSyncUnabsorbed => _owner.localUnabsorbed;
+  @override
+  String? get cloudCheckpointRecoveryFingerprint =>
+      _owner.checkpointBackupPresent ? 'fixture-fingerprint' : null;
+  @override
+  Future<bool> clearCloudCheckpointRecoveryBackup(
+    int expectedEpoch,
+    String fingerprint,
+  ) => _owner._clearCheckpoint(expectedEpoch, fingerprint);
+
   @override
   Future<CloudSyncResult> enableCloudSyncWithNewKey() {
-    newKeyCalls++;
-    if (newKeyGate != null) return newKeyGate!.future;
-    return _finish(nextStatus, enabled: true, hasKey: true);
+    _owner.newKeyCalls++;
+    if (_owner.newKeyGate != null) return _owner.newKeyGate!.future;
+    return _owner._finish(_owner.nextStatus, enabled: true, hasKey: true);
   }
 
   @override
   Future<CloudSyncResult> enableCloudSyncWithRecoveryCode(String code) {
-    recoveryCodes.add(code);
-    _keepOffOnFailure = true;
+    _owner.recoveryCodes.add(code);
+    _owner._keepOffOnFailure = true;
     try {
-      return _finish(nextStatus, enabled: true, hasKey: true);
+      return _owner._finish(_owner.nextStatus, enabled: true, hasKey: true);
     } finally {
-      _keepOffOnFailure = false;
+      _owner._keepOffOnFailure = false;
     }
   }
 
   @override
   Future<CloudSyncResult> syncManualEntriesNow() {
-    syncCalls++;
-    if (syncGate != null) {
-      _state = _withEnabled(_state.enabled, syncing: true);
-      notifyListeners();
-      // The late result is delivered raw: the real store's revision guard
-      // would turn it into sessionChanged, but the page must not rely on that.
-      return syncGate!.future;
+    _owner.syncCalls++;
+    if (_owner.syncGate != null) {
+      _owner._state = _owner._withEnabled(_owner._state.enabled, syncing: true);
+      _owner.publishForTest();
+      return _owner.syncGate!.future;
     }
-    return _finish(
-      nextStatus,
-      enabled: _state.enabled,
-      hasKey: _state.hasRecoveryCode,
+    return _owner._finish(
+      _owner.nextStatus,
+      enabled: _owner._state.enabled,
+      hasKey: _owner._state.hasRecoveryCode,
     );
   }
 
   @override
   Future<CloudSyncResult> resumeCloudSync() {
-    resumeCalls++;
-    return _finish(nextStatus, enabled: true, hasKey: _state.hasRecoveryCode);
+    _owner.resumeCalls++;
+    return _owner._finish(
+      _owner.nextStatus,
+      enabled: true,
+      hasKey: _owner._state.hasRecoveryCode,
+    );
   }
 
   @override
   Future<CloudSyncResult> disableCloudSync({bool forgetKey = false}) {
     if (forgetKey) {
-      forgetCalls++;
+      _owner.forgetCalls++;
     } else {
-      pauseCalls++;
+      _owner.pauseCalls++;
     }
-    if (pauseGate != null) {
-      // Like the real store: the guard flips `enabled` at once while the old
-      // sync may still be in flight until its late result is discarded.
-      _state = _withEnabled(false, syncing: _state.isSyncing);
-      notifyListeners();
-      return pauseGate!.future;
+    if (_owner.pauseGate != null) {
+      _owner._state = _owner._withEnabled(
+        false,
+        syncing: _owner._state.isSyncing,
+      );
+      _owner.publishForTest();
+      return _owner.pauseGate!.future;
     }
-    return _finish(
+    return _owner._finish(
       CloudSyncStatus.disabled,
       enabled: false,
       hasKey: !forgetKey,
@@ -911,23 +993,55 @@ class _Store extends AssignmentStore {
 
   @override
   Future<String?> exportCloudSyncRecoveryCode() {
-    exportCalls++;
-    return exportGate?.future ?? Future.value(_fakeCode);
+    _owner.exportCalls++;
+    return _owner.exportGate?.future ?? Future.value(_fakeCode);
   }
 }
 
-class _RouterStore extends AssignmentStore {
+class _RouterStore extends TestJournalScope {
   _RouterStore()
-    : super(
+    : super.create(
         sessionStore: SecureSessionStore(),
         notificationService: LocalNotificationService(),
         widgetSnapshotService: FakeWidgetSnapshotService(),
-      );
+      ) {
+    bindOverrides(
+      session: _RouterSessionView(controllers!.session, pulse: pulse),
+      cloudSync: _RouterCloudView(controllers!.cloudSync, pulse: pulse),
+      home: _RouterHomeView(controllers!.home, pulse: pulse),
+      sync: _RouterSyncView(controllers!.sync, pulse: pulse),
+    );
+  }
+}
 
+class _RouterSessionView extends DelegatingSessionAuthActions {
+  _RouterSessionView(super.base, {super.pulse});
   @override
   bool get isAuthenticated => true;
   @override
   String? get account => 'alice';
+}
+
+class _RouterCloudView extends DelegatingCloudSyncActions {
+  _RouterCloudView(super.base, {super.pulse});
+  @override
+  bool get isAuthenticated => true;
+  @override
+  String? get account => 'alice';
+}
+
+class _RouterHomeView extends DelegatingHomeCourseworkFeed {
+  _RouterHomeView(super.base, {super.pulse});
+  @override
+  bool get isAuthenticated => true;
+  @override
+  String? get account => 'alice';
+}
+
+class _RouterSyncView extends DelegatingSyncStatusFeed {
+  _RouterSyncView(super.base, {super.pulse});
+  @override
+  bool get isAuthenticated => true;
   @override
   Future<bool> runDueAutoSync({DateTime? now}) async => false;
 }

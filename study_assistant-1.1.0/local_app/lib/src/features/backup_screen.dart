@@ -3,14 +3,13 @@ import 'package:flutter/services.dart';
 
 import '../app/journal.dart';
 import 'package:journal_core/journal_core.dart';
-import '../services/assignment_store.dart';
-import '../services/backup_service.dart';
+import '../domain/scope/journal_scope.dart';
 import 'widgets/journal_buttons.dart';
 import 'widgets/journal_grouped_card.dart';
 
 class BackupScreen extends StatefulWidget {
-  const BackupScreen({super.key, required this.store, this.service});
-  final AssignmentStore store;
+  const BackupScreen({super.key, this.session, this.service});
+  final SessionAuthActions? session;
   final BackupService? service;
   @override
   State<BackupScreen> createState() => _BackupScreenState();
@@ -46,24 +45,66 @@ class _BackupScreenState extends State<BackupScreen> {
   int _accountEpoch = 0;
   String? _lastAccount;
   bool _lastAuthenticated = false;
+  SessionAuthActions? _boundSession;
+  Listenable? _boundAuthListenable;
   BackupService get _service => widget.service ?? BackupService();
   bool get _busy => _activeAction != null;
+
+  SessionAuthActions get _sessionActions =>
+      _boundSession ?? widget.session ?? JournalScope.readSessionOf(context);
+
+  void _bindSession(SessionAuthActions next, {required bool initial}) {
+    if (identical(_boundSession, next)) return;
+    _boundAuthListenable?.removeListener(_storeChanged);
+    _boundSession = next;
+    _boundAuthListenable = next.authListenable;
+    _boundAuthListenable!.addListener(_storeChanged);
+    if (initial) {
+      _lastAccount = next.account;
+      _lastAuthenticated = next.isAuthenticated;
+    } else {
+      _storeChanged();
+    }
+  }
 
   @override
   void initState() {
     super.initState();
-    _lastAccount = widget.store.account;
-    _lastAuthenticated = widget.store.isAuthenticated;
-    widget.store.addListener(_storeChanged);
+    _bindSession(
+      widget.session ?? JournalScope.readSessionOf(context),
+      initial: true,
+    );
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _bindSession(
+      widget.session ?? JournalScope.sessionOf(context),
+      initial: false,
+    );
+  }
+
+  @override
+  void didUpdateWidget(covariant BackupScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.session != widget.session) {
+      _bindSession(
+        widget.session ?? JournalScope.readSessionOf(context),
+        initial: false,
+      );
+    }
   }
 
   void _storeChanged() {
-    if (_lastAccount == widget.store.account &&
-        _lastAuthenticated == widget.store.isAuthenticated) {
+    final session = _boundSession;
+    if (session == null) return;
+    if (_lastAccount == session.account &&
+        _lastAuthenticated == session.isAuthenticated) {
       return;
     }
-    _lastAccount = widget.store.account;
-    _lastAuthenticated = widget.store.isAuthenticated;
+    _lastAccount = session.account;
+    _lastAuthenticated = session.isAuthenticated;
     _accountEpoch++;
     if (mounted) {
       setState(() {
@@ -74,8 +115,9 @@ class _BackupScreenState extends State<BackupScreen> {
   }
 
   String _account() {
-    final account = widget.store.account;
-    if (!widget.store.isAuthenticated || account == null || account.isEmpty) {
+    final session = _sessionActions;
+    final account = session.account;
+    if (!session.isAuthenticated || account == null || account.isEmpty) {
       throw StateError('请先登录要备份或恢复的账号');
     }
     return account;
@@ -124,10 +166,9 @@ class _BackupScreenState extends State<BackupScreen> {
     if (password.trim().length < 8 || password != _confirmation.text) {
       throw ArgumentError('口令至少8个非首尾空白字符，并在确认栏输入相同口令');
     }
-    final snapshot = await widget.store.repository.createBackupSnapshot(
-      account,
-    );
-    if (widget.store.recoveryWarning != null) {
+    final session = _sessionActions;
+    final snapshot = await session.createBackupSnapshot(account);
+    if (session.recoveryWarning != null) {
       throw StateError('检测到本机数据恢复警告，当前数据不完整，已阻止导出。原始损坏数据仍保留在本机。');
     }
     final envelope = await _service.encrypt(snapshot, password);
@@ -166,7 +207,7 @@ class _BackupScreenState extends State<BackupScreen> {
         snapshot.owner != BackupSnapshot.ownerFor(account)) {
       throw StateError('此备份不属于当前账号，请切换到备份所属账号后重试');
     }
-    await widget.store.repository.validateBackupOwner(snapshot, account);
+    await _sessionActions.validateBackupOwner(snapshot, account);
     if (mounted && _accountEpoch == epoch) {
       setState(() {
         _preview = snapshot;
@@ -210,7 +251,7 @@ class _BackupScreenState extends State<BackupScreen> {
         DateTime.now().difference(_previewAt!) > const Duration(minutes: 10)) {
       throw StateError('预览已失效，请重新选择备份文件');
     }
-    if (!await widget.store.restoreLocalBackup(snapshot)) {
+    if (!await _sessionActions.restoreLocalBackup(snapshot)) {
       throw StateError('恢复未完成，请检查当前账号后重试');
     }
     if (mounted) {
@@ -225,7 +266,7 @@ class _BackupScreenState extends State<BackupScreen> {
 
   @override
   void dispose() {
-    widget.store.removeListener(_storeChanged);
+    _boundAuthListenable?.removeListener(_storeChanged);
     _password.dispose();
     _confirmation.dispose();
     super.dispose();

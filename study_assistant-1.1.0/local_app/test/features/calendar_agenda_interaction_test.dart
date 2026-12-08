@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:study_assistant_mobile/src/local/local_assignment_repository.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:study_assistant_mobile/src/app/app_shell.dart';
@@ -38,7 +39,7 @@ void main() {
       for (final dark in [false, true]) {
         TestStorageSeeder.autoSyncDisabled();
         TestStorageSeeder.seedSecureStorage();
-        final store = JournalTestHarness.createStore(
+        final store = JournalTestHarness.createControllers(
           sessionStore: FakeSecureSessionStore(
             account: 'student-cal-m5',
             password: 'secret',
@@ -50,85 +51,86 @@ void main() {
         );
         addTearDown(store.dispose);
         await store.restoreSession();
-        await store.repository.mergeAndSave([
-          // Day 10: overdue homework -> dot MUST remain accent blue, never berry red
-          Assignment(
-            id: 'cx:work:1:1:overdue',
-            courseName: '软件工程',
-            title: '逾期作业',
-            deadlineAt: DateTime.utc(2026, 11, 10, 6, 0),
-            deadlineTrusted: true,
-            requirementsText: '',
-            status: 'pending',
-            lastSyncedAt: now,
-          ),
-          // Day 20: 1 homework + 1 official exam
-          Assignment(
-            id: 'cx:work:1:1:d20w',
-            courseName: '操作系统',
-            title: '实验报告',
-            deadlineAt: DateTime.utc(2026, 11, 20, 6, 0),
-            deadlineTrusted: true,
-            requirementsText: '',
-            status: 'pending',
-            lastSyncedAt: now,
-          ),
-          Assignment(
-            id: 'cx:exam:1:1:d20e',
-            source: AssignmentSource.exam,
-            courseName: '操作系统',
-            title: '期中考试',
-            deadlineAt: null,
-            requirementsText: '',
-            status: 'unknown',
-            exam: ExamInfo(
-              examId: 'd20e',
-              courseId: '1',
-              clazzId: '1',
-              startAt: DateTime.utc(2026, 11, 20, 2, 0),
-              endAt: DateTime.utc(2026, 11, 20, 4, 0),
-              startTrusted: true,
-              endTrusted: true,
-              lifecycle: 'scheduled',
-            ),
-            lastSyncedAt: now,
-          ),
-          // Day 22: 3 homeworks + 1 exam (4 events + 1 manual todo = 5 events -> 3 typed dots + '+')
-          for (var i = 1; i <= 3; i++)
-            Assignment(
-              id: 'cx:work:1:1:d22w$i',
-              courseName: '编译原理',
-              title: '作业$i',
-              deadlineAt: DateTime.utc(2026, 11, 22, 6, 0),
-              deadlineTrusted: true,
-              requirementsText: '',
-              status: 'pending',
-              lastSyncedAt: now,
-            ),
-          Assignment(
-            id: 'cx:exam:1:1:d22e',
-            source: AssignmentSource.exam,
-            courseName: '编译原理',
-            title: '随堂考试',
-            deadlineAt: null,
-            requirementsText: '',
-            status: 'unknown',
-            exam: ExamInfo(
-              examId: 'd22e',
-              courseId: '1',
-              clazzId: '1',
-              startAt: DateTime.utc(2026, 11, 22, 3, 0),
-              endAt: DateTime.utc(2026, 11, 22, 4, 0),
-              startTrusted: true,
-              endTrusted: true,
-              lifecycle: 'scheduled',
-            ),
-            lastSyncedAt: now,
-          ),
-        ]);
+        await (store.accountSessionRepository as LocalAssignmentRepository)
+            .mergeAndSave([
+              // Day 10: overdue homework -> dot MUST remain accent blue, never berry red
+              Assignment(
+                id: 'cx:work:1:1:overdue',
+                courseName: '软件工程',
+                title: '逾期作业',
+                deadlineAt: DateTime.utc(2026, 11, 10, 6, 0),
+                deadlineTrusted: true,
+                requirementsText: '',
+                status: 'pending',
+                lastSyncedAt: now,
+              ),
+              // Day 20: 1 homework + 1 official exam
+              Assignment(
+                id: 'cx:work:1:1:d20w',
+                courseName: '操作系统',
+                title: '实验报告',
+                deadlineAt: DateTime.utc(2026, 11, 20, 6, 0),
+                deadlineTrusted: true,
+                requirementsText: '',
+                status: 'pending',
+                lastSyncedAt: now,
+              ),
+              Assignment(
+                id: 'cx:exam:1:1:d20e',
+                source: AssignmentSource.exam,
+                courseName: '操作系统',
+                title: '期中考试',
+                deadlineAt: null,
+                requirementsText: '',
+                status: 'unknown',
+                exam: ExamInfo(
+                  examId: 'd20e',
+                  courseId: '1',
+                  clazzId: '1',
+                  startAt: DateTime.utc(2026, 11, 20, 2, 0),
+                  endAt: DateTime.utc(2026, 11, 20, 4, 0),
+                  startTrusted: true,
+                  endTrusted: true,
+                  lifecycle: 'scheduled',
+                ),
+                lastSyncedAt: now,
+              ),
+              // Day 22: 3 homeworks + 1 exam (4 events + 1 manual todo = 5 events -> 3 typed dots + '+')
+              for (var i = 1; i <= 3; i++)
+                Assignment(
+                  id: 'cx:work:1:1:d22w$i',
+                  courseName: '编译原理',
+                  title: '作业$i',
+                  deadlineAt: DateTime.utc(2026, 11, 22, 6, 0),
+                  deadlineTrusted: true,
+                  requirementsText: '',
+                  status: 'pending',
+                  lastSyncedAt: now,
+                ),
+              Assignment(
+                id: 'cx:exam:1:1:d22e',
+                source: AssignmentSource.exam,
+                courseName: '编译原理',
+                title: '随堂考试',
+                deadlineAt: null,
+                requirementsText: '',
+                status: 'unknown',
+                exam: ExamInfo(
+                  examId: 'd22e',
+                  courseId: '1',
+                  clazzId: '1',
+                  startAt: DateTime.utc(2026, 11, 22, 3, 0),
+                  endAt: DateTime.utc(2026, 11, 22, 4, 0),
+                  startTrusted: true,
+                  endTrusted: true,
+                  lifecycle: 'scheduled',
+                ),
+                lastSyncedAt: now,
+              ),
+            ]);
         await store.restoreSession();
         // Add manual todo on Day 20 and Day 22 + manual exam on Day 24
-        await store.saveNotebook(
+        await store.notebook.saveNotebook(
           (_) => StudyNotebook(
             entries: [
               ManualEntry(
@@ -151,25 +153,29 @@ void main() {
               ),
             ],
           ),
-          store.accountEpoch,
+          store.session.accountEpoch,
         );
 
         final palette = dark ? JournalPalette.dark : JournalPalette.light;
 
         await tester.pumpWidget(
-          MaterialApp(
-            theme: dark ? StudyAssistantTheme.dark : StudyAssistantTheme.light,
-            builder: (context, child) => MediaQuery(
-              data: MediaQuery.of(
-                context,
-              ).copyWith(textScaler: const TextScaler.linear(2.0)),
-              child: child!,
-            ),
-            home: Scaffold(
-              body: CalendarScreen(
-                key: ValueKey('cal-$dark'),
-                store: store,
-                clock: () => now,
+          JournalScope(
+            data: store,
+            child: MaterialApp(
+              theme: dark
+                  ? StudyAssistantTheme.dark
+                  : StudyAssistantTheme.light,
+              builder: (context, child) => MediaQuery(
+                data: MediaQuery.of(
+                  context,
+                ).copyWith(textScaler: const TextScaler.linear(2.0)),
+                child: child!,
+              ),
+              home: Scaffold(
+                body: CalendarScreen(
+                  key: ValueKey('cal-$dark'),
+                  clock: () => now,
+                ),
               ),
             ),
           ),

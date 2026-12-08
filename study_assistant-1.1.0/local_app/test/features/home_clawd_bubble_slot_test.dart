@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:study_assistant_mobile/src/local/local_assignment_repository.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/date_symbol_data_local.dart';
@@ -9,8 +10,7 @@ import 'package:study_assistant_mobile/src/features/widgets/clawd_title_stage.da
 import 'package:study_assistant_mobile/src/features/widgets/home_list_sections.dart';
 import 'package:study_assistant_mobile/src/features/widgets/journal_sliver_header.dart';
 import 'package:journal_core/journal_core.dart';
-import 'package:study_assistant_mobile/src/services/assignment_store.dart';
-import 'package:study_assistant_mobile/src/services/clawd_companion_controller.dart';
+import 'package:study_assistant_mobile/src/app/clawd_companion_controller.dart';
 import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
 import 'package:study_assistant_mobile/src/services/widget_snapshot_service.dart';
 
@@ -95,7 +95,7 @@ Assignment _exam(
   ),
 );
 
-Future<AssignmentStore> _createStore({
+Future<JournalControllers> _createStore({
   required DateTime now,
   List<Assignment> assignments = const [],
   List<DailyPlanItem> plans = const [],
@@ -104,7 +104,7 @@ Future<AssignmentStore> _createStore({
 }) async {
   TestStorageSeeder.autoSyncDisabled();
   TestStorageSeeder.seedSecureStorage();
-  final store = JournalTestHarness.createStore(
+  final store = JournalTestHarness.createControllers(
     sessionStore: _Session(),
     notificationService: FakeNotificationService(),
     widgetSnapshotService: _Snapshot(),
@@ -112,23 +112,28 @@ Future<AssignmentStore> _createStore({
   );
   await store.restoreSession();
   if (assignments.isNotEmpty) {
-    await store.repository.mergeAndSave(assignments);
+    await (store.accountSessionRepository as LocalAssignmentRepository)
+        .mergeAndSave(assignments);
     await store.restoreSession();
   }
   if (plans.isNotEmpty) {
-    await store.savePersonal((w) => w.withPlans(plans), store.accountEpoch);
+    await store.notebook.savePersonal(
+      (w) => w.withPlans(plans),
+      store.session.accountEpoch,
+    );
   }
   if (includeInitialSyncReport) {
-    store.syncReport =
-        syncReport ??
-        SyncReport(phase: SyncPhase.success, lastDataSuccessAt: now);
-    store.notifyListeners();
+    store.replaceSyncReportForTest(
+      syncReport ??
+          SyncReport(phase: SyncPhase.success, lastDataSuccessAt: now),
+    );
+    store.publishForTest();
   }
   return store;
 }
 
 GoRouter _buildRouter(
-  AssignmentStore store, {
+  JournalControllers store, {
   required DateTime Function() clock,
   String initialLocation = '/assignments',
   ValueChanged<ClawdPageContextSnapshot>? onClawdBubbleTap,
@@ -137,7 +142,7 @@ GoRouter _buildRouter(
   routes: [
     ShellRoute(
       builder: (_, __, child) => AppShell(
-        assignmentStore: store,
+        scope: store,
         clock: clock,
         onClawdBubbleTap: onClawdBubbleTap,
         child: child,
@@ -145,7 +150,7 @@ GoRouter _buildRouter(
       routes: [
         GoRoute(
           path: '/assignments',
-          builder: (_, __) => AssignmentListScreen(store: store, clock: clock),
+          builder: (_, __) => AssignmentListScreen(clock: clock),
         ),
         GoRoute(
           path: '/plan',
@@ -269,10 +274,13 @@ void main() {
             addTearDown(tester.view.reset);
 
             await tester.pumpWidget(
-              MaterialApp.router(
-                theme: theme,
-                themeAnimationDuration: Duration.zero,
-                routerConfig: router,
+              JournalScope(
+                data: store,
+                child: MaterialApp.router(
+                  theme: theme,
+                  themeAnimationDuration: Duration.zero,
+                  routerConfig: router,
+                ),
               ),
             );
             await tester.pumpAndSettle();
@@ -376,9 +384,12 @@ void main() {
         addTearDown(router.dispose);
 
         await tester.pumpWidget(
-          MaterialApp.router(
-            theme: StudyAssistantTheme.light,
-            routerConfig: router,
+          JournalScope(
+            data: store,
+            child: MaterialApp.router(
+              theme: StudyAssistantTheme.light,
+              routerConfig: router,
+            ),
           ),
         );
         await tester.pumpAndSettle();
@@ -501,9 +512,12 @@ void main() {
         addTearDown(router.dispose);
 
         await tester.pumpWidget(
-          MaterialApp.router(
-            theme: StudyAssistantTheme.light,
-            routerConfig: router,
+          JournalScope(
+            data: store,
+            child: MaterialApp.router(
+              theme: StudyAssistantTheme.light,
+              routerConfig: router,
+            ),
           ),
         );
         await tester.pumpAndSettle();
@@ -535,9 +549,12 @@ void main() {
         );
         addTearDown(recoveryRouter.dispose);
         await tester.pumpWidget(
-          MaterialApp.router(
-            theme: StudyAssistantTheme.light,
-            routerConfig: recoveryRouter,
+          JournalScope(
+            data: store,
+            child: MaterialApp.router(
+              theme: StudyAssistantTheme.light,
+              routerConfig: recoveryRouter,
+            ),
           ),
         );
         await tester.pumpAndSettle();
@@ -579,9 +596,12 @@ void main() {
         addTearDown(router.dispose);
 
         await tester.pumpWidget(
-          MaterialApp.router(
-            theme: StudyAssistantTheme.light,
-            routerConfig: router,
+          JournalScope(
+            data: store,
+            child: MaterialApp.router(
+              theme: StudyAssistantTheme.light,
+              routerConfig: router,
+            ),
           ),
         );
         await tester.pumpAndSettle();
@@ -666,14 +686,17 @@ void main() {
         addTearDown(router.dispose);
 
         await tester.pumpWidget(
-          MaterialApp.router(
-            theme: StudyAssistantTheme.light,
-            routerConfig: router,
-            builder: (context, child) => MediaQuery(
-              data: MediaQuery.of(
-                context,
-              ).copyWith(textScaler: const TextScaler.linear(1.3)),
-              child: child!,
+          JournalScope(
+            data: store,
+            child: MaterialApp.router(
+              theme: StudyAssistantTheme.light,
+              routerConfig: router,
+              builder: (context, child) => MediaQuery(
+                data: MediaQuery.of(
+                  context,
+                ).copyWith(textScaler: const TextScaler.linear(1.3)),
+                child: child!,
+              ),
             ),
           ),
         );
@@ -731,14 +754,17 @@ void main() {
           addTearDown(router.dispose);
 
           await tester.pumpWidget(
-            MaterialApp.router(
-              theme: StudyAssistantTheme.light,
-              routerConfig: router,
-              builder: (context, child) => MediaQuery(
-                data: MediaQuery.of(
-                  context,
-                ).copyWith(textScaler: TextScaler.linear(scale)),
-                child: child!,
+            JournalScope(
+              data: store,
+              child: MaterialApp.router(
+                theme: StudyAssistantTheme.light,
+                routerConfig: router,
+                builder: (context, child) => MediaQuery(
+                  data: MediaQuery.of(
+                    context,
+                  ).copyWith(textScaler: TextScaler.linear(scale)),
+                  child: child!,
+                ),
               ),
             ),
           );
@@ -850,14 +876,17 @@ void main() {
         addTearDown(router.dispose);
 
         await tester.pumpWidget(
-          MaterialApp.router(
-            theme: StudyAssistantTheme.light,
-            routerConfig: router,
-            builder: (context, child) => MediaQuery(
-              data: MediaQuery.of(
-                context,
-              ).copyWith(textScaler: const TextScaler.linear(2.0)),
-              child: child!,
+          JournalScope(
+            data: store,
+            child: MaterialApp.router(
+              theme: StudyAssistantTheme.light,
+              routerConfig: router,
+              builder: (context, child) => MediaQuery(
+                data: MediaQuery.of(
+                  context,
+                ).copyWith(textScaler: const TextScaler.linear(2.0)),
+                child: child!,
+              ),
             ),
           ),
         );
@@ -929,9 +958,12 @@ void main() {
         addTearDown(router.dispose);
 
         await tester.pumpWidget(
-          MaterialApp.router(
-            theme: StudyAssistantTheme.light,
-            routerConfig: router,
+          JournalScope(
+            data: store,
+            child: MaterialApp.router(
+              theme: StudyAssistantTheme.light,
+              routerConfig: router,
+            ),
           ),
         );
         await tester.pumpAndSettle();
@@ -983,14 +1015,17 @@ void main() {
 
         // Large-text sticky (showSliverBuddy == false): bubble hides silently ("看不见 Clawd 就不说话").
         await tester.pumpWidget(
-          MaterialApp.router(
-            theme: StudyAssistantTheme.light,
-            routerConfig: router,
-            builder: (context, child) => MediaQuery(
-              data: MediaQuery.of(
-                context,
-              ).copyWith(textScaler: const TextScaler.linear(1.5)),
-              child: child!,
+          JournalScope(
+            data: store,
+            child: MaterialApp.router(
+              theme: StudyAssistantTheme.light,
+              routerConfig: router,
+              builder: (context, child) => MediaQuery(
+                data: MediaQuery.of(
+                  context,
+                ).copyWith(textScaler: const TextScaler.linear(1.5)),
+                child: child!,
+              ),
             ),
           ),
         );
@@ -1030,9 +1065,12 @@ void main() {
         addTearDown(router.dispose);
 
         await tester.pumpWidget(
-          MaterialApp.router(
-            theme: StudyAssistantTheme.light,
-            routerConfig: router,
+          JournalScope(
+            data: store,
+            child: MaterialApp.router(
+              theme: StudyAssistantTheme.light,
+              routerConfig: router,
+            ),
           ),
         );
         await tester.pumpAndSettle();
@@ -1188,9 +1226,12 @@ void main() {
         addTearDown(router.dispose);
 
         await tester.pumpWidget(
-          MaterialApp.router(
-            theme: StudyAssistantTheme.light,
-            routerConfig: router,
+          JournalScope(
+            data: store,
+            child: MaterialApp.router(
+              theme: StudyAssistantTheme.light,
+              routerConfig: router,
+            ),
           ),
         );
         await tester.pump();
@@ -1241,9 +1282,12 @@ void main() {
         addTearDown(router.dispose);
 
         await tester.pumpWidget(
-          MaterialApp.router(
-            theme: StudyAssistantTheme.light,
-            routerConfig: router,
+          JournalScope(
+            data: store,
+            child: MaterialApp.router(
+              theme: StudyAssistantTheme.light,
+              routerConfig: router,
+            ),
           ),
         );
         await tester.pump();

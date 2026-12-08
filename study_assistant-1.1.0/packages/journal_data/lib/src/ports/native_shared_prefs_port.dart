@@ -5,5 +5,7 @@
 /// storage before consuming and removing the message so cold-start click
 /// diagnostics written by Android native code are never missed.
 abstract interface class NativeSharedPrefsPort {
-  Future<String?> consumeNotificationClickMissingMessage();
+  Future<String?> consumeNotificationClickMissingMessage({
+    void Function(String message)? onMessageRead,
+  });
 }

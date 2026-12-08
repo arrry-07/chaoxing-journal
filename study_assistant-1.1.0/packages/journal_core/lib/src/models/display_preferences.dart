@@ -145,4 +145,29 @@ class DisplayPreferences {
     if (dayDiff == 2) return '后天';
     return '剩余$dayDiff天';
   }
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is DisplayPreferences &&
+          other.compact == compact &&
+          other.countdown == countdown &&
+          other.widgetRange == widgetRange &&
+          other.themeMode == themeMode &&
+          other.soundEnabled == soundEnabled &&
+          other.hapticsEnabled == hapticsEnabled &&
+          other.clawdVisibility == clawdVisibility &&
+          other.fontChoice == fontChoice;
+
+  @override
+  int get hashCode => Object.hash(
+    compact,
+    countdown,
+    widgetRange,
+    themeMode,
+    soundEnabled,
+    hapticsEnabled,
+    clawdVisibility,
+    fontChoice,
+  );
 }

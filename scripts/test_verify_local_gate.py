@@ -256,7 +256,7 @@ class VerifyLocalGateTests(unittest.TestCase):
         self.assertEqual(local_cwd, app_dir)
         self.assertEqual(
             local_cmd,
-            ["dart", "analyze", "--fatal-infos", "lib", "test", "tool"],
+            ["dart", "analyze", "--fatal-infos", "lib", "test", "tool", "pigeons"],
         )
 
 

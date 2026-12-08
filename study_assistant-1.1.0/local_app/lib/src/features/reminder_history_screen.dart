@@ -5,7 +5,7 @@ import 'package:intl/intl.dart';
 import '../app/journal.dart';
 import '../app/journal_motion.dart';
 import 'package:journal_core/journal_core.dart';
-import '../services/assignment_store.dart';
+import '../domain/scope/journal_scope.dart';
 import 'widgets/journal_grouped_card.dart';
 import 'widgets/journal_sliver_grouped_card.dart';
 
@@ -79,9 +79,9 @@ const reminderReasonLabels = <String, String>{
 };
 
 class ReminderHistoryScreen extends StatefulWidget {
-  const ReminderHistoryScreen({super.key, required this.store});
+  const ReminderHistoryScreen({super.key, this.reminders});
 
-  final AssignmentStore store;
+  final ReminderSettingsActions? reminders;
 
   @override
   State<ReminderHistoryScreen> createState() => _ReminderHistoryScreenState();
@@ -102,28 +102,72 @@ class _ReminderHistoryScreenState extends State<ReminderHistoryScreen> {
   int _nativeEpoch = 0;
   int _historyGeneration = 0;
 
+  ReminderSettingsActions? _boundReminders;
+  Listenable? _boundListenable;
+
+  ReminderSettingsActions get _reminders =>
+      _boundReminders ??
+      widget.reminders ??
+      JournalScope.readRemindersOf(context);
+
   (String?, int, int, int) _currentIdentity() => (
-    widget.store.accountHash,
-    widget.store.accountEpoch,
-    widget.store.nativeSessionEpoch,
-    widget.store.reminderHistoryGeneration,
+    _reminders.accountHash,
+    _reminders.accountEpoch,
+    _reminders.nativeSessionEpoch,
+    _reminders.reminderHistoryGeneration,
   );
+
+  void _bindReminders(ReminderSettingsActions next, {required bool initial}) {
+    if (identical(_boundReminders, next)) return;
+    _boundListenable?.removeListener(_handleStoreChanged);
+    _boundReminders = next;
+    _boundListenable = next.listenable;
+    if (initial) {
+      final id = _currentIdentity();
+      _accountHash = id.$1;
+      _accountEpoch = id.$2;
+      _nativeEpoch = id.$3;
+      _historyGeneration = id.$4;
+    }
+    _boundListenable!.addListener(_handleStoreChanged);
+    if (!initial) {
+      _handleStoreChanged();
+    }
+  }
 
   @override
   void initState() {
     super.initState();
-    final id = _currentIdentity();
-    _accountHash = id.$1;
-    _accountEpoch = id.$2;
-    _nativeEpoch = id.$3;
-    _historyGeneration = id.$4;
-    widget.store.addListener(_handleStoreChanged);
+    _bindReminders(
+      widget.reminders ?? JournalScope.readRemindersOf(context),
+      initial: true,
+    );
     _load(reset: true);
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _bindReminders(
+      widget.reminders ?? JournalScope.remindersOf(context),
+      initial: false,
+    );
+  }
+
+  @override
+  void didUpdateWidget(covariant ReminderHistoryScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.reminders, widget.reminders)) {
+      _bindReminders(
+        widget.reminders ?? JournalScope.readRemindersOf(context),
+        initial: false,
+      );
+    }
+  }
+
+  @override
   void dispose() {
-    widget.store.removeListener(_handleStoreChanged);
+    _boundListenable?.removeListener(_handleStoreChanged);
     super.dispose();
   }
 
@@ -158,7 +202,7 @@ class _ReminderHistoryScreenState extends State<ReminderHistoryScreen> {
       if (reset) _error = null;
     });
     try {
-      final page = await widget.store.loadReminderHistory(
+      final page = await _reminders.loadReminderHistory(
         snapshotMaxId: reset ? null : _snapshotMaxId,
         beforeId: reset ? null : _nextBeforeId,
         category: _category,
@@ -251,7 +295,7 @@ class _ReminderHistoryScreenState extends State<ReminderHistoryScreen> {
     if (id == null) {
       return item.subjectKind == 'account' ? '后台提醒检查' : '本机提醒';
     }
-    final assignment = widget.store.courseworkGroupFor(id)?.primary;
+    final assignment = _reminders.courseworkGroupFor(id)?.primary;
     if (assignment != null) {
       return [
         if (assignment.courseName.trim().isNotEmpty)
@@ -260,7 +304,7 @@ class _ReminderHistoryScreenState extends State<ReminderHistoryScreen> {
       ].join(' · ');
     }
     if (item.subjectKind == 'manual') {
-      final entry = widget.store.notebook.entries.where(
+      final entry = _reminders.notebook.entries.where(
         (entry) => entry.id == id,
       );
       if (entry.isNotEmpty) return entry.first.title;

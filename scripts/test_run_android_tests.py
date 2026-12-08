@@ -27,9 +27,12 @@ class AndroidTestRunnerTests(unittest.TestCase):
     def test_repository_manifest_covers_all_instrumentation_classes(self) -> None:
         batches = runner.verify_batch_manifest(runner.default_android_test_dir())
         self.assertEqual(4, len(batches))
-        self.assertEqual(22, sum(len(classes) for classes in batches.values()))
+        self.assertEqual(23, sum(len(classes) for classes in batches.values()))
         self.assertIn("AssignmentNotificationPublisherTest", batches[
             "batch1_channel_and_fresh_install"
+        ])
+        self.assertIn("FlutterCheckWorkerClaimLifecycleTest", batches[
+            "batch2_reminder_and_background"
         ])
         self.assertEqual(
             ("ReminderApiMatrixTest",),

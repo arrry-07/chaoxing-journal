@@ -3,11 +3,11 @@ package com.example.studyassistant
 import android.content.Context
 import android.system.Os
 import android.system.OsConstants
+import com.example.studyassistant.pigeon.CloudSyncKeysHostApi
+import com.example.studyassistant.pigeon.FlutterError
 import com.google.crypto.tink.Aead
 import com.google.crypto.tink.integration.android.AndroidKeystoreKmsClient
 import io.flutter.plugin.common.BinaryMessenger
-import io.flutter.plugin.common.MethodChannel
-import io.flutter.plugin.common.StandardMethodCodec
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
@@ -97,44 +97,37 @@ internal class CloudSyncKeyStore(
                     },
                 )
             }
-            val channel = MethodChannel(
+            CloudSyncKeysHostApi.setUp(
                 messenger,
-                PlatformChannels.CLOUD_SYNC_KEYS,
-                StandardMethodCodec.INSTANCE,
-                messenger.makeBackgroundTaskQueue(),
-            )
-            channel.setMethodCallHandler { call, result ->
-                try {
-                    // The foreground and reminder engines share this store in one process.
-                    val response = synchronized(storeLock) {
-                        when (call.method) {
-                            "read" -> store.read(requireNotNull(call.argument<String>("slot")))
-                            "write" -> {
-                                store.write(
-                                    requireNotNull(call.argument<String>("slot")),
-                                    requireNotNull(call.argument<ByteArray>("key")),
-                                )
-                                true
-                            }
-                            "delete" -> {
-                                store.delete(requireNotNull(call.argument<String>("slot")))
-                                true
-                            }
-                            "clear" -> {
-                                store.clear()
-                                true
-                            }
-                            else -> {
-                                result.notImplemented()
-                                return@setMethodCallHandler
-                            }
-                        }
+                object : CloudSyncKeysHostApi {
+                    override fun read(slot: String): ByteArray? = executeLocked {
+                        store.read(slot)
                     }
-                    result.success(response)
-                } catch (_: Exception) {
-                    result.error("cloud_sync_key_storage_failed", null, null)
-                }
-            }
+
+                    override fun write(slot: String, key: ByteArray): Boolean = executeLocked {
+                        store.write(slot, key)
+                        true
+                    }
+
+                    override fun delete(slot: String): Boolean = executeLocked {
+                        store.delete(slot)
+                        true
+                    }
+
+                    override fun clear(): Boolean = executeLocked {
+                        store.clear()
+                        true
+                    }
+                },
+            )
         }
+
+        private inline fun <T> executeLocked(block: () -> T): T =
+            try {
+                // The foreground and reminder engines share this store in one process.
+                synchronized(storeLock, block)
+            } catch (_: Exception) {
+                throw FlutterError("cloud_sync_key_storage_failed", null, null)
+            }
     }
 }

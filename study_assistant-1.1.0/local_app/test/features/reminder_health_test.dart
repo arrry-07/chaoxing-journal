@@ -15,11 +15,10 @@ import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_local_notifications_platform_interface/flutter_local_notifications_platform_interface.dart';
 import 'package:study_assistant_mobile/src/services/local_notification_service.dart';
 import 'package:study_assistant_mobile/src/features/reminder_settings_screen.dart';
-import 'package:study_assistant_mobile/src/services/permission_settings_service.dart';
-import 'package:study_assistant_mobile/src/services/assignment_store.dart';
 import 'package:study_assistant_mobile/src/services/background_reminder_gateway.dart';
 import 'package:study_assistant_mobile/src/local/local_assignment_repository.dart';
 
+import '../support/pigeon_test_helper.dart';
 import '../support/test_assembler.dart';
 
 class _HealthPermissionSettingsService extends PermissionSettingsService {
@@ -136,10 +135,10 @@ class _HealthGateway extends BackgroundReminderGateway {
   }
 }
 
-AssignmentStore _nativeHealthStore(
+JournalControllers _nativeHealthStore(
   LocalNotificationService notifications,
   BackgroundReminderGateway gateway,
-) => JournalTestHarness.createStore(
+) => JournalTestHarness.createControllers(
   sessionStore: f.Session(),
   notificationService: notifications,
   widgetSnapshotService: f.WidgetService(),
@@ -168,9 +167,8 @@ class _FlakyHealthNotifications extends f.Notifications {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   const channel = MethodChannel('dexterous.com/flutter/local_notifications');
-  const permissionsChannel = MethodChannel('study_assistant/permissions');
   final calls = <MethodCall>[];
-  final permissionCalls = <MethodCall>[];
+  final permissionCalls = <String>[];
   setUp(() {
     TestStorageSeeder.empty();
     debugDefaultTargetPlatformOverride = TargetPlatform.android;
@@ -217,19 +215,20 @@ void main() {
               return true;
           }
         });
-    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(permissionsChannel, (call) async {
-          permissionCalls.add(call);
-          if (call.method == 'getAndroidSdkInt') return 35;
-          return false;
-        });
+    PigeonMockRegistry.mockPermissions((method, _) {
+      permissionCalls.add(method);
+      if (method == 'getAndroidSdkInt') return 35;
+      if (method == 'inspectNotificationHealthDetails') {
+        throw MissingPluginException('unmocked');
+      }
+      return false;
+    });
   });
   tearDown(() {
     debugDefaultTargetPlatformOverride = null;
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(channel, null);
-    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(permissionsChannel, null);
+    PigeonMockRegistry.mockPermissions(null);
   });
   test(
     'privacy tightening cancels existing app reminders before replanning',
@@ -1065,12 +1064,14 @@ void main() {
             if (call.method == 'getNotificationChannels') return [];
             return true;
           });
-      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-          .setMockMethodCallHandler(permissionsChannel, (call) async {
-            permissionCalls.add(call);
-            if (call.method == 'getAndroidSdkInt') return 25;
-            return false;
-          });
+      PigeonMockRegistry.mockPermissions((method, _) {
+        permissionCalls.add(method);
+        if (method == 'getAndroidSdkInt') return 25;
+        if (method == 'inspectNotificationHealthDetails') {
+          throw MissingPluginException('unmocked');
+        }
+        return false;
+      });
       final health = await LocalNotificationService().inspectHealth();
       expect(
         health.assignmentChannel?.status,
@@ -1097,12 +1098,14 @@ void main() {
             if (call.method == 'pendingNotificationRequests') return [];
             return true;
           });
-      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-          .setMockMethodCallHandler(permissionsChannel, (call) async {
-            permissionCalls.add(call);
-            if (call.method == 'getAndroidSdkInt') return 35;
-            return false;
-          });
+      PigeonMockRegistry.mockPermissions((method, _) {
+        permissionCalls.add(method);
+        if (method == 'getAndroidSdkInt') return 35;
+        if (method == 'inspectNotificationHealthDetails') {
+          throw MissingPluginException('unmocked');
+        }
+        return false;
+      });
       final health = await LocalNotificationService().inspectHealth();
       expect(
         health.assignmentChannel?.status,
@@ -1115,11 +1118,10 @@ void main() {
   test(
     'Android SDK query errors are reported as channel query failures',
     () async {
-      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-          .setMockMethodCallHandler(permissionsChannel, (call) async {
-            permissionCalls.add(call);
-            throw PlatformException(code: 'sdk_query_failed');
-          });
+      PigeonMockRegistry.mockPermissions((method, _) {
+        permissionCalls.add(method);
+        throw PlatformException(code: 'sdk_query_failed');
+      });
       final health = await LocalNotificationService().inspectHealth();
       expect(
         health.assignmentChannel?.status,
@@ -1145,7 +1147,7 @@ void main() {
       expect(health.summaryChannel?.status, ReminderChannelStatus.unsupported);
       expect(health.manualChannel?.status, ReminderChannelStatus.unsupported);
       expect(
-        permissionCalls.any((call) => call.method == 'getAndroidSdkInt'),
+        permissionCalls.any((method) => method == 'getAndroidSdkInt'),
         isFalse,
       );
     },
@@ -1168,7 +1170,7 @@ void main() {
           if (c.method == 'pendingNotificationRequests') return [];
           return true;
         });
-    final store = f.makeStore(
+    final store = f.makeControllers(
       f.Session(),
       notifications: InspectableNotifications(),
     );
@@ -1176,10 +1178,10 @@ void main() {
     TestStorageSeeder.autoSyncDisabled();
     await store.restoreSession();
     await tester.pumpWidget(
-      MaterialApp(
-        home: ReminderSettingsScreen(
-          assignmentStore: store,
-          initialExpandHealth: true,
+      JournalScope(
+        data: store,
+        child: MaterialApp(
+          home: ReminderSettingsScreen(initialExpandHealth: true),
         ),
       ),
     );
@@ -1221,7 +1223,7 @@ void main() {
           if (c.method == 'getActiveNotifications') return [];
           return true;
         });
-    final store = f.makeStore(
+    final store = f.makeControllers(
       f.Session(),
       notifications: InspectableNotifications(),
     );
@@ -1232,11 +1234,13 @@ void main() {
       channelResult: SettingsOpenResult.listFallback,
     );
     await tester.pumpWidget(
-      MaterialApp(
-        home: ReminderSettingsScreen(
-          assignmentStore: store,
-          initialExpandHealth: true,
-          permissionSettingsService: permissions,
+      JournalScope(
+        data: store,
+        child: MaterialApp(
+          home: ReminderSettingsScreen(
+            initialExpandHealth: true,
+            permissionSettingsService: permissions,
+          ),
         ),
       ),
     );
@@ -1259,15 +1263,15 @@ void main() {
     tester,
   ) async {
     final notifications = CountingHealthNotifications();
-    final store = f.makeStore(f.Session(), notifications: notifications);
+    final store = f.makeControllers(f.Session(), notifications: notifications);
     addTearDown(store.dispose);
     TestStorageSeeder.autoSyncDisabled();
     await store.restoreSession();
     await tester.pumpWidget(
-      MaterialApp(
-        home: ReminderSettingsScreen(
-          assignmentStore: store,
-          initialExpandHealth: true,
+      JournalScope(
+        data: store,
+        child: MaterialApp(
+          home: ReminderSettingsScreen(initialExpandHealth: true),
         ),
       ),
     );
@@ -1291,7 +1295,7 @@ void main() {
   testWidgets('health refresh clears busy state when inspection throws', (
     tester,
   ) async {
-    final store = f.makeStore(
+    final store = f.makeControllers(
       f.Session(),
       notifications: ThrowingHealthNotifications(),
     );
@@ -1299,10 +1303,10 @@ void main() {
     TestStorageSeeder.autoSyncDisabled();
     await store.restoreSession();
     await tester.pumpWidget(
-      MaterialApp(
-        home: ReminderSettingsScreen(
-          assignmentStore: store,
-          initialExpandHealth: true,
+      JournalScope(
+        data: store,
+        child: MaterialApp(
+          home: ReminderSettingsScreen(initialExpandHealth: true),
         ),
       ),
     );
@@ -1321,19 +1325,19 @@ void main() {
     debugDefaultTargetPlatformOverride = null;
   });
   testWidgets('nativeHealthFailureNeverFabricatesZeroCounts', (tester) async {
-    TestStorageSeeder.seedRaw({
-      'auto_sync_interval_minutes': 0,
-      'legacy_assignment_schedule_cleanup_v2': true,
-    });
+    await TestStorageSeeder.seedThroughRepositories(
+      autoSyncIntervalMinutes: 0,
+      legacyScheduleCleanupDone: true,
+    );
     final gateway = _HealthGateway()..failInspections = true;
     final store = _nativeHealthStore(InspectableNotifications(), gateway);
     addTearDown(store.dispose);
     await store.restoreSession();
     await tester.pumpWidget(
-      MaterialApp(
-        home: ReminderSettingsScreen(
-          assignmentStore: store,
-          initialExpandHealth: true,
+      JournalScope(
+        data: store,
+        child: MaterialApp(
+          home: ReminderSettingsScreen(initialExpandHealth: true),
         ),
       ),
     );
@@ -1363,20 +1367,20 @@ void main() {
   testWidgets('healthInspectionTimeoutKeepsLastResultAndIsRetryable', (
     tester,
   ) async {
-    TestStorageSeeder.seedRaw({
-      'auto_sync_interval_minutes': 0,
-      'legacy_assignment_schedule_cleanup_v2': true,
-    });
+    await TestStorageSeeder.seedThroughRepositories(
+      autoSyncIntervalMinutes: 0,
+      legacyScheduleCleanupDone: true,
+    );
     final gateway = _HealthGateway()
       ..nextHealth = nativeHealth(pendingDeadlineCount: 3, pendingNewCount: 1);
     final store = _nativeHealthStore(InspectableNotifications(), gateway);
     addTearDown(store.dispose);
     await store.restoreSession();
     await tester.pumpWidget(
-      MaterialApp(
-        home: ReminderSettingsScreen(
-          assignmentStore: store,
-          initialExpandHealth: true,
+      JournalScope(
+        data: store,
+        child: MaterialApp(
+          home: ReminderSettingsScreen(initialExpandHealth: true),
         ),
       ),
     );
@@ -1433,10 +1437,10 @@ void main() {
   testWidgets('unsupportedPlatformDiffersFromInspectionFailure', (
     tester,
   ) async {
-    TestStorageSeeder.seedRaw({
-      'auto_sync_interval_minutes': 0,
-      'legacy_assignment_schedule_cleanup_v2': true,
-    });
+    await TestStorageSeeder.seedThroughRepositories(
+      autoSyncIntervalMinutes: 0,
+      legacyScheduleCleanupDone: true,
+    );
     final unsupportedGateway = _HealthGateway(available: false);
     final unsupported = _nativeHealthStore(
       InspectableNotifications(),
@@ -1445,10 +1449,10 @@ void main() {
     addTearDown(unsupported.dispose);
     await unsupported.restoreSession();
     await tester.pumpWidget(
-      MaterialApp(
-        home: ReminderSettingsScreen(
-          assignmentStore: unsupported,
-          initialExpandHealth: true,
+      JournalScope(
+        data: unsupported,
+        child: MaterialApp(
+          home: ReminderSettingsScreen(initialExpandHealth: true),
         ),
       ),
     );
@@ -1475,10 +1479,10 @@ void main() {
     addTearDown(failing.dispose);
     await failing.restoreSession();
     await tester.pumpWidget(
-      MaterialApp(
-        home: ReminderSettingsScreen(
-          assignmentStore: failing,
-          initialExpandHealth: true,
+      JournalScope(
+        data: failing,
+        child: MaterialApp(
+          home: ReminderSettingsScreen(initialExpandHealth: true),
         ),
       ),
     );
@@ -1495,19 +1499,19 @@ void main() {
     debugDefaultTargetPlatformOverride = null;
   });
   testWidgets('successfulRetryClearsStaleError', (tester) async {
-    TestStorageSeeder.seedRaw({
-      'auto_sync_interval_minutes': 0,
-      'legacy_assignment_schedule_cleanup_v2': true,
-    });
+    await TestStorageSeeder.seedThroughRepositories(
+      autoSyncIntervalMinutes: 0,
+      legacyScheduleCleanupDone: true,
+    );
     final notifications = _FlakyHealthNotifications();
     final store = _nativeHealthStore(notifications, _HealthGateway());
     addTearDown(store.dispose);
     await store.restoreSession();
     await tester.pumpWidget(
-      MaterialApp(
-        home: ReminderSettingsScreen(
-          assignmentStore: store,
-          initialExpandHealth: true,
+      JournalScope(
+        data: store,
+        child: MaterialApp(
+          home: ReminderSettingsScreen(initialExpandHealth: true),
         ),
       ),
     );
@@ -1541,15 +1545,18 @@ void main() {
     'reminder recovery finishing after dispose causes no state update',
     (tester) async {
       final notifications = PendingRecoveryNotifications();
-      final store = f.makeStore(f.Session(), notifications: notifications);
+      final store = f.makeControllers(
+        f.Session(),
+        notifications: notifications,
+      );
       addTearDown(store.dispose);
       TestStorageSeeder.autoSyncDisabled();
       await store.restoreSession();
       await tester.pumpWidget(
-        MaterialApp(
-          home: ReminderSettingsScreen(
-            assignmentStore: store,
-            initialExpandHealth: true,
+        JournalScope(
+          data: store,
+          child: MaterialApp(
+            home: ReminderSettingsScreen(initialExpandHealth: true),
           ),
         ),
       );
@@ -1572,15 +1579,15 @@ void main() {
   ) async {
     final notifications = PendingRecoveryNotifications()
       ..failAfterFinish = true;
-    final store = f.makeStore(f.Session(), notifications: notifications);
+    final store = f.makeControllers(f.Session(), notifications: notifications);
     addTearDown(store.dispose);
     TestStorageSeeder.autoSyncDisabled();
     await store.restoreSession();
     await tester.pumpWidget(
-      MaterialApp(
-        home: ReminderSettingsScreen(
-          assignmentStore: store,
-          initialExpandHealth: true,
+      JournalScope(
+        data: store,
+        child: MaterialApp(
+          home: ReminderSettingsScreen(initialExpandHealth: true),
         ),
       ),
     );
@@ -1942,11 +1949,13 @@ void main() {
   test(
     'legacy valid personal reminder survives failed replacement and other categories stay untouched',
     () async {
-      TestStorageSeeder.seedRaw({
-        'notification_schedule_v2_active_manual': ['1800000002'],
-        'notification_schedule_v2_active_assignments': ['2000000500'],
-        'notification_schedule_v2_active_summary': ['2000000501'],
-      });
+      await TestStorageSeeder.seedThroughRepositories(
+        notificationActiveIds: const {
+          'manual': [1800000002],
+          'assignments': [2000000500],
+          'summary': [2000000501],
+        },
+      );
       final active = <int, Map<String, Object?>>{
         1800000001: {
           'id': 1800000001,
@@ -2364,9 +2373,11 @@ void main() {
     () async {
       const oldId = 701;
       const orphanId = 2000000702;
-      TestStorageSeeder.seedRaw({
-        'notification_schedule_v2_active_assignments': ['$oldId'],
-      });
+      await TestStorageSeeder.seedThroughRepositories(
+        notificationActiveIds: const {
+          'assignments': [oldId],
+        },
+      );
       final pending = <Map<String, Object?>>[
         {'id': oldId, 'title': 'old', 'body': '', 'payload': 'a:old'},
         {'id': orphanId, 'title': 'new', 'body': '', 'payload': 'a:new'},
@@ -2450,16 +2461,20 @@ void main() {
     () async {
       const oldManualId = 718;
       const newManualId = 2000000719;
-      TestStorageSeeder.seedRaw({
-        'notification_schedule_v2_active_manual': ['$oldManualId'],
-        'notification_schedule_v2_journal_assignments': jsonEncode({
-          'version': 2,
-          'category': 'manual',
-          'phase': 'committed',
-          'oldIds': [oldManualId],
-          'newIds': [newManualId],
-        }),
-      });
+      await TestStorageSeeder.seedThroughRepositories(
+        notificationActiveIds: const {
+          'manual': [oldManualId],
+        },
+        notificationJournals: const {
+          'assignments': NotificationScheduleJournal(
+            version: 2,
+            category: 'manual',
+            phase: 'committed',
+            oldIds: [oldManualId],
+            newIds: [newManualId],
+          ),
+        },
+      );
       final pending = <Map<String, Object?>>[
         {'id': oldManualId, 'title': 'old', 'body': '', 'payload': 'p:old'},
         {'id': newManualId, 'title': 'new', 'body': '', 'payload': 'p:new'},
@@ -2497,19 +2512,20 @@ void main() {
     () async {
       const oldForeignId = 730;
       const newForeignId = 2000000731;
-      TestStorageSeeder.seedRaw({
-        'notification_schedule_v2_active_manual': [
-          '$oldForeignId',
-          '$newForeignId',
-        ],
-        'notification_schedule_v2_journal_assignments': jsonEncode({
-          'version': 2,
-          'category': 'assignments',
-          'phase': 'committed',
-          'oldIds': [oldForeignId],
-          'newIds': [newForeignId],
-        }),
-      });
+      await TestStorageSeeder.seedThroughRepositories(
+        notificationActiveIds: const {
+          'manual': [oldForeignId, newForeignId],
+        },
+        notificationJournals: const {
+          'assignments': NotificationScheduleJournal(
+            version: 2,
+            category: 'assignments',
+            phase: 'committed',
+            oldIds: [oldForeignId],
+            newIds: [newForeignId],
+          ),
+        },
+      );
       final cancelled = <int>[];
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
           .setMockMethodCallHandler(channel, (call) async {
@@ -2542,15 +2558,17 @@ void main() {
     () async {
       const oldForeignId = 732;
       const newForeignId = 2000000733;
-      TestStorageSeeder.seedRaw({
-        'notification_schedule_v2_journal_assignments': jsonEncode({
-          'version': 2,
-          'category': 'assignments',
-          'phase': 'committed',
-          'oldIds': [oldForeignId],
-          'newIds': [newForeignId],
-        }),
-      });
+      await TestStorageSeeder.seedThroughRepositories(
+        notificationJournals: const {
+          'assignments': NotificationScheduleJournal(
+            version: 2,
+            category: 'assignments',
+            phase: 'committed',
+            oldIds: [oldForeignId],
+            newIds: [newForeignId],
+          ),
+        },
+      );
       final cancelled = <int>[];
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
           .setMockMethodCallHandler(channel, (call) async {
@@ -2595,15 +2613,17 @@ void main() {
   test('startup refuses visible v2 IDs without category evidence', () async {
     const oldId = 734;
     const newId = 2000000735;
-    TestStorageSeeder.seedRaw({
-      'notification_schedule_v2_journal_assignments': jsonEncode({
-        'version': 2,
-        'category': 'assignments',
-        'phase': 'committed',
-        'oldIds': [oldId],
-        'newIds': [newId],
-      }),
-    });
+    await TestStorageSeeder.seedThroughRepositories(
+      notificationJournals: const {
+        'assignments': NotificationScheduleJournal(
+          version: 2,
+          category: 'assignments',
+          phase: 'committed',
+          oldIds: [oldId],
+          newIds: [newId],
+        ),
+      },
+    );
     final cancelled = <int>[];
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(channel, (call) async {
@@ -2636,16 +2656,20 @@ void main() {
       const oldAssignmentId = 720;
       const oldManualId = 721;
       const newAssignmentId = 2000000720;
-      TestStorageSeeder.seedRaw({
-        'notification_schedule_v2_active_assignments': ['$oldAssignmentId'],
-        'notification_schedule_v2_active_manual': ['$oldManualId'],
-        'notification_schedule_v2_journal_manual': jsonEncode({
-          'version': 1,
-          'phase': 'committed',
-          'oldIds': [oldAssignmentId],
-          'newIds': [newAssignmentId],
-        }),
-      });
+      await TestStorageSeeder.seedThroughRepositories(
+        notificationActiveIds: const {
+          'assignments': [oldAssignmentId],
+          'manual': [oldManualId],
+        },
+        notificationJournals: const {
+          'manual': NotificationScheduleJournal(
+            version: 1,
+            phase: 'committed',
+            oldIds: [oldAssignmentId],
+            newIds: [newAssignmentId],
+          ),
+        },
+      );
       final pending = <Map<String, Object?>>[
         {
           'id': oldAssignmentId,
@@ -2694,15 +2718,19 @@ void main() {
     () async {
       const oldId = 724;
       const newId = 2000000725;
-      TestStorageSeeder.seedRaw({
-        'notification_schedule_v2_active_manual': ['$newId'],
-        'notification_schedule_v2_journal_manual': jsonEncode({
-          'version': 1,
-          'phase': 'committed',
-          'oldIds': [oldId],
-          'newIds': [newId],
-        }),
-      });
+      await TestStorageSeeder.seedThroughRepositories(
+        notificationActiveIds: const {
+          'manual': [newId],
+        },
+        notificationJournals: const {
+          'manual': NotificationScheduleJournal(
+            version: 1,
+            phase: 'committed',
+            oldIds: [oldId],
+            newIds: [newId],
+          ),
+        },
+      );
       final cancelled = <int>[];
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
           .setMockMethodCallHandler(channel, (call) async {
@@ -2736,9 +2764,11 @@ void main() {
     () async {
       const oldId = 722;
       const deliveredOrphanId = 2000000723;
-      TestStorageSeeder.seedRaw({
-        'notification_schedule_v2_active_assignments': ['$oldId'],
-      });
+      await TestStorageSeeder.seedThroughRepositories(
+        notificationActiveIds: const {
+          'assignments': [oldId],
+        },
+      );
       final pending = <Map<String, Object?>>[
         {'id': oldId, 'title': 'old', 'body': '', 'payload': 'a:old'},
       ];
@@ -2784,12 +2814,11 @@ void main() {
       const failedId = 913;
       const succeedingId = 914;
       const pendingId = 915;
-      TestStorageSeeder.seedRaw({
-        'notification_schedule_v2_active_manual': [
-          '$failedId',
-          '$succeedingId',
-        ],
-      });
+      await TestStorageSeeder.seedThroughRepositories(
+        notificationActiveIds: const {
+          'manual': [failedId, succeedingId],
+        },
+      );
       final attempted = <int>[];
       final cancelled = <int>[];
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
@@ -3283,15 +3312,19 @@ void main() {
     () async {
       const oldId = 807;
       const stagedId = 2000000807;
-      TestStorageSeeder.seedRaw({
-        'notification_schedule_v2_active_assignments': ['$oldId'],
-        'notification_schedule_v2_journal_assignments': jsonEncode({
-          'version': 1,
-          'phase': 'staging',
-          'oldIds': [oldId],
-          'newIds': [stagedId],
-        }),
-      });
+      await TestStorageSeeder.seedThroughRepositories(
+        notificationActiveIds: const {
+          'assignments': [oldId],
+        },
+        notificationJournals: const {
+          'assignments': NotificationScheduleJournal(
+            version: 1,
+            phase: 'staging',
+            oldIds: [oldId],
+            newIds: [stagedId],
+          ),
+        },
+      );
       final active = <int, Map<Object?, Object?>>{
         oldId: {'id': oldId, 'title': 'old', 'body': '', 'payload': 'a:old'},
         stagedId: {
@@ -3400,7 +3433,7 @@ void main() {
     'health overview summarizes normal state and tucks recovery status into technical info while surfacing pending recovery',
     (tester) async {
       TestStorageSeeder.autoSyncDisabled();
-      final healthyStore = f.makeStore(
+      final healthyStore = f.makeControllers(
         f.Session(),
         notifications: CountingHealthNotifications(),
       );
@@ -3408,10 +3441,10 @@ void main() {
       await healthyStore.restoreSession();
 
       await tester.pumpWidget(
-        MaterialApp(
-          home: ReminderSettingsScreen(
-            assignmentStore: healthyStore,
-            initialExpandHealth: true,
+        JournalScope(
+          data: healthyStore,
+          child: MaterialApp(
+            home: ReminderSettingsScreen(initialExpandHealth: true),
           ),
         ),
       );
@@ -3429,7 +3462,7 @@ void main() {
       );
       expect(find.textContaining('没有待恢复的调度事务'), findsOneWidget);
 
-      final pendingStore = f.makeStore(
+      final pendingStore = f.makeControllers(
         f.Session(),
         notifications: PendingRecoveryNotifications(),
       );
@@ -3437,11 +3470,13 @@ void main() {
       await pendingStore.restoreSession();
 
       await tester.pumpWidget(
-        MaterialApp(
-          home: ReminderSettingsScreen(
-            key: ValueKey(pendingStore),
-            assignmentStore: pendingStore,
-            initialExpandHealth: true,
+        JournalScope(
+          data: pendingStore,
+          child: MaterialApp(
+            home: ReminderSettingsScreen(
+              key: ValueKey(pendingStore),
+              initialExpandHealth: true,
+            ),
           ),
         ),
       );
@@ -3486,13 +3521,13 @@ void main() {
   );
 
   test(
-    'AssignmentStore saveDeadlineChannelId persists per account, updates settings, and resets on logout/switch',
+    'JournalControllers saveDeadlineChannelId persists per account, updates settings, and resets on logout/switch',
     () async {
       TestStorageSeeder.autoSyncDisabled();
       final session = f.Session();
       final gateway = _Channel4CGateway();
       final notifications = f.Notifications();
-      final store = JournalTestHarness.createStore(
+      final store = JournalTestHarness.createControllers(
         sessionStore: session,
         notificationService: notifications,
         widgetSnapshotService: f.WidgetService(),
@@ -3505,20 +3540,23 @@ void main() {
       addTearDown(store.dispose);
 
       await store.restoreSession();
-      expect(await store.saveDeadlineChannelId('unknown_channel'), isFalse);
       expect(
-        store.activeDeadlineChannelId,
+        await store.reminders.saveDeadlineChannelId('unknown_channel'),
+        isFalse,
+      );
+      expect(
+        store.reminders.activeDeadlineChannelId,
         LocalNotificationService.assignmentV3Channel,
       );
 
       expect(
-        await store.saveDeadlineChannelId(
+        await store.reminders.saveDeadlineChannelId(
           LocalNotificationService.assignmentV2Channel,
         ),
         isTrue,
       );
-      expect(store.isUsingV3DeadlineChannel, isFalse);
-      expect(store.isUsingV2DeadlineChannel, isTrue);
+      expect(store.reminders.isUsingV3DeadlineChannel, isFalse);
+      expect(store.reminders.isUsingV2DeadlineChannel, isTrue);
       expect(
         notifications.activeDeadlineChannelId,
         LocalNotificationService.assignmentV2Channel,
@@ -3528,7 +3566,7 @@ void main() {
         LocalNotificationService.assignmentV2Channel,
       );
 
-      final restartedA = JournalTestHarness.createStore(
+      final restartedA = JournalTestHarness.createControllers(
         sessionStore: session,
         notificationService: f.Notifications(),
         widgetSnapshotService: f.WidgetService(),
@@ -3540,11 +3578,11 @@ void main() {
       );
       addTearDown(restartedA.dispose);
       await restartedA.restoreSession();
-      expect(restartedA.isUsingV3DeadlineChannel, isFalse);
-      expect(restartedA.isUsingV2DeadlineChannel, isTrue);
+      expect(restartedA.reminders.isUsingV3DeadlineChannel, isFalse);
+      expect(restartedA.reminders.isUsingV2DeadlineChannel, isTrue);
 
       session.account = 'B';
-      final storeB = JournalTestHarness.createStore(
+      final storeB = JournalTestHarness.createControllers(
         sessionStore: session,
         notificationService: f.Notifications(),
         widgetSnapshotService: f.WidgetService(),
@@ -3556,32 +3594,31 @@ void main() {
       );
       addTearDown(storeB.dispose);
       await storeB.restoreSession();
-      expect(storeB.isUsingV3DeadlineChannel, isTrue);
+      expect(storeB.reminders.isUsingV3DeadlineChannel, isTrue);
       expect(
-        storeB.activeDeadlineChannelId,
+        storeB.reminders.activeDeadlineChannelId,
         LocalNotificationService.assignmentV3Channel,
       );
 
-      await restartedA.logout();
-      expect(restartedA.isUsingV3DeadlineChannel, isTrue);
+      await restartedA.session.logout();
+      expect(restartedA.reminders.isUsingV3DeadlineChannel, isTrue);
       expect(
-        restartedA.activeDeadlineChannelId,
+        restartedA.reminders.activeDeadlineChannelId,
         LocalNotificationService.assignmentV3Channel,
       );
     },
   );
 
   test(
-    'AssignmentStore one-time v3 migration upgrades v1/v2 per account without overwriting explicit downgrade',
+    'JournalControllers one-time v3 migration upgrades v1/v2 per account without overwriting explicit downgrade',
     () async {
-      TestStorageSeeder.seedRaw({
-        'auto_sync_interval_minutes': 0,
-        'deadline_notification_channel_v1':
-            LocalNotificationService.assignmentV2Channel,
-      });
+      await TestStorageSeeder.seedThroughRepositories(
+        autoSyncIntervalMinutes: 0,
+        deadlineChannelId: LocalNotificationService.assignmentV2Channel,
+      );
       final session = f.Session()..account = 'A';
       final gateway = _Channel4CGateway();
-      final storeA = JournalTestHarness.createStore(
+      final storeA = JournalTestHarness.createControllers(
         sessionStore: session,
         notificationService: f.Notifications(),
         widgetSnapshotService: f.WidgetService(),
@@ -3594,8 +3631,8 @@ void main() {
       addTearDown(storeA.dispose);
       await storeA.restoreSession();
 
-      expect(storeA.isUsingV3DeadlineChannel, isTrue);
-      expect(storeA.isUsingV2DeadlineChannel, isFalse);
+      expect(storeA.reminders.isUsingV3DeadlineChannel, isTrue);
+      expect(storeA.reminders.isUsingV2DeadlineChannel, isFalse);
       final prefs = await SharedPreferences.getInstance();
       expect(
         prefs.getBool(
@@ -3606,12 +3643,12 @@ void main() {
 
       // Explicit downgrade must be preserved across restarts.
       expect(
-        await storeA.saveDeadlineChannelId(
+        await storeA.reminders.saveDeadlineChannelId(
           LocalNotificationService.assignmentV2Channel,
         ),
         isTrue,
       );
-      final restartedA = JournalTestHarness.createStore(
+      final restartedA = JournalTestHarness.createControllers(
         sessionStore: session,
         notificationService: f.Notifications(),
         widgetSnapshotService: f.WidgetService(),
@@ -3623,12 +3660,12 @@ void main() {
       );
       addTearDown(restartedA.dispose);
       await restartedA.restoreSession();
-      expect(restartedA.isUsingV3DeadlineChannel, isFalse);
-      expect(restartedA.isUsingV2DeadlineChannel, isTrue);
+      expect(restartedA.reminders.isUsingV3DeadlineChannel, isFalse);
+      expect(restartedA.reminders.isUsingV2DeadlineChannel, isTrue);
 
       // Account B retains isolated migration flag & defaults to v3.
       session.account = 'B';
-      final storeB = JournalTestHarness.createStore(
+      final storeB = JournalTestHarness.createControllers(
         sessionStore: session,
         notificationService: f.Notifications(),
         widgetSnapshotService: f.WidgetService(),
@@ -3640,7 +3677,7 @@ void main() {
       );
       addTearDown(storeB.dispose);
       await storeB.restoreSession();
-      expect(storeB.isUsingV3DeadlineChannel, isTrue);
+      expect(storeB.reminders.isUsingV3DeadlineChannel, isTrue);
     },
   );
 
@@ -3678,11 +3715,11 @@ void main() {
   );
 
   test(
-    'AssignmentStore sendTestDeadlineNotification blocks quiet hours even with breakthrough and falls back cleanly',
+    'JournalControllers sendTestDeadlineNotification blocks quiet hours even with breakthrough and falls back cleanly',
     () async {
       TestStorageSeeder.autoSyncDisabled();
       final gateway = _Channel4CGateway();
-      final nightStore = JournalTestHarness.createStore(
+      final nightStore = JournalTestHarness.createControllers(
         sessionStore: f.Session(),
         notificationService: f.Notifications(),
         widgetSnapshotService: f.WidgetService(),
@@ -3695,16 +3732,19 @@ void main() {
       addTearDown(nightStore.dispose);
       await nightStore.restoreSession();
       expect(
-        await nightStore.saveAllowUrgentDeadlineNightBreakthrough(true),
+        await nightStore.reminders.saveAllowUrgentDeadlineNightBreakthrough(
+          true,
+        ),
         isTrue,
       );
 
-      final quietOutcome = await nightStore.sendTestDeadlineNotification();
+      final quietOutcome = await nightStore.reminders
+          .sendTestDeadlineNotification();
       expect(quietOutcome.status, TestDeadlineNotificationStatus.quietHours);
       expect(quietOutcome.retryAfterAt, DateTime(2030, 11, 21, 7, 30));
       expect(gateway.testSendCalls, 0);
 
-      final dayStore = JournalTestHarness.createStore(
+      final dayStore = JournalTestHarness.createControllers(
         sessionStore: f.Session(),
         notificationService: f.Notifications(),
         widgetSnapshotService: f.WidgetService(),
@@ -3716,12 +3756,13 @@ void main() {
       );
       addTearDown(dayStore.dispose);
       await dayStore.restoreSession();
-      final nativeOutcome = await dayStore.sendTestDeadlineNotification();
+      final nativeOutcome = await dayStore.reminders
+          .sendTestDeadlineNotification();
       expect(nativeOutcome.status, TestDeadlineNotificationStatus.scheduled);
       expect(gateway.testSendCalls, 1);
 
       final fallbackNotifications = _TestShowNotifications()..result = true;
-      final fallbackStore = JournalTestHarness.createStore(
+      final fallbackStore = JournalTestHarness.createControllers(
         sessionStore: f.Session(),
         notificationService: fallbackNotifications,
         widgetSnapshotService: f.WidgetService(),
@@ -3731,12 +3772,14 @@ void main() {
       );
       addTearDown(fallbackStore.dispose);
       await fallbackStore.restoreSession();
-      final posted = await fallbackStore.sendTestDeadlineNotification();
+      final posted = await fallbackStore.reminders
+          .sendTestDeadlineNotification();
       expect(posted.status, TestDeadlineNotificationStatus.posted);
       expect(fallbackNotifications.showTestCalls, 1);
 
       fallbackNotifications.result = false;
-      final blocked = await fallbackStore.sendTestDeadlineNotification();
+      final blocked = await fallbackStore.reminders
+          .sendTestDeadlineNotification();
       expect(blocked.status, TestDeadlineNotificationStatus.blocked);
     },
   );

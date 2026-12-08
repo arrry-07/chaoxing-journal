@@ -19,9 +19,17 @@ import androidx.core.content.FileProvider
 import java.io.File
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
+import com.example.studyassistant.pigeon.ApkInspectionDto
+import com.example.studyassistant.pigeon.ExternalLinksHostApi
+import com.example.studyassistant.pigeon.FlutterError
+import com.example.studyassistant.pigeon.NotificationChannelHealthDto
+import com.example.studyassistant.pigeon.NotificationChimePreviewDto
+import com.example.studyassistant.pigeon.NotificationHealthDetailsDto
+import com.example.studyassistant.pigeon.PermissionsHostApi
+import com.example.studyassistant.pigeon.VerificationCookieSeedDto
+import com.example.studyassistant.pigeon.VerificationSessionResultDto
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.embedding.android.FlutterActivity
-import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterActivity() {
     private var interactionSoundBridge: InteractionSoundBridge? = null
@@ -78,6 +86,9 @@ class MainActivity : FlutterActivity() {
         super.onDestroy()
     }
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
+        val messenger = flutterEngine.dartExecutor.binaryMessenger
+        ExternalLinksHostApi.setUp(messenger, null)
+        PermissionsHostApi.setUp(messenger, null)
         interactionSoundBridge?.close()
         interactionSoundBridge = null
         super.cleanUpFlutterEngine(flutterEngine)
@@ -89,138 +100,185 @@ class MainActivity : FlutterActivity() {
         CampusCredentialVault.attach(applicationContext, flutterEngine.dartExecutor.binaryMessenger)
         interactionSoundBridge = InteractionSoundBridge(this, flutterEngine.dartExecutor.binaryMessenger)
         BackgroundReminderBridge.attach(flutterEngine, this)
-        personalFileBridge = PersonalFileBridge(
-            this,
-            MethodChannel(flutterEngine.dartExecutor.binaryMessenger, PlatformChannels.PERSONAL_FILES),
-            MethodChannel(flutterEngine.dartExecutor.binaryMessenger, PlatformChannels.MANUAL_ATTACHMENTS),
-        )
-        backupBridge = BackupBridge(this,
-            MethodChannel(flutterEngine.dartExecutor.binaryMessenger, PlatformChannels.BACKUP))
-        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, PlatformChannels.EXTERNAL_LINKS).setMethodCallHandler { call, result ->
-            if(call.method == "verifySession") {
-                val generation = ++webSessionGeneration
-                val previous = verificationBrowser
-                verificationBrowser = null
-                fun openNew(cleaned: Boolean) {
-                    if (generation != webSessionGeneration || isFinishing || isDestroyed) {
-                        result.success(null)
-                    } else if (!cleaned) {
-                        result.error("web_cleanup_failed", "验证网站数据清理失败，请重试", null)
-                    } else {
-                        verificationBrowser = VerificationBrowser(this)
-                        verificationBrowser!!.open(call.argument<String>("url"), call.argument<List<Map<String, String>>>("cookies") ?: emptyList(), call.argument<String>("userAgent"), result)
-                    }
-                }
-                if (previous == null) openNew(true) else previous.close(::openNew)
-                return@setMethodCallHandler
-            }
-            if(call.method == "clearWebSession") {
-                webSessionGeneration++
-                val previous = verificationBrowser
-                verificationBrowser = null
-                if (previous == null) WebSessionCleaner.clear(this) { result.success(it) }
-                else previous.close { result.success(it) }
-                return@setMethodCallHandler
-            }
-            if(call.method == "inspectApk") {
-                val filePath = call.argument<String>("filePath")
-                if (apkIoExecutor.isShutdown) {
-                    result.success(emptyMap<String, Any>())
-                    return@setMethodCallHandler
-                }
-                apkIoExecutor.execute {
-                    val info = inspectApk(filePath)
-                    runOnUiThread {
-                        if (!isDestroyed) result.success(info)
-                    }
-                }
-                return@setMethodCallHandler
-            }
-            if (call.method == "installApk") {
-                val filePath = call.argument<String>("filePath")
-                if (apkIoExecutor.isShutdown) {
-                    result.success(false)
-                    return@setMethodCallHandler
-                }
-                apkIoExecutor.execute {
-                    val compatible = !filePath.isNullOrBlank() &&
-                        inspectApk(filePath)["compatible"] == true &&
-                        File(filePath).exists()
-                    runOnUiThread {
-                        if (isFinishing || isDestroyed) {
-                            if (!isDestroyed) result.success(false)
+        val messenger = flutterEngine.dartExecutor.binaryMessenger
+        personalFileBridge = PersonalFileBridge(this, messenger)
+        backupBridge = BackupBridge(this, messenger)
+        ExternalLinksHostApi.setUp(
+            messenger,
+            object : ExternalLinksHostApi {
+                override fun verifySession(
+                    url: String?,
+                    cookies: List<VerificationCookieSeedDto>,
+                    userAgent: String?,
+                    callback: (Result<VerificationSessionResultDto?>) -> Unit,
+                ) {
+                    val generation = ++webSessionGeneration
+                    val previous = verificationBrowser
+                    verificationBrowser = null
+                    fun openNew(cleaned: Boolean) {
+                        if (generation != webSessionGeneration || isFinishing || isDestroyed) {
+                            callback(Result.success(null))
+                        } else if (!cleaned) {
+                            callback(
+                                Result.failure(
+                                    FlutterError(
+                                        "web_cleanup_failed",
+                                        "验证网站数据清理失败，请重试",
+                                        null,
+                                    ),
+                                ),
+                            )
                         } else {
-                            result.success(if (compatible) installApk(filePath, precheckedCompatible = true) else false)
+                            verificationBrowser = VerificationBrowser(this@MainActivity)
+                            verificationBrowser!!.open(url, cookies, userAgent, callback)
+                        }
+                    }
+                    if (previous == null) openNew(true) else previous.close(::openNew)
+                }
+
+                override fun clearWebSession(callback: (Result<Boolean>) -> Unit) {
+                    webSessionGeneration++
+                    val previous = verificationBrowser
+                    verificationBrowser = null
+                    if (previous == null) {
+                        WebSessionCleaner.clear(this@MainActivity) { callback(Result.success(it)) }
+                    } else {
+                        previous.close { callback(Result.success(it)) }
+                    }
+                }
+
+                override fun inspectApk(
+                    filePath: String,
+                    callback: (Result<ApkInspectionDto?>) -> Unit,
+                ) {
+                    if (apkIoExecutor.isShutdown) {
+                        callback(Result.success(null))
+                        return
+                    }
+                    apkIoExecutor.execute {
+                        val info = inspectApk(filePath)
+                        runOnUiThread {
+                            if (!isDestroyed) callback(Result.success(info))
                         }
                     }
                 }
-                return@setMethodCallHandler
-            }
-            val opened = when (call.method) {
-                "openUrl" -> openExternalUrl(call.argument<String>("url"))
-                "openBrowser" -> openBrowser(call.argument<String>("url"))
-                "openChaoxingAssignment" -> openChaoxingAssignment(call.argument<String>("url"))
-                "composeFeedbackEmail" -> composeFeedbackEmail(
-                    call.argument<String>("subject"),
-                    call.argument<String>("body")
-                )
-                else -> {
-                    result.notImplemented()
-                    return@setMethodCallHandler
+
+                override fun installApk(
+                    filePath: String,
+                    callback: (Result<Boolean>) -> Unit,
+                ) {
+                    if (apkIoExecutor.isShutdown) {
+                        callback(Result.success(false))
+                        return
+                    }
+                    apkIoExecutor.execute {
+                        val compatible = filePath.isNotBlank() &&
+                            inspectApk(filePath).compatible &&
+                            File(filePath).exists()
+                        runOnUiThread {
+                            if (isFinishing || isDestroyed) {
+                                if (!isDestroyed) callback(Result.success(false))
+                            } else {
+                                callback(
+                                    Result.success(
+                                        if (compatible) {
+                                            installApk(filePath, precheckedCompatible = true)
+                                        } else {
+                                            false
+                                        },
+                                    ),
+                                )
+                            }
+                        }
+                    }
                 }
-            }
-            result.success(opened)
-        }
-        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, PlatformChannels.PERMISSIONS).setMethodCallHandler { call, result ->
-            if (call.method == "getAndroidSdkInt") {
-                result.success(Build.VERSION.SDK_INT)
-                return@setMethodCallHandler
-            }
-            if (call.method == "isNotificationListenerEnabled") {
-                result.success(
-                    NotificationManagerCompat.getEnabledListenerPackages(this)
+
+                override fun openUrl(url: String): Boolean = openExternalUrl(url)
+
+                override fun openBrowser(url: String): Boolean =
+                    this@MainActivity.openBrowser(url)
+
+                override fun openChaoxingAssignment(url: String): Boolean =
+                    this@MainActivity.openChaoxingAssignment(url)
+
+                override fun composeFeedbackEmail(subject: String, body: String): Boolean =
+                    this@MainActivity.composeFeedbackEmail(subject, body)
+            },
+        )
+        PermissionsHostApi.setUp(
+            messenger,
+            object : PermissionsHostApi {
+                override fun getAndroidSdkInt(): Long = Build.VERSION.SDK_INT.toLong()
+
+                override fun isNotificationListenerEnabled(): Boolean =
+                    NotificationManagerCompat.getEnabledListenerPackages(this@MainActivity)
                         .contains(packageName)
-                )
-                return@setMethodCallHandler
-            }
-            if (call.method == "inspectNotificationHealthDetails") {
-                result.success(inspectNotificationHealthDetails())
-                return@setMethodCallHandler
-            }
-            if (call.method == "previewNotificationChime") {
-                previewNotificationChime(result)
-                return@setMethodCallHandler
-            }
-            val outcome = when (call.method) {
-                "openNotificationSettings",
-                "openNotificationSettingsResult" -> openNotificationSettings()
-                "openExactAlarmSettings",
-                "openExactAlarmSettingsResult" -> openExactAlarmSettings()
-                "openLockScreenNotificationSettings",
-                "openLockScreenNotificationSettingsResult" ->
-                    openNotificationChannelSettings(
-                        call.argument<String>("channelId")
-                            ?: ASSIGNMENT_DEADLINE_CHANNEL_ID
-                    )
-                "openNotificationChannelSettingsResult" ->
-                    openNotificationChannelSettings(call.argument<String>("channelId"))
-                "openBatterySettings",
-                "openBatterySettingsResult" -> openBatterySettings()
-                "openAppSettings",
-                "openAppSettingsResult" -> openAppSettings()
-                "openNotificationListenerSettings",
-                "openNotificationListenerSettingsResult" ->
-                    openNotificationListenerSettings()
-                else -> {
-                    result.notImplemented()
-                    return@setMethodCallHandler
+
+                override fun inspectNotificationHealthDetails(): NotificationHealthDetailsDto =
+                    this@MainActivity.inspectNotificationHealthDetails()
+
+                override fun previewNotificationChime(
+                    callback: (Result<NotificationChimePreviewDto>) -> Unit,
+                ) {
+                    this@MainActivity.previewNotificationChime(callback)
                 }
-            }
-            result.success(
-                if (call.method.endsWith("Result")) outcome.wireValue
-                else PermissionSettingsIntents.isLegacySuccess(outcome)
-            )
-        }
+
+                override fun openNotificationSettings(): Boolean =
+                    PermissionSettingsIntents.isLegacySuccess(
+                        this@MainActivity.openNotificationSettings(),
+                    )
+
+                override fun openExactAlarmSettings(): Boolean =
+                    PermissionSettingsIntents.isLegacySuccess(
+                        this@MainActivity.openExactAlarmSettings(),
+                    )
+
+                override fun openLockScreenNotificationSettings(): Boolean =
+                    PermissionSettingsIntents.isLegacySuccess(
+                        openNotificationChannelSettings(ASSIGNMENT_DEADLINE_CHANNEL_ID),
+                    )
+
+                override fun openBatterySettings(): Boolean =
+                    PermissionSettingsIntents.isLegacySuccess(
+                        this@MainActivity.openBatterySettings(),
+                    )
+
+                override fun openAppSettings(): Boolean =
+                    PermissionSettingsIntents.isLegacySuccess(
+                        this@MainActivity.openAppSettings(),
+                    )
+
+                override fun openNotificationListenerSettings(): Boolean =
+                    PermissionSettingsIntents.isLegacySuccess(
+                        this@MainActivity.openNotificationListenerSettings(),
+                    )
+
+                override fun openNotificationSettingsResult(): String =
+                    this@MainActivity.openNotificationSettings().wireValue
+
+                override fun openExactAlarmSettingsResult(): String =
+                    this@MainActivity.openExactAlarmSettings().wireValue
+
+                override fun openLockScreenNotificationSettingsResult(
+                    channelId: String?,
+                ): String =
+                    openNotificationChannelSettings(
+                        channelId ?: ASSIGNMENT_DEADLINE_CHANNEL_ID,
+                    ).wireValue
+
+                override fun openNotificationChannelSettingsResult(channelId: String): String =
+                    openNotificationChannelSettings(channelId).wireValue
+
+                override fun openBatterySettingsResult(): String =
+                    this@MainActivity.openBatterySettings().wireValue
+
+                override fun openAppSettingsResult(): String =
+                    this@MainActivity.openAppSettings().wireValue
+
+                override fun openNotificationListenerSettingsResult(): String =
+                    this@MainActivity.openNotificationListenerSettings().wireValue
+            },
+        )
     }
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
@@ -342,12 +400,14 @@ class MainActivity : FlutterActivity() {
     }
 
     @Suppress("DEPRECATION")
-    private fun inspectApk(filePath: String?): Map<String, Any> {
-        if (filePath.isNullOrBlank()) return mapOf("compatible" to false, "reason" to "安装包不存在")
+    private fun inspectApk(filePath: String?): ApkInspectionDto {
+        if (filePath.isNullOrBlank()) {
+            return ApkInspectionDto(compatible = false, reason = "安装包不存在")
+        }
         return runCatching {
             val flags = if (Build.VERSION.SDK_INT >= 28) PackageManager.GET_SIGNING_CERTIFICATES else PackageManager.GET_SIGNATURES
             val candidate = packageManager.getPackageArchiveInfo(filePath, flags)
-                ?: return mapOf("compatible" to false, "reason" to "无法读取APK身份")
+                ?: return ApkInspectionDto(compatible = false, reason = "无法读取APK身份")
             val installed = packageManager.getPackageInfo(packageName, flags)
             val candidateCode = if (Build.VERSION.SDK_INT >= 28) candidate.longVersionCode else candidate.versionCode.toLong()
             val installedCode = if (Build.VERSION.SDK_INT >= 28) installed.longVersionCode else installed.versionCode.toLong()
@@ -370,15 +430,21 @@ class MainActivity : FlutterActivity() {
                 !abiOk -> "安装包不支持此设备架构"
                 else -> ""
             }
-            mapOf("compatible" to reason.isEmpty(), "reason" to reason, "applicationId" to candidate.packageName, "versionCode" to candidateCode, "versionName" to (candidate.versionName ?: ""))
-        }.getOrElse { mapOf("compatible" to false, "reason" to "安装包身份检查失败") }
+            ApkInspectionDto(
+                compatible = reason.isEmpty(),
+                reason = reason,
+                applicationId = candidate.packageName,
+                versionCode = candidateCode,
+                versionName = candidate.versionName ?: "",
+            )
+        }.getOrElse { ApkInspectionDto(compatible = false, reason = "安装包身份检查失败") }
     }
 
     private fun installApk(filePath: String?, precheckedCompatible: Boolean = false): Boolean {
         if (filePath.isNullOrBlank()) {
             return false
         }
-        if (!precheckedCompatible && inspectApk(filePath)["compatible"] != true) return false
+        if (!precheckedCompatible && !inspectApk(filePath).compatible) return false
         if(Build.VERSION.SDK_INT >= 26 && !packageManager.canRequestPackageInstalls()) {
             openIntent(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES).setData(Uri.parse("package:$packageName")))
             return false
@@ -407,7 +473,7 @@ class MainActivity : FlutterActivity() {
         }.isSuccess
     }
 
-    private fun inspectNotificationHealthDetails(): Map<String, Any?> {
+    private fun inspectNotificationHealthDetails(): NotificationHealthDetailsDto {
         val manager = runCatching {
             getSystemService(NotificationManager::class.java)
         }.getOrNull()
@@ -431,26 +497,26 @@ class MainActivity : FlutterActivity() {
             DeadlineChannelPolicy.CHANNEL_MANUAL_V2,
             DeadlineChannelPolicy.CHANNEL_MANUAL_V3,
         )
-        val channelMap = buildMap<String, Any?> {
+        val channelMap = buildMap<String, NotificationChannelHealthDto> {
             for (id in channelIds) {
                 val channel = byId[id]
                 if (channel == null) {
-                    put(id, mapOf("exists" to false))
+                    put(id, NotificationChannelHealthDto(exists = false))
                 } else {
                     val sound = runCatching { channel.sound }.getOrNull()
                     put(
                         id,
-                        mapOf(
-                            "exists" to true,
-                            "importance" to channel.importance,
-                            "soundMuted" to (sound == null),
-                            "customSound" to DeadlineChannelPolicy.isCustomSoundUri(
+                        NotificationChannelHealthDto(
+                            exists = true,
+                            importance = channel.importance.toLong(),
+                            soundMuted = sound == null,
+                            customSound = DeadlineChannelPolicy.isCustomSoundUri(
                                 channelSound = sound?.toString(),
                                 defaultSound = defaultSound?.toString(),
                                 builtinChime = builtinChime?.toString(),
                             ),
-                            "vibrationEnabled" to runCatching { channel.shouldVibrate() }.getOrNull(),
-                            "lockscreenVisibility" to runCatching { channel.lockscreenVisibility }.getOrNull(),
+                            vibrationEnabled = runCatching { channel.shouldVibrate() }.getOrNull(),
+                            lockscreenVisibility = runCatching { channel.lockscreenVisibility.toLong() }.getOrNull(),
                         ),
                     )
                 }
@@ -467,16 +533,16 @@ class MainActivity : FlutterActivity() {
             Settings.Secure.getInt(contentResolver, "lock_screen_allow_private_notifications") == 1
         }.getOrNull()
         val audioState = readNotificationAudioState(manager)
-        return mapOf(
-            "channels" to channelMap,
-            "ignoringBatteryOptimizations" to ignoringBattery,
-            "lockscreenShowNotifications" to lockscreenShow,
-            "lockscreenAllowPrivateNotifications" to lockscreenAllowPrivate,
-            "ringerMode" to audioState.ringerMode,
-            "interruptionFilter" to audioState.interruptionFilter,
-            "notificationStreamVolume" to audioState.volume,
-            "notificationStreamMaxVolume" to audioState.maxVolume,
-            "notificationStreamMuted" to audioState.muted,
+        return NotificationHealthDetailsDto(
+            channels = channelMap,
+            ignoringBatteryOptimizations = ignoringBattery,
+            lockscreenShowNotifications = lockscreenShow,
+            lockscreenAllowPrivateNotifications = lockscreenAllowPrivate,
+            ringerMode = audioState.ringerMode,
+            interruptionFilter = audioState.interruptionFilter,
+            notificationStreamVolume = audioState.volume?.toLong(),
+            notificationStreamMaxVolume = audioState.maxVolume?.toLong(),
+            notificationStreamMuted = audioState.muted,
         )
     }
 
@@ -538,16 +604,18 @@ class MainActivity : FlutterActivity() {
     private fun previewChimePayload(
         played: Boolean,
         audioState: NotificationAudioState,
-    ): Map<String, Any?> = mapOf(
-        "played" to played,
-        "notificationStreamVolume" to audioState.volume,
-        "notificationStreamMaxVolume" to audioState.maxVolume,
-        "notificationStreamMuted" to audioState.muted,
-        "ringerMode" to audioState.ringerMode,
-        "interruptionFilter" to audioState.interruptionFilter,
+    ): NotificationChimePreviewDto = NotificationChimePreviewDto(
+        played = played,
+        notificationStreamVolume = audioState.volume?.toLong(),
+        notificationStreamMaxVolume = audioState.maxVolume?.toLong(),
+        notificationStreamMuted = audioState.muted,
+        ringerMode = audioState.ringerMode,
+        interruptionFilter = audioState.interruptionFilter,
     )
 
-    private fun previewNotificationChime(result: MethodChannel.Result) {
+    private fun previewNotificationChime(
+        callback: (Result<NotificationChimePreviewDto>) -> Unit,
+    ) {
         releasePreviewChimePlayer()
         val manager = runCatching {
             getSystemService(NotificationManager::class.java)
@@ -561,7 +629,7 @@ class MainActivity : FlutterActivity() {
             audioState.interruptionFilter == "alarms" ||
             audioState.interruptionFilter == "priority"
         if (blockedByMute || blockedByDnd) {
-            result.success(previewChimePayload(played = false, audioState = audioState))
+            callback(Result.success(previewChimePayload(played = false, audioState = audioState)))
             return
         }
 
@@ -573,7 +641,9 @@ class MainActivity : FlutterActivity() {
                 pendingPreviewChimeCancel = null
             }
             runCatching {
-                result.success(previewChimePayload(played = played, audioState = audioState))
+                callback(
+                    Result.success(previewChimePayload(played = played, audioState = audioState)),
+                )
             }
         }
         cancelPending = { complete(false) }

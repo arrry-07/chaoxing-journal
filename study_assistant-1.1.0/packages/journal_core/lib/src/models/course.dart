@@ -141,6 +141,53 @@ class CourseRef {
     return parsed.toUtc();
   }
 
+  CourseRef frozen() => CourseRef(
+    courseId: courseId,
+    clazzId: clazzId,
+    name: name,
+    teacherNames: teacherNames.isEmpty
+        ? const <String>[]
+        : List<String>.unmodifiable(teacherNames),
+    folderName: folderName,
+    clazzName: clazzName,
+    courseStartAt: courseStartAt,
+    courseEndAt: courseEndAt,
+  );
+
+  static bool _stringListEquals(List<String> a, List<String> b) {
+    if (identical(a, b)) return true;
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (a[i] != b[i]) return false;
+    }
+    return true;
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is CourseRef &&
+          other.courseId == courseId &&
+          other.clazzId == clazzId &&
+          other.name == name &&
+          _stringListEquals(other.teacherNames, teacherNames) &&
+          other.folderName == folderName &&
+          other.clazzName == clazzName &&
+          other.courseStartAt == courseStartAt &&
+          other.courseEndAt == courseEndAt;
+
+  @override
+  int get hashCode => Object.hash(
+    courseId,
+    clazzId,
+    name,
+    Object.hashAll(teacherNames),
+    folderName,
+    clazzName,
+    courseStartAt,
+    courseEndAt,
+  );
+
   factory CourseRef.fromJson(Map<String, dynamic> j) => CourseRef(
     courseId: j['courseId'] as String,
     clazzId: j['clazzId'] as String,

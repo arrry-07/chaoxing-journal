@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../support/test_assembler.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:study_assistant_mobile/src/app/journal.dart';
 import 'package:study_assistant_mobile/src/features/login_screen.dart';
@@ -6,7 +7,6 @@ import 'package:study_assistant_mobile/src/features/profile_screen.dart';
 import 'package:study_assistant_mobile/src/features/widgets/assignment_card.dart';
 import 'package:study_assistant_mobile/src/features/assignment_detail_screen.dart';
 import 'package:journal_core/journal_core.dart';
-import 'package:study_assistant_mobile/src/services/assignment_store.dart';
 import 'package:study_assistant_mobile/src/services/local_notification_service.dart';
 import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
 import 'package:study_assistant_mobile/src/services/widget_snapshot_service.dart';
@@ -23,16 +23,45 @@ Assignment _item({String title = '合成考试', ExamInfo? exam}) => Assignment(
   exam: exam ?? const ExamInfo(examId: '3'),
 );
 
-class _Store extends AssignmentStore {
+class _Store extends TestJournalScope {
   _Store(this.item)
-    : super(
+    : super.create(
         sessionStore: SecureSessionStore(),
         notificationService: LocalNotificationService(),
         widgetSnapshotService: WidgetSnapshotService(),
-      );
+      ) {
+    bindOverrides(
+      home: _ItemHomeView(controllers!.home, this),
+      sync: _ItemSyncView(controllers!.sync, this),
+      notebook: _ItemNotebookView(controllers!.notebook, this),
+    );
+  }
   final Assignment item;
+  Assignment? lookup(String id) => id == item.id ? item : null;
+}
+
+class _ItemHomeView extends DelegatingHomeCourseworkFeed {
+  _ItemHomeView(super.base, this._owner) : super(pulse: _owner.pulse);
+  final _Store _owner;
   @override
-  Assignment? findAssignment(String id) => id == item.id ? item : null;
+  Assignment? findAssignment(String assignmentId) =>
+      _owner.lookup(assignmentId);
+}
+
+class _ItemSyncView extends DelegatingSyncStatusFeed {
+  _ItemSyncView(super.base, this._owner) : super(pulse: _owner.pulse);
+  final _Store _owner;
+  @override
+  Assignment? findAssignment(String assignmentId) =>
+      _owner.lookup(assignmentId);
+}
+
+class _ItemNotebookView extends DelegatingManualNotebookActions {
+  _ItemNotebookView(super.base, this._owner) : super(pulse: _owner.pulse);
+  final _Store _owner;
+  @override
+  Assignment? findAssignment(String assignmentId) =>
+      _owner.lookup(assignmentId);
 }
 
 void main() {
@@ -117,9 +146,10 @@ void main() {
       final store = _Store(item);
       addTearDown(store.dispose);
       await t.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: AssignmentDetailScreen(store: store, assignmentId: item.id),
+        JournalScope(
+          data: store,
+          child: MaterialApp(
+            home: Scaffold(body: AssignmentDetailScreen(assignmentId: item.id)),
           ),
         ),
       );
@@ -143,7 +173,12 @@ void main() {
       t.view.physicalSize = const Size(320, 900);
       addTearDown(t.view.resetDevicePixelRatio);
       addTearDown(t.view.resetPhysicalSize);
-      await t.pumpWidget(MaterialApp(home: LoginScreen(store: store)));
+      await t.pumpWidget(
+        JournalScope(
+          data: store,
+          child: MaterialApp(home: LoginScreen()),
+        ),
+      );
       final helper = find.text('课程与作业数据保存在本机。');
       await t.ensureVisible(helper);
       expect(t.getTopLeft(helper).dx, t.getTopLeft(find.text('我已阅读并同意')).dx);
@@ -164,8 +199,9 @@ void main() {
     final store = _Store(_item());
     addTearDown(store.dispose);
     await t.pumpWidget(
-      MaterialApp(
-        home: Scaffold(body: ProfileScreen(store: store)),
+      JournalScope(
+        data: store,
+        child: MaterialApp(home: Scaffold(body: ProfileScreen())),
       ),
     );
     final logout = find.widgetWithText(OutlinedButton, '退出登录并清理本机记录');
@@ -262,15 +298,17 @@ void main() {
       final store = _Store(item);
       addTearDown(store.dispose);
       await t.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: AssignmentDetailScreen(
-              store: store,
-              assignmentId: item.id,
-              clock: () {
-                reads++;
-                return now;
-              },
+        JournalScope(
+          data: store,
+          child: MaterialApp(
+            home: Scaffold(
+              body: AssignmentDetailScreen(
+                assignmentId: item.id,
+                clock: () {
+                  reads++;
+                  return now;
+                },
+              ),
             ),
           ),
         ),
@@ -306,12 +344,14 @@ void main() {
       final store = _Store(item);
       addTearDown(store.dispose);
       await t.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: AssignmentDetailScreen(
-              store: store,
-              assignmentId: item.id,
-              clock: () => now,
+        JournalScope(
+          data: store,
+          child: MaterialApp(
+            home: Scaffold(
+              body: AssignmentDetailScreen(
+                assignmentId: item.id,
+                clock: () => now,
+              ),
             ),
           ),
         ),

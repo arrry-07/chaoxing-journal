@@ -18,7 +18,6 @@ extension _LocalNotificationTransactions on LocalNotificationService {
         _pendingManualTestTimer?.cancel();
         _pendingManualTestTimer = null;
       }
-      final prefs = await SharedPreferences.getInstance();
       final ids = <int>{};
       final validActiveManifests = <String>{};
       final validJournals = <String>{};
@@ -32,9 +31,11 @@ extension _LocalNotificationTransactions on LocalNotificationService {
       // still identifies scheduled private payloads that can be cancelled.
       try {
         final pending = await _plugin.pendingNotificationRequests();
-        ids.addAll(pending
-            .where((item) => matchesPayload(item.payload))
-            .map((item) => item.id));
+        ids.addAll(
+          pending
+              .where((item) => matchesPayload(item.payload))
+              .map((item) => item.id),
+        );
       } catch (error) {
         systemReadFailure = error;
       }
@@ -44,24 +45,29 @@ extension _LocalNotificationTransactions on LocalNotificationService {
       // manifest cannot leave lock-screen content behind unnoticed.
       try {
         final active = await _plugin.getActiveNotifications();
-        ids.addAll(active
-            .where((item) =>
-                item.id != null &&
-                item.tag == null &&
-                (matchesPayload(item.payload) ||
-                    categories.contains(
-                      NotificationSchedulePolicy.scheduleCategoryForChannel(
-                          item.channelId),
-                    )))
-            .map((item) => item.id!));
+        ids.addAll(
+          active
+              .where(
+                (item) =>
+                    item.id != null &&
+                    item.tag == null &&
+                    (matchesPayload(item.payload) ||
+                        categories.contains(
+                          NotificationSchedulePolicy.scheduleCategoryForChannel(
+                            item.channelId,
+                          ),
+                        )),
+              )
+              .map((item) => item.id!),
+        );
       } catch (error) {
         systemReadFailure ??= error;
       }
 
       for (final category in categories) {
         try {
-          final activeIds = _readActiveIds(prefs, category);
-          if (prefs.containsKey(_activeKey(category))) {
+          final activeIds = await _ledger.readActiveIds(category);
+          if (await _ledger.hasActiveManifest(category)) {
             validActiveManifests.add(category);
           }
           ids.addAll(activeIds);
@@ -70,10 +76,10 @@ extension _LocalNotificationTransactions on LocalNotificationService {
           damaged.add('$category 已生效提醒清单损坏：$error');
         }
         try {
-          final journal = _readJournal(prefs, category);
+          final journal = await _ledger.readJournal(category);
           if (journal != null) {
-            ids.addAll(journal['oldIds'] as List<int>);
-            ids.addAll(journal['newIds'] as List<int>);
+            ids.addAll(journal.oldIds);
+            ids.addAll(journal.newIds);
             validJournals.add(category);
           }
         } catch (error) {
@@ -106,11 +112,11 @@ extension _LocalNotificationTransactions on LocalNotificationService {
           // cancelling both sets it can safely repair a damaged active list.
           if (activeIsDamaged && !journalIsValid) continue;
           if (validActiveManifests.contains(category) || activeIsDamaged) {
-            await _writeActiveIds(prefs, category, const []);
+            await _ledger.writeActiveIds(category, const []);
           }
-          if (journalIsValid) await _removeJournal(prefs, category);
+          if (journalIsValid) await _ledger.removeJournal(category);
           if (category == 'summary') {
-            await prefs.remove(LocalNotificationService._summaryEvidenceKey);
+            await _ledger.clearSummaryEvidence();
           }
         }
       } catch (error) {
@@ -118,8 +124,9 @@ extension _LocalNotificationTransactions on LocalNotificationService {
         throw StateError(lastWarning!);
       }
 
-      for (final category
-          in validJournals.intersection(damagedActiveManifests)) {
+      for (final category in validJournals.intersection(
+        damagedActiveManifests,
+      )) {
         damaged.removeWhere((item) => item.startsWith('$category 已生效提醒清单损坏：'));
       }
 
@@ -136,9 +143,8 @@ extension _LocalNotificationTransactions on LocalNotificationService {
   Future<bool> _isLegacyAssignmentMigrationComplete() async {
     if (defaultTargetPlatform != TargetPlatform.android) return true;
     try {
-      return await LocalNotificationService._legacyMigrationChannel
-              .invokeMethod<bool>('isMigrationComplete') ??
-          false;
+      return await LocalNotificationService._legacyMigrationApi
+          .isMigrationComplete();
     } on PlatformException catch (error) {
       debugPrint('[Notification] legacyMigrationStatus: ${error.runtimeType}');
       return false;
@@ -152,7 +158,6 @@ extension _LocalNotificationTransactions on LocalNotificationService {
     if (defaultTargetPlatform != TargetPlatform.android) return;
     await _ensurePluginInitialized();
     await _runScheduleMutation(() async {
-      final prefs = await SharedPreferences.getInstance();
       final owned = <int>{};
       final pending = await _plugin.pendingNotificationRequests();
       for (final item in pending) {
@@ -165,50 +170,44 @@ extension _LocalNotificationTransactions on LocalNotificationService {
         }
       }
       try {
-        owned.addAll(_readActiveIds(prefs, 'assignments'));
+        owned.addAll(await _ledger.readActiveIds('assignments'));
       } catch (error) {
         throw StateError('旧作业提醒清单损坏，未执行迁移：$error');
       }
       try {
-        final journal = _readJournal(prefs, 'assignments');
+        final journal = await _ledger.readJournal('assignments');
         if (journal != null) {
-          owned.addAll(journal['oldIds'] as List<int>);
-          owned.addAll(journal['newIds'] as List<int>);
+          owned.addAll(journal.oldIds);
+          owned.addAll(journal.newIds);
         }
       } catch (error) {
         throw StateError('旧作业提醒事务记录损坏，未执行迁移：$error');
       }
 
-      final Map<Object?, Object?>? result;
+      final LegacyMigrationOutcomeDto result;
       try {
-        result = await LocalNotificationService._legacyMigrationChannel
-            .invokeMethod<Map<Object?, Object?>>(
-          'retireLegacyAssignments',
-          {
-            'ownedIds': owned.toList()..sort(),
-            'excludeIds': [DailySummary.baseId + 8, DailySummary.baseId + 9],
-          },
-        );
+        result = await LocalNotificationService._legacyMigrationApi
+            .retireLegacyAssignments(owned.toList()..sort(), [
+              DailySummary.baseId + 8,
+              DailySummary.baseId + 9,
+            ]);
       } catch (error) {
         throw StateError('旧作业提醒迁移失败：$error');
       }
-      if (result == null) {
-        throw StateError('旧作业提醒迁移原生通道未返回结果');
-      }
-      if (result['completed'] != true) {
-        final unknown = result['preservedUnknownIds'];
-        final warning = result['warning'];
+      if (!result.completed) {
+        final unknown = result.preservedUnknownIds;
+        final warning = result.warning;
         throw StateError(
           '旧作业提醒迁移未完成'
-          '${unknown is List && unknown.isNotEmpty ? '；保留未知归属：${unknown.join(', ')}' : ''}'
+          '${unknown.isNotEmpty ? '；保留未知归属：${unknown.join(', ')}' : ''}'
           '${warning == null ? '' : '；$warning'}',
         );
       }
 
       // Native proof and its durability barrier succeeded; only now retire the
       // local manifests so a failed migration remains retryable.
-      await _writeActiveIds(prefs, 'assignments', const []);
-      await _removeJournal(prefs, 'assignments');
+      await _ledger.writeActiveIds('assignments', const []);
+      await _ledger.removeJournal('assignments');
     });
   }
 
@@ -256,37 +255,6 @@ extension _LocalNotificationTransactions on LocalNotificationService {
     );
   }
 
-  List<({String logicalKey, int scheduledAtMs, int? notificationId})>
-      _readSummaryEvidence(SharedPreferences prefs) {
-    final raw = prefs.getString(LocalNotificationService._summaryEvidenceKey);
-    if (raw == null || raw.isEmpty) return const [];
-    try {
-      final decoded = jsonDecode(raw);
-      if (decoded is! List) return const [];
-      final records =
-          <({String logicalKey, int scheduledAtMs, int? notificationId})>[];
-      for (final item in decoded) {
-        if (item is! Map) continue;
-        final key = item['logicalKey'] as String?;
-        final scheduledAtMs = (item['scheduledAtMs'] as num?)?.toInt();
-        final notificationId = (item['notificationId'] as num?)?.toInt();
-        if (key == null || key.isEmpty || scheduledAtMs == null) continue;
-        records.add((
-          logicalKey: key,
-          scheduledAtMs: scheduledAtMs,
-          notificationId: notificationId,
-        ));
-      }
-      return records;
-    } on FormatException catch (error) {
-      debugPrint('[Notification] summaryEvidence: ${error.runtimeType}');
-      return const [];
-    } on TypeError catch (error) {
-      debugPrint('[Notification] summaryEvidence: ${error.runtimeType}');
-      return const [];
-    }
-  }
-
   Future<void> _recoverPendingSchedules() async {
     await _ensurePluginInitialized();
     await _runScheduleMutation(_recoverAllScheduleTransactionsLocked);
@@ -306,17 +274,19 @@ extension _LocalNotificationTransactions on LocalNotificationService {
   }
 
   Future<bool> _readScheduleRecovery() async {
-    final prefs = await SharedPreferences.getInstance();
     final activeIdsByCategory = <String, Set<int>>{};
     for (final category in LocalNotificationService._scheduleCategories) {
-      if (prefs.getString(_journalKey(category)) != null) return true;
-      activeIdsByCategory[category] = _readActiveIds(prefs, category).toSet();
+      if (await _ledger.hasJournal(category)) return true;
+      activeIdsByCategory[category] = (await _ledger.readActiveIds(
+        category,
+      )).toSet();
     }
     final pending = await _plugin.pendingNotificationRequests();
     for (final item in pending) {
       if (item.id < 2000000000) continue;
-      final category =
-          NotificationSchedulePolicy.scheduleCategoryForPayload(item.payload);
+      final category = NotificationSchedulePolicy.scheduleCategoryForPayload(
+        item.payload,
+      );
       if (category != null &&
           !activeIdsByCategory[category]!.contains(item.id)) {
         return true;
@@ -326,8 +296,9 @@ extension _LocalNotificationTransactions on LocalNotificationService {
     for (final item in active) {
       final id = item.id;
       if (id == null || id < 2000000000) continue;
-      final category =
-          NotificationSchedulePolicy.scheduleCategoryForPayload(item.payload);
+      final category = NotificationSchedulePolicy.scheduleCategoryForPayload(
+        item.payload,
+      );
       if (category != null && !activeIdsByCategory[category]!.contains(id)) {
         return true;
       }
@@ -344,10 +315,9 @@ extension _LocalNotificationTransactions on LocalNotificationService {
   }) async {
     return _runScheduleMutation(() async {
       await _recoverScheduleTransactionLocked(category);
-      final prefs = await SharedPreferences.getInstance();
       var pending = await _plugin.pendingNotificationRequests();
       var oldIds = <int>{
-        ..._readActiveIds(prefs, category),
+        ...(await _ledger.readActiveIds(category)),
         ...pending
             .where((item) => belongs(item.payload))
             .map((item) => item.id),
@@ -378,20 +348,23 @@ extension _LocalNotificationTransactions on LocalNotificationService {
         }
         if (staleIds.isNotEmpty) {
           final retained = oldIds.difference(staleIds);
-          await _writeJournal(prefs, category, {
-            'version': 2,
-            'category': category,
-            'phase': 'committed',
-            'oldIds': staleIds.toList()..sort(),
-            'newIds': retained.toList()..sort(),
-          });
+          await _ledger.writeJournal(
+            category,
+            NotificationScheduleJournal(
+              version: 2,
+              category: category,
+              phase: 'committed',
+              oldIds: staleIds.toList()..sort(),
+              newIds: retained.toList()..sort(),
+            ),
+          );
           // Persist the cleanup decision before cancelling. Recovery either
           // finishes the cancellation or leaves the committed journal for a
           // later health/startup retry.
           await _recoverScheduleTransactionLocked(category);
           pending = await _plugin.pendingNotificationRequests();
           oldIds = <int>{
-            ..._readActiveIds(prefs, category),
+            ...(await _ledger.readActiveIds(category)),
             ...pending
                 .where((item) => belongs(item.payload))
                 .map((item) => item.id),
@@ -402,22 +375,26 @@ extension _LocalNotificationTransactions on LocalNotificationService {
       for (final otherCategory
           in LocalNotificationService._scheduleCategories) {
         try {
-          reserved.addAll(_readActiveIds(prefs, otherCategory));
+          reserved.addAll(await _ledger.readActiveIds(otherCategory));
         } catch (error) {
           if (otherCategory == category) rethrow;
           lastWarning = NotificationSchedulePolicy.appendWarning(
-              lastWarning, '$otherCategory 的已生效提醒清单损坏，已隔离该类别并保留现有通知');
+            lastWarning,
+            '$otherCategory 的已生效提醒清单损坏，已隔离该类别并保留现有通知',
+          );
         }
         try {
-          final otherJournal = _readJournal(prefs, otherCategory);
+          final otherJournal = await _ledger.readJournal(otherCategory);
           if (otherJournal != null) {
-            reserved.addAll(otherJournal['oldIds'] as List<int>);
-            reserved.addAll(otherJournal['newIds'] as List<int>);
+            reserved.addAll(otherJournal.oldIds);
+            reserved.addAll(otherJournal.newIds);
           }
         } catch (error) {
           if (otherCategory == category) rethrow;
           lastWarning = NotificationSchedulePolicy.appendWarning(
-              lastWarning, '$otherCategory 的提醒事务记录损坏，已隔离该类别并保留现有通知');
+            lastWarning,
+            '$otherCategory 的提醒事务记录损坏，已隔离该类别并保留现有通知',
+          );
         }
       }
       final newIds = NotificationSchedulePolicy.allocateNotificationIds(
@@ -425,14 +402,14 @@ extension _LocalNotificationTransactions on LocalNotificationService {
         reserved,
         nextInt: Random.secure().nextInt,
       );
-      final journal = <String, Object>{
-        'version': 2,
-        'category': category,
-        'phase': 'staging',
-        'oldIds': oldIds.toList()..sort(),
-        'newIds': newIds,
-      };
-      await _writeJournal(prefs, category, journal);
+      final journal = NotificationScheduleJournal(
+        version: 2,
+        category: category,
+        phase: 'staging',
+        oldIds: oldIds.toList()..sort(),
+        newIds: newIds,
+      );
+      await _ledger.writeJournal(category, journal);
 
       try {
         for (var index = 0; index < schedules.length; index++) {
@@ -442,7 +419,7 @@ extension _LocalNotificationTransactions on LocalNotificationService {
         final compensationFailures = await _cancelIds(newIds);
         if (compensationFailures.isEmpty) {
           try {
-            await _removeJournal(prefs, category);
+            await _ledger.removeJournal(category);
           } catch (cleanupError) {
             lastWarning = '新提醒安排失败，补偿通知已取消，但事务记录清理失败；下次启动将继续恢复';
             throw StateError('$error；事务记录清理失败：$cleanupError');
@@ -453,9 +430,15 @@ extension _LocalNotificationTransactions on LocalNotificationService {
         throw StateError('$error；补偿取消失败：${compensationFailures.join('; ')}');
       }
 
-      final committed = <String, Object>{...journal, 'phase': 'committed'};
+      final committed = NotificationScheduleJournal(
+        version: journal.version,
+        category: journal.category,
+        phase: 'committed',
+        oldIds: journal.oldIds,
+        newIds: journal.newIds,
+      );
       try {
-        await _writeJournal(prefs, category, committed);
+        await _ledger.writeJournal(category, committed);
       } catch (error, stack) {
         // A preferences write can fail after the platform has already made
         // the value durable. Never cancel the new batch until a read-back
@@ -463,14 +446,13 @@ extension _LocalNotificationTransactions on LocalNotificationService {
         String? persisted;
         var stateVerified = false;
         try {
-          await prefs.reload();
-          persisted = prefs.getString(_journalKey(category));
+          persisted = await _ledger.reloadAndReadJournalRaw(category);
           stateVerified = true;
         } catch (_) {
           stateVerified = false;
         }
-        final committedRaw = jsonEncode(committed);
-        final stagingRaw = jsonEncode(journal);
+        final committedRaw = jsonEncode(committed.toJson());
+        final stagingRaw = jsonEncode(journal.toJson());
         if (stateVerified && persisted == committedRaw) {
           await _recoverScheduleTransactionLocked(category);
           return newIds;
@@ -484,7 +466,7 @@ extension _LocalNotificationTransactions on LocalNotificationService {
           // Recreate it before compensation so a process restart can finish
           // cleanup if this operation is interrupted again.
           try {
-            await _writeJournal(prefs, category, journal);
+            await _ledger.writeJournal(category, journal);
           } catch (repairError) {
             lastWarning = '事务提交失败且无法重建恢复记录；新旧提醒均予以保留，需人工检查本机提醒状态';
             throw StateError('$error；恢复记录重建失败：$repairError');
@@ -496,7 +478,7 @@ extension _LocalNotificationTransactions on LocalNotificationService {
           throw StateError('$error；补偿取消失败：${compensationFailures.join('; ')}');
         }
         try {
-          await _removeJournal(prefs, category);
+          await _ledger.removeJournal(category);
         } catch (cleanupError) {
           lastWarning = '新提醒已取消，但事务记录清理失败；请重试提醒恢复';
           throw StateError('$error；事务记录清理失败：$cleanupError');
@@ -529,37 +511,37 @@ extension _LocalNotificationTransactions on LocalNotificationService {
     final hasActiveManifestByCategory = <String, bool>{};
     final blockedOrphanCategories = <String>{};
     for (final category in LocalNotificationService._scheduleCategories) {
-      final prefs = await SharedPreferences.getInstance();
       try {
         await _recoverScheduleTransactionLocked(category);
-        activeIdsByCategory[category] = _readActiveIds(prefs, category).toSet();
-        hasActiveManifestByCategory[category] =
-            prefs.containsKey(_activeKey(category));
+        activeIdsByCategory[category] = (await _ledger.readActiveIds(
+          category,
+        )).toSet();
+        hasActiveManifestByCategory[category] = await _ledger.hasActiveManifest(
+          category,
+        );
       } catch (error) {
         failures.add('$category: $error');
         // A v2 journal carries its owning category. If it has been copied or
         // swapped into another category's key, do not reinterpret the IDs as
         // an orphan of the embedded category and guess which phase won.
         try {
-          final raw = prefs.getString(_journalKey(category));
-          final decoded = raw == null ? null : jsonDecode(raw);
-          final owner = decoded is Map ? decoded['category'] : null;
-          if (owner is String &&
+          final evidence = await _ledger.inspectJournalEvidenceWithoutReload(
+            category,
+          );
+          final owner = evidence?.ownerCategory;
+          if (owner != null &&
               LocalNotificationService._scheduleCategories.contains(owner) &&
               owner != category) {
             blockedOrphanCategories.add(owner);
-          } else if (decoded is Map && decoded['version'] == 1) {
-            final legacyIds = <int>{
-              if (decoded['oldIds'] is List)
-                ...(decoded['oldIds'] as List).whereType<int>(),
-              if (decoded['newIds'] is List)
-                ...(decoded['newIds'] as List).whereType<int>(),
-            };
-            for (final other in LocalNotificationService._scheduleCategories
-                .where((item) => item != category)) {
+          } else if (evidence != null && evidence.version == 1) {
+            final legacyIds = evidence.legacyIds;
+            for (final other
+                in LocalNotificationService._scheduleCategories.where(
+                  (item) => item != category,
+                )) {
               try {
                 if (legacyIds
-                    .intersection(_readActiveIds(prefs, other).toSet())
+                    .intersection((await _ledger.readActiveIds(other)).toSet())
                     .isNotEmpty) {
                   blockedOrphanCategories.add(other);
                 }
@@ -573,7 +555,8 @@ extension _LocalNotificationTransactions on LocalNotificationService {
               for (final item in pending) {
                 final owner =
                     NotificationSchedulePolicy.scheduleCategoryForPayload(
-                        item.payload);
+                      item.payload,
+                    );
                 if (legacyIds.contains(item.id) &&
                     owner != null &&
                     owner != category) {
@@ -584,7 +567,8 @@ extension _LocalNotificationTransactions on LocalNotificationService {
                 final id = item.id;
                 final owner =
                     NotificationSchedulePolicy.scheduleCategoryForPayload(
-                        item.payload);
+                      item.payload,
+                    );
                 if (id != null &&
                     legacyIds.contains(id) &&
                     owner != null &&
@@ -608,16 +592,20 @@ extension _LocalNotificationTransactions on LocalNotificationService {
         if (item.id >= 2000000000) {
           final category =
               NotificationSchedulePolicy.scheduleCategoryForPayload(
-                  item.payload);
+                item.payload,
+              );
           if (category != null && activeIdsByCategory.containsKey(category)) {
             final foreignManifest = activeIdsByCategory.entries
-                .where((entry) =>
-                    entry.key != category && entry.value.contains(item.id))
+                .where(
+                  (entry) =>
+                      entry.key != category && entry.value.contains(item.id),
+                )
                 .firstOrNull;
             if (foreignManifest != null) {
               blockedOrphanCategories.add(category);
               failures.add(
-                  '$category 通知 ID 同时登记在 ${foreignManifest.key} 清单，已保留并等待核对');
+                '$category 通知 ID 同时登记在 ${foreignManifest.key} 清单，已保留并等待核对',
+              );
             } else if (!activeIdsByCategory[category]!.contains(item.id)) {
               orphaned.putIfAbsent(category, () => <int>{}).add(item.id);
             }
@@ -635,17 +623,20 @@ extension _LocalNotificationTransactions on LocalNotificationService {
       for (final item in active) {
         final id = item.id;
         if (id == null || id < 2000000000) continue;
-        final category =
-            NotificationSchedulePolicy.scheduleCategoryForPayload(item.payload);
+        final category = NotificationSchedulePolicy.scheduleCategoryForPayload(
+          item.payload,
+        );
         if (category != null && activeIdsByCategory.containsKey(category)) {
           final foreignManifest = activeIdsByCategory.entries
               .where(
-                  (entry) => entry.key != category && entry.value.contains(id))
+                (entry) => entry.key != category && entry.value.contains(id),
+              )
               .firstOrNull;
           if (foreignManifest != null) {
             blockedOrphanCategories.add(category);
             failures.add(
-                '$category 当前可见通知 ID 同时登记在 ${foreignManifest.key} 清单，已保留并等待核对');
+              '$category 当前可见通知 ID 同时登记在 ${foreignManifest.key} 清单，已保留并等待核对',
+            );
           } else if (!activeIdsByCategory[category]!.contains(id)) {
             orphaned.putIfAbsent(category, () => <int>{}).add(id);
           }
@@ -655,7 +646,6 @@ extension _LocalNotificationTransactions on LocalNotificationService {
       failures.add('当前可见通知扫描失败: $error');
     }
     try {
-      final prefs = await SharedPreferences.getInstance();
       for (final entry in orphaned.entries) {
         final category = entry.key;
         if (blockedOrphanCategories.contains(category)) {
@@ -669,13 +659,16 @@ extension _LocalNotificationTransactions on LocalNotificationService {
         final oldIds = activeIdsByCategory[category]!.toList()..sort();
         final newIds = entry.value.toList()..sort();
         try {
-          await _writeJournal(prefs, category, {
-            'version': 2,
-            'category': category,
-            'phase': 'staging',
-            'oldIds': oldIds,
-            'newIds': newIds,
-          });
+          await _ledger.writeJournal(
+            category,
+            NotificationScheduleJournal(
+              version: 2,
+              category: category,
+              phase: 'staging',
+              oldIds: oldIds,
+              newIds: newIds,
+            ),
+          );
           await _recoverScheduleTransactionLocked(category);
         } catch (error) {
           // If no durable journal can be written, still attempt cancellation.
@@ -683,7 +676,8 @@ extension _LocalNotificationTransactions on LocalNotificationService {
           final cancelFailures = await _cancelIds(newIds);
           if (cancelFailures.isNotEmpty) {
             failures.add(
-                '$category 存在未登记的事务通知，恢复记录写入失败且取消失败：${cancelFailures.join('; ')}；$error');
+              '$category 存在未登记的事务通知，恢复记录写入失败且取消失败：${cancelFailures.join('; ')}；$error',
+            );
             continue;
           }
           try {
@@ -707,53 +701,56 @@ extension _LocalNotificationTransactions on LocalNotificationService {
   }
 
   Future<void> _recoverScheduleTransactionLocked(String category) async {
-    final prefs = await SharedPreferences.getInstance();
-    final journal = _readJournal(prefs, category);
+    final journal = await _ledger.readJournal(category);
     if (journal == null) return;
     var unresolvedOldIds = <int>{};
-    if (journal['version'] == 1) {
-      await _verifyLegacyJournalOwnership(category, journal, prefs);
+    if (journal.version == 1) {
+      await _verifyLegacyJournalOwnership(category, journal);
     } else {
-      unresolvedOldIds =
-          await _verifyV2JournalOwnership(category, journal, prefs);
+      unresolvedOldIds = await _verifyV2JournalOwnership(category, journal);
     }
-    final phase = journal['phase'] as String;
-    final oldIds = journal['oldIds'] as List<int>;
-    final newIds = journal['newIds'] as List<int>;
+    final phase = journal.phase;
+    final oldIds = journal.oldIds;
+    final newIds = journal.newIds;
     if (phase == 'staging') {
       final failures = await _cancelIds(newIds);
       if (failures.isNotEmpty) {
         lastWarning = '提醒批次尚未提交，临时通知撤销失败：${failures.join('; ')}';
         throw StateError(lastWarning!);
       }
-      await _removeJournal(prefs, category);
+      await _ledger.removeJournal(category);
       return;
     }
     if (phase == 'committed') {
-      final cancellableIds =
-          oldIds.where((id) => !unresolvedOldIds.contains(id)).toList();
+      final cancellableIds = oldIds
+          .where((id) => !unresolvedOldIds.contains(id))
+          .toList();
       final failures = await _cancelIds(cancellableIds);
       if (failures.isNotEmpty) {
         lastWarning = '新提醒批次已生效，旧通知清理失败：${failures.join('; ')}';
         throw StateError(lastWarning!);
       }
-      await _writeActiveIds(prefs, category, newIds);
+      await _ledger.writeActiveIds(category, newIds);
       if (unresolvedOldIds.isNotEmpty) {
-        await _writeJournal(prefs, category, {
-          'version': 2,
-          'category': category,
-          'phase': 'committed',
-          'oldIds': unresolvedOldIds.toList()..sort(),
-          'newIds': newIds,
-        });
+        await _ledger.writeJournal(
+          category,
+          NotificationScheduleJournal(
+            version: 2,
+            category: category,
+            phase: 'committed',
+            oldIds: unresolvedOldIds.toList()..sort(),
+            newIds: newIds,
+          ),
+        );
         lastWarning = NotificationSchedulePolicy.appendWarning(
-            lastWarning,
-            '已取消 ${cancellableIds.length} 条可确认的待投递个人提醒；'
-            '系统可见通知完整性未确认，'
-            '${unresolvedOldIds.length} 条旧提醒仍待核对');
+          lastWarning,
+          '已取消 ${cancellableIds.length} 条可确认的待投递个人提醒；'
+          '系统可见通知完整性未确认，'
+          '${unresolvedOldIds.length} 条旧提醒仍待核对',
+        );
         throw StateError(lastWarning!);
       }
-      await _removeJournal(prefs, category);
+      await _ledger.removeJournal(category);
       return;
     }
     throw FormatException('未知提醒事务阶段：$phase');
@@ -761,16 +758,13 @@ extension _LocalNotificationTransactions on LocalNotificationService {
 
   Future<Set<int>> _verifyV2JournalOwnership(
     String category,
-    Map<String, dynamic> journal,
-    SharedPreferences prefs,
+    NotificationScheduleJournal journal,
   ) async {
-    final transactionIds = <int>{
-      ...(journal['oldIds'] as List<int>),
-      ...(journal['newIds'] as List<int>),
-    };
-    for (final other in LocalNotificationService._scheduleCategories
-        .where((item) => item != category)) {
-      final foreignIds = _readActiveIds(prefs, other).toSet();
+    final transactionIds = <int>{...journal.oldIds, ...journal.newIds};
+    for (final other in LocalNotificationService._scheduleCategories.where(
+      (item) => item != category,
+    )) {
+      final foreignIds = (await _ledger.readActiveIds(other)).toSet();
       if (transactionIds.intersection(foreignIds).isNotEmpty) {
         throw FormatException('v2 $category 事务包含 $other 类别的通知 ID');
       }
@@ -781,7 +775,7 @@ extension _LocalNotificationTransactions on LocalNotificationService {
     try {
       active = await _plugin.getActiveNotifications();
     } catch (error) {
-      if (category != 'manual' || journal['phase'] != 'committed') {
+      if (category != 'manual' || journal.phase != 'committed') {
         rethrow;
       }
       // Delivered-notification enumeration is unavailable. Only cancel IDs
@@ -792,14 +786,15 @@ extension _LocalNotificationTransactions on LocalNotificationService {
         for (final item in pending) item.id: item.payload,
       };
       final unresolved = <int>{};
-      for (final id in journal['oldIds'] as List<int>) {
+      for (final id in journal.oldIds) {
         if (!pendingById.containsKey(id)) {
           unresolved.add(id);
           continue;
         }
         final payload = pendingById[id];
-        final owner =
-            NotificationSchedulePolicy.scheduleCategoryForPayload(payload);
+        final owner = NotificationSchedulePolicy.scheduleCategoryForPayload(
+          payload,
+        );
         if (owner == 'manual' &&
             NotificationSchedulePolicy.isValidManualPayload(payload)) {
           continue;
@@ -809,23 +804,25 @@ extension _LocalNotificationTransactions on LocalNotificationService {
         }
         unresolved.add(id);
       }
-      final oldIdSet = (journal['oldIds'] as List<int>).toSet();
+      final oldIdSet = journal.oldIds.toSet();
       for (final item in pending) {
         if (!transactionIds.contains(item.id)) continue;
         if (oldIdSet.contains(item.id) && unresolved.contains(item.id)) {
           continue;
         }
-        final owner =
-            NotificationSchedulePolicy.scheduleCategoryForPayload(item.payload);
+        final owner = NotificationSchedulePolicy.scheduleCategoryForPayload(
+          item.payload,
+        );
         if (owner != category) {
           throw FormatException('v2 $category 事务 ID 缺少可证明的类别归属');
         }
       }
       if (lastWarning?.contains('当前可见通知列表读取失败') != true) {
         lastWarning = NotificationSchedulePolicy.appendWarning(
-            lastWarning,
-            '当前可见通知列表读取失败；已投递通知的完整性未确认，'
-            '仅处理有明确 p: 归属证据的待投递个人提醒');
+          lastWarning,
+          '当前可见通知列表读取失败；已投递通知的完整性未确认，'
+          '仅处理有明确 p: 归属证据的待投递个人提醒',
+        );
       }
       return unresolved;
     }
@@ -840,14 +837,17 @@ extension _LocalNotificationTransactions on LocalNotificationService {
     }
 
     for (final item in pending) {
-      verifyVisible(item.id,
-          NotificationSchedulePolicy.scheduleCategoryForPayload(item.payload));
+      verifyVisible(
+        item.id,
+        NotificationSchedulePolicy.scheduleCategoryForPayload(item.payload),
+      );
     }
     for (final item in active) {
       final id = item.id;
       if (id == null || !transactionIds.contains(id)) continue;
-      var owner =
-          NotificationSchedulePolicy.scheduleCategoryForPayload(item.payload);
+      var owner = NotificationSchedulePolicy.scheduleCategoryForPayload(
+        item.payload,
+      );
       final channelOwner =
           NotificationSchedulePolicy.scheduleCategoryForChannel(item.channelId);
       if (owner != null && channelOwner != null && owner != channelOwner) {
@@ -869,18 +869,18 @@ extension _LocalNotificationTransactions on LocalNotificationService {
 
   Future<void> _verifyLegacyJournalOwnership(
     String category,
-    Map<String, dynamic> journal,
-    SharedPreferences prefs,
+    NotificationScheduleJournal journal,
   ) async {
-    final oldIds = (journal['oldIds'] as List<int>).toSet();
-    final newIds = (journal['newIds'] as List<int>).toSet();
+    final oldIds = journal.oldIds.toSet();
+    final newIds = journal.newIds.toSet();
     final transactionIds = {...oldIds, ...newIds};
     var foreignManifestUnreadable = false;
 
-    for (final other in LocalNotificationService._scheduleCategories
-        .where((item) => item != category)) {
+    for (final other in LocalNotificationService._scheduleCategories.where(
+      (item) => item != category,
+    )) {
       try {
-        final foreignIds = _readActiveIds(prefs, other).toSet();
+        final foreignIds = (await _ledger.readActiveIds(other)).toSet();
         if (transactionIds.intersection(foreignIds).isNotEmpty) {
           throw FormatException('旧版 $category 事务包含已登记在 $other 类别的通知 ID');
         }
@@ -895,8 +895,9 @@ extension _LocalNotificationTransactions on LocalNotificationService {
     var visibleTransactionIdMatches = false;
     void verifyVisible(int id, String? payload) {
       if (!transactionIds.contains(id)) return;
-      final owner =
-          NotificationSchedulePolicy.scheduleCategoryForPayload(payload);
+      final owner = NotificationSchedulePolicy.scheduleCategoryForPayload(
+        payload,
+      );
       if (owner != null && owner != category) {
         throw FormatException('旧版 $category 事务 ID 实际属于 $owner 通知类别');
       }
@@ -923,108 +924,6 @@ extension _LocalNotificationTransactions on LocalNotificationService {
     }
   }
 
-  Map<String, dynamic>? _readJournal(SharedPreferences prefs, String category) {
-    final raw = prefs.getString(_journalKey(category));
-    if (raw == null) return null;
-    final decoded = jsonDecode(raw);
-    if (decoded is! Map ||
-        !const [1, 2].contains(decoded['version']) ||
-        (decoded['version'] == 2 && decoded['category'] != category) ||
-        (decoded['category'] != null && decoded['category'] != category) ||
-        !const ['staging', 'committed'].contains(decoded['phase'])) {
-      throw const FormatException('提醒事务记录格式无效');
-    }
-    List<int> ids(dynamic value, {bool transactional = false}) {
-      if (value is! List ||
-          value.any((id) =>
-              id is! int ||
-              id < 0 ||
-              id > 0x7fffffff ||
-              (transactional && id < 2000000000))) {
-        throw const FormatException('提醒事务 ID 列表无效');
-      }
-      final result = value.cast<int>();
-      if (result.toSet().length != result.length) {
-        throw const FormatException('提醒事务 ID 重复');
-      }
-      return result;
-    }
-
-    final oldIds = ids(decoded['oldIds']);
-    // Staging always allocates fresh transactional IDs. A committed cleanup
-    // may retain still-valid legacy manual IDs in newIds; category ownership
-    // is still verified below before any cancellation.
-    final newIds = ids(
-      decoded['newIds'],
-      transactional: decoded['phase'] == 'staging',
-    );
-    if (oldIds.toSet().intersection(newIds.toSet()).isNotEmpty) {
-      throw const FormatException('提醒事务新旧 ID 重叠');
-    }
-    return {
-      'version': decoded['version'] as int,
-      if (decoded['category'] is String) 'category': decoded['category'],
-      'phase': decoded['phase'] as String,
-      'oldIds': oldIds,
-      'newIds': newIds,
-    };
-  }
-
-  List<int> _readActiveIds(SharedPreferences prefs, String category) {
-    final raw = prefs.getStringList(_activeKey(category)) ?? const [];
-    final ids = <int>[];
-    for (final item in raw) {
-      final id = int.tryParse(item);
-      if (id == null || id < 0 || id > 0x7fffffff) {
-        throw FormatException('已生效提醒 ID 无效：$category');
-      }
-      ids.add(id);
-    }
-    if (ids.toSet().length != ids.length) {
-      throw FormatException('已生效提醒 ID 重复：$category');
-    }
-    return ids;
-  }
-
-  Future<void> _writeJournal(SharedPreferences prefs, String category,
-      Map<String, Object> journal) async {
-    final encoded = jsonEncode(journal);
-    Object? writeFailure;
-    try {
-      if (await prefs.setString(_journalKey(category), encoded)) return;
-      writeFailure = StateError('提醒事务记录写入返回失败');
-    } catch (error) {
-      writeFailure = error;
-    }
-    try {
-      await prefs.reload();
-      if (prefs.getString(_journalKey(category)) == encoded) return;
-    } catch (verifyError) {
-      throw StateError('提醒事务记录写入结果无法核实：$writeFailure；$verifyError');
-    }
-    throw StateError('提醒事务记录未能持久化：$writeFailure');
-  }
-
-  Future<void> _writeActiveIds(
-      SharedPreferences prefs, String category, List<int> ids) async {
-    final encoded = ids.map((id) => '$id').toList();
-    if (!await prefs.setStringList(_activeKey(category), encoded)) {
-      await prefs.reload();
-      if (!listEquals(prefs.getStringList(_activeKey(category)), encoded)) {
-        throw StateError('已生效提醒清单未能持久化');
-      }
-    }
-  }
-
-  Future<void> _removeJournal(SharedPreferences prefs, String category) async {
-    if (!await prefs.remove(_journalKey(category))) {
-      await prefs.reload();
-      if (prefs.getString(_journalKey(category)) != null) {
-        throw StateError('提醒事务记录未能清理');
-      }
-    }
-  }
-
   Future<List<String>> _cancelIds(Iterable<int> ids) async {
     final failures = <String>[];
     for (final id in ids.toSet()) {
@@ -1036,9 +935,4 @@ extension _LocalNotificationTransactions on LocalNotificationService {
     }
     return failures;
   }
-
-  String _journalKey(String category) =>
-      '${LocalNotificationService._scheduleJournalPrefix}$category';
-  String _activeKey(String category) =>
-      '${LocalNotificationService._scheduleActivePrefix}$category';
 }

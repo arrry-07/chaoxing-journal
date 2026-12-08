@@ -2,8 +2,8 @@ name: study_assistant_mobile
 description: 学习通作业提醒本地版 App。
 publish_to: "none"
 resolution: workspace
-version: 2.5.0+176
-# formal-release: 2.5.0+176
+version: 2.6.0+177
+# formal-release: 2.6.0+177
 
 environment:
   sdk: ^3.11.0
@@ -40,6 +40,7 @@ dev_dependencies:
   flutter_test:
     sdk: flutter
   flutter_lints: ^5.0.0
+  pigeon: 27.3.0
 
 flutter:
   uses-material-design: true

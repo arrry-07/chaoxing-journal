@@ -1,4 +1,5 @@
 import 'package:dio/dio.dart';
+import 'package:study_assistant_mobile/src/local/local_assignment_repository.dart';
 import 'package:flutter/services.dart';
 import 'dart:async';
 import 'dart:io';
@@ -15,10 +16,8 @@ import 'package:study_assistant_mobile/src/features/profile_records_screen.dart'
 import 'package:study_assistant_mobile/src/features/profile_screen.dart';
 import 'package:study_assistant_mobile/src/features/widgets/journal_grouped_card.dart';
 import 'package:journal_core/journal_core.dart';
-import 'package:study_assistant_mobile/src/services/app_update_service.dart';
-import 'package:study_assistant_mobile/src/services/external_link_service.dart';
-import 'package:study_assistant_mobile/src/services/local_record_query.dart';
 import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
+import '../support/pigeon_test_helper.dart';
 import '../support/test_assembler.dart';
 
 void main() {
@@ -26,15 +25,16 @@ void main() {
     'github copy control is a 48x48 frameless muted icon button with tooltip',
     (t) async {
       TestStorageSeeder.empty();
-      final store = JournalTestHarness.createStore(
+      final store = JournalTestHarness.createControllers(
         sessionStore: _MemorySessionStore(),
         notificationService: FakeNotificationService(),
         widgetSnapshotService: FakeWidgetSnapshotService(),
       );
       addTearDown(store.dispose);
       await t.pumpWidget(
-        MaterialApp(
-          home: Scaffold(body: ProfileScreen(store: store)),
+        JournalScope(
+          data: store,
+          child: MaterialApp(home: Scaffold(body: ProfileScreen())),
         ),
       );
       await t.scrollUntilVisible(find.text('GitHub 项目'), 400);
@@ -65,7 +65,7 @@ void main() {
       ..devicePixelRatio = 1
       ..physicalSize = const Size(360, 900);
     addTearDown(t.view.reset);
-    final store = JournalTestHarness.createStore(
+    final store = JournalTestHarness.createControllers(
       sessionStore: _MemorySessionStore(),
       notificationService: FakeNotificationService(),
       widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -74,15 +74,18 @@ void main() {
     for (final theme in [StudyAssistantTheme.light, StudyAssistantTheme.dark]) {
       await t.pumpWidget(const SizedBox.shrink());
       await t.pumpWidget(
-        MaterialApp(
-          theme: theme,
-          builder: (context, child) => MediaQuery(
-            data: MediaQuery.of(
-              context,
-            ).copyWith(textScaler: const TextScaler.linear(1.3)),
-            child: child!,
+        JournalScope(
+          data: store,
+          child: MaterialApp(
+            theme: theme,
+            builder: (context, child) => MediaQuery(
+              data: MediaQuery.of(
+                context,
+              ).copyWith(textScaler: const TextScaler.linear(1.3)),
+              child: child!,
+            ),
+            home: Scaffold(body: ProfileScreen()),
           ),
-          home: Scaffold(body: ProfileScreen(store: store)),
         ),
       );
       await t.scrollUntilVisible(find.text('检查更新'), 200);
@@ -122,16 +125,19 @@ void main() {
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
-    final store = JournalTestHarness.createStore(
+    final store = JournalTestHarness.createControllers(
       sessionStore: _MemorySessionStore(),
       notificationService: FakeNotificationService(),
       widgetSnapshotService: FakeWidgetSnapshotService(),
     );
     addTearDown(store.dispose);
     await tester.pumpWidget(
-      MaterialApp(
-        theme: StudyAssistantTheme.light,
-        home: Scaffold(body: ProfileScreen(store: store)),
+      JournalScope(
+        data: store,
+        child: MaterialApp(
+          theme: StudyAssistantTheme.light,
+          home: Scaffold(body: ProfileScreen()),
+        ),
       ),
     );
 
@@ -228,40 +234,40 @@ void main() {
     tester,
   ) async {
     TestStorageSeeder.empty();
-    final store = JournalTestHarness.createStore(
+    final store = JournalTestHarness.createControllers(
       sessionStore: _MemorySessionStore(),
       notificationService: FakeNotificationService(),
       widgetSnapshotService: FakeWidgetSnapshotService(),
     );
     addTearDown(store.dispose);
     await store.restoreSession();
-    await store.repository.mergeAndSave([
-      Assignment(
-        id: 'cx:work:1:2:hidden-1',
-        courseName: '数学',
-        title: '隐藏样例',
-        deadlineAt: null,
-        requirementsText: '',
-        status: 'pending',
-        lastSyncedAt: DateTime.now(),
-      ),
-    ]);
-    await store.updateCompletion('cx:work:1:2:hidden-1', true);
+    await (store.accountSessionRepository as LocalAssignmentRepository)
+        .mergeAndSave([
+          Assignment(
+            id: 'cx:work:1:2:hidden-1',
+            courseName: '数学',
+            title: '隐藏样例',
+            deadlineAt: null,
+            requirementsText: '',
+            status: 'pending',
+            lastSyncedAt: DateTime.now(),
+          ),
+        ]);
+    await store.home.updateCompletion('cx:work:1:2:hidden-1', true);
     final router = GoRouter(
       initialLocation: '/profile',
       routes: [
         GoRoute(
           path: '/profile',
-          builder: (_, __) => Scaffold(body: ProfileScreen(store: store)),
+          builder: (_, __) => Scaffold(body: ProfileScreen()),
         ),
         GoRoute(
           path: '/profile/records',
-          builder: (_, __) => ProfileRecordsScreen(store: store),
+          builder: (_, __) => ProfileRecordsScreen(),
         ),
         GoRoute(
           path: '/records',
           builder: (_, state) => LocalRecordsScreen(
-            store: store,
             initialFilter: LocalRecordFilterSpec.fromQueryParameters(
               state.uri.queryParameters,
             ),
@@ -270,7 +276,12 @@ void main() {
       ],
     );
     addTearDown(router.dispose);
-    await tester.pumpWidget(MaterialApp.router(routerConfig: router));
+    await tester.pumpWidget(
+      JournalScope(
+        data: store,
+        child: MaterialApp.router(routerConfig: router),
+      ),
+    );
     await tester.scrollUntilVisible(find.text('学习记录').hitTestable(), 180);
     await tester.tap(find.text('学习记录'));
     await tester.pumpAndSettle();
@@ -282,7 +293,7 @@ void main() {
     await tester.tap(find.text('恢复'));
     await tester.pumpAndSettle();
     expect(find.text('暂无隐藏作业'), findsOneWidget);
-    expect(store.visibleAssignments.single.id, 'cx:work:1:2:hidden-1');
+    expect(store.home.visibleAssignments.single.id, 'cx:work:1:2:hidden-1');
   });
   testWidgets('profile exposes appearance controls before learning settings', (
     tester,
@@ -292,15 +303,16 @@ void main() {
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
-    final store = JournalTestHarness.createStore(
+    final store = JournalTestHarness.createControllers(
       sessionStore: _MemorySessionStore(),
       notificationService: FakeNotificationService(),
       widgetSnapshotService: FakeWidgetSnapshotService(),
     );
     addTearDown(store.dispose);
     await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(body: ProfileScreen(store: store)),
+      JournalScope(
+        data: store,
+        child: MaterialApp(home: Scaffold(body: ProfileScreen())),
       ),
     );
     expect(
@@ -309,11 +321,11 @@ void main() {
     );
     await tester.tap(find.text('深色'));
     await tester.pumpAndSettle();
-    expect(store.display.themeMode, JournalThemeMode.dark);
+    expect(store.display.display.themeMode, JournalThemeMode.dark);
     await tester.tap(find.text('交互音效'));
     await tester.pumpAndSettle();
-    expect(store.display.soundEnabled, isFalse);
-    expect(store.display.hapticsEnabled, isTrue);
+    expect(store.display.display.soundEnabled, isFalse);
+    expect(store.display.display.hapticsEnabled, isTrue);
     await tester.tap(find.text('显示与小组件'));
     await tester.pumpAndSettle();
     expect(find.text('紧凑密度'), findsOneWidget);
@@ -323,21 +335,26 @@ void main() {
     tester,
   ) async {
     TestStorageSeeder.empty();
-    final store = JournalTestHarness.createStore(
+    final store = JournalTestHarness.createControllers(
       sessionStore: _MemorySessionStore(),
       notificationService: FakeNotificationService(),
       widgetSnapshotService: FakeWidgetSnapshotService(),
     );
     addTearDown(store.dispose);
 
-    await tester.pumpWidget(MaterialApp(home: ProfileScreen(store: store)));
+    await tester.pumpWidget(
+      JournalScope(
+        data: store,
+        child: MaterialApp(home: ProfileScreen()),
+      ),
+    );
 
     expect(find.text('同步学习通'), findsOneWidget);
   });
 
   testWidgets('profile uses Chaoxing student display name', (tester) async {
     TestStorageSeeder.autoSyncDisabled();
-    final store = JournalTestHarness.createStore(
+    final store = JournalTestHarness.createControllers(
       sessionStore: _MemorySessionStore(
         displayName: '李雷',
         avatarUrl: 'https://photo.chaoxing.com/p/998877_160',
@@ -348,7 +365,12 @@ void main() {
     addTearDown(store.dispose);
     await store.restoreSession();
 
-    await tester.pumpWidget(MaterialApp(home: ProfileScreen(store: store)));
+    await tester.pumpWidget(
+      JournalScope(
+        data: store,
+        child: MaterialApp(home: ProfileScreen()),
+      ),
+    );
 
     expect(find.text('李雷'), findsOneWidget);
     expect(find.text('小明同学'), findsNothing);
@@ -361,7 +383,7 @@ void main() {
 
   testWidgets('profile avatar sends Chaoxing image headers', (tester) async {
     TestStorageSeeder.autoSyncDisabled();
-    final store = JournalTestHarness.createStore(
+    final store = JournalTestHarness.createControllers(
       sessionStore: _MemorySessionStore(
         displayName: '鏉庨浄',
         avatarUrl: 'https://p.cldisk.com/star3/160_160c/sample-avatar.png',
@@ -372,7 +394,12 @@ void main() {
     addTearDown(store.dispose);
     await store.restoreSession();
 
-    await tester.pumpWidget(MaterialApp(home: ProfileScreen(store: store)));
+    await tester.pumpWidget(
+      JournalScope(
+        data: store,
+        child: MaterialApp(home: ProfileScreen()),
+      ),
+    );
 
     final image = tester.widget<Image>(find.byType(Image));
     final provider = image.image as NetworkImage;
@@ -388,7 +415,7 @@ void main() {
     tester,
   ) async {
     TestStorageSeeder.autoSyncDisabled();
-    final store = JournalTestHarness.createStore(
+    final store = JournalTestHarness.createControllers(
       sessionStore: _MemorySessionStore(
         displayName: '鏉庨浄',
         avatarUrl: 'http://photo.chaoxing.com/p/200002_120?flag=1',
@@ -399,7 +426,12 @@ void main() {
     addTearDown(store.dispose);
     await store.restoreSession();
 
-    await tester.pumpWidget(MaterialApp(home: ProfileScreen(store: store)));
+    await tester.pumpWidget(
+      JournalScope(
+        data: store,
+        child: MaterialApp(home: ProfileScreen()),
+      ),
+    );
 
     final image = tester.widget<Image>(find.byType(Image));
     final provider = image.image as NetworkImage;
@@ -430,7 +462,7 @@ void main() {
       downloadedApk: downloadedApk,
     );
     final externalLinkService = _FakeExternalLinkService();
-    final store = JournalTestHarness.createStore(
+    final store = JournalTestHarness.createControllers(
       sessionStore: _MemorySessionStore(),
       notificationService: FakeNotificationService(),
       widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -438,12 +470,14 @@ void main() {
     addTearDown(store.dispose);
 
     await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(
-          body: ProfileScreen(
-            store: store,
-            updateService: updateService,
-            externalLinkService: externalLinkService,
+      JournalScope(
+        data: store,
+        child: MaterialApp(
+          home: Scaffold(
+            body: ProfileScreen(
+              updateService: updateService,
+              externalLinkService: externalLinkService,
+            ),
           ),
         ),
       ),
@@ -475,7 +509,7 @@ void main() {
     );
     final updateService = _SlowUpdateService(downloadedApk: downloadedApk);
     final externalLinkService = _FakeExternalLinkService();
-    final store = JournalTestHarness.createStore(
+    final store = JournalTestHarness.createControllers(
       sessionStore: _MemorySessionStore(),
       notificationService: FakeNotificationService(),
       widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -483,12 +517,14 @@ void main() {
     addTearDown(store.dispose);
 
     await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(
-          body: ProfileScreen(
-            store: store,
-            updateService: updateService,
-            externalLinkService: externalLinkService,
+      JournalScope(
+        data: store,
+        child: MaterialApp(
+          home: Scaffold(
+            body: ProfileScreen(
+              updateService: updateService,
+              externalLinkService: externalLinkService,
+            ),
           ),
         ),
       ),
@@ -519,7 +555,7 @@ void main() {
     (t) async {
       TestStorageSeeder.empty();
       final external = _FakeExternalLinkService();
-      final store = JournalTestHarness.createStore(
+      final store = JournalTestHarness.createControllers(
         sessionStore: _MemorySessionStore(),
         notificationService: FakeNotificationService(),
         widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -527,7 +563,6 @@ void main() {
       addTearDown(store.dispose);
       final copied = <String>[];
       final feedbackCalls = <Map<Object?, Object?>>[];
-      const soundChannel = MethodChannel('study_assistant/interaction_sound');
       t.binding.defaultBinaryMessenger.setMockMethodCallHandler(
         SystemChannels.platform,
         (call) async {
@@ -537,11 +572,13 @@ void main() {
           return null;
         },
       );
-      t.binding.defaultBinaryMessenger.setMockMethodCallHandler(soundChannel, (
-        call,
-      ) async {
-        if (call.method == 'feedback' && call.arguments is Map) {
-          feedbackCalls.add(Map<Object?, Object?>.from(call.arguments as Map));
+      PigeonMockRegistry.mockInteractionSound((method, args) {
+        if (method == 'feedback') {
+          feedbackCalls.add({
+            'kind': args[0],
+            'sound': args[1],
+            'haptics': args[2],
+          });
         }
         return null;
       });
@@ -550,15 +587,13 @@ void main() {
           SystemChannels.platform,
           null,
         );
-        t.binding.defaultBinaryMessenger.setMockMethodCallHandler(
-          soundChannel,
-          null,
-        );
+        PigeonMockRegistry.mockInteractionSound(null);
       });
       await t.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: ProfileScreen(store: store, externalLinkService: external),
+        JournalScope(
+          data: store,
+          child: MaterialApp(
+            home: Scaffold(body: ProfileScreen(externalLinkService: external)),
           ),
         ),
       );
@@ -612,7 +647,7 @@ void main() {
     tester,
   ) async {
     TestStorageSeeder.empty();
-    final store = JournalTestHarness.createStore(
+    final store = JournalTestHarness.createControllers(
       sessionStore: _MemorySessionStore(),
       notificationService: FakeNotificationService(),
       widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -620,8 +655,9 @@ void main() {
     addTearDown(store.dispose);
 
     await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(body: ProfileScreen(store: store)),
+      JournalScope(
+        data: store,
+        child: MaterialApp(home: Scaffold(body: ProfileScreen())),
       ),
     );
 
@@ -641,7 +677,7 @@ void main() {
     tester,
   ) async {
     TestStorageSeeder.autoSyncDisabled();
-    final store = JournalTestHarness.createStore(
+    final store = JournalTestHarness.createControllers(
       sessionStore: _MemorySessionStore(),
       notificationService: FakeNotificationService(),
       widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -653,31 +689,32 @@ void main() {
       routes: [
         GoRoute(
           path: '/profile',
-          builder: (_, __) => Scaffold(body: ProfileScreen(store: store)),
+          builder: (_, __) => Scaffold(body: ProfileScreen()),
         ),
-        GoRoute(
-          path: '/courses',
-          builder: (_, __) => CourseListScreen(store: store),
-        ),
+        GoRoute(path: '/courses', builder: (_, __) => CourseListScreen()),
       ],
     );
     addTearDown(router.dispose);
     await tester.pumpWidget(
-      MaterialApp.router(
-        theme: StudyAssistantTheme.light,
-        routerConfig: router,
+      JournalScope(
+        data: store,
+        child: MaterialApp.router(
+          theme: StudyAssistantTheme.light,
+          routerConfig: router,
+        ),
       ),
     );
 
     for (final count in [0, 1, 5, 40]) {
-      await store.repository.saveCourses([
-        for (var index = 1; index <= count; index += 1)
-          CourseRef(
-            courseId: '$index',
-            clazzId: '${index}0',
-            name: '课程 $index',
-          ),
-      ], account: 'student');
+      await (store.accountSessionRepository as LocalAssignmentRepository)
+          .saveCourses([
+            for (var index = 1; index <= count; index += 1)
+              CourseRef(
+                courseId: '$index',
+                clazzId: '${index}0',
+                name: '课程 $index',
+              ),
+          ], account: 'student');
       await store.restoreSession();
       await tester.pumpAndSettle();
       expect(
@@ -711,7 +748,7 @@ void main() {
         addTearDown(tester.view.resetPhysicalSize);
         addTearDown(tester.view.resetDevicePixelRatio);
         TestStorageSeeder.empty();
-        final store = JournalTestHarness.createStore(
+        final store = JournalTestHarness.createControllers(
           sessionStore: _MemorySessionStore(),
           notificationService: FakeNotificationService(),
           widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -728,7 +765,7 @@ void main() {
           routes: [
             GoRoute(
               path: '/profile',
-              builder: (_, __) => Scaffold(body: ProfileScreen(store: store)),
+              builder: (_, __) => Scaffold(body: ProfileScreen()),
             ),
             for (final path in ['/sync', '/reminders', '/help'])
               GoRoute(
@@ -744,15 +781,18 @@ void main() {
         );
         addTearDown(router.dispose);
         await tester.pumpWidget(
-          MaterialApp.router(
-            theme: StudyAssistantTheme.light,
-            builder: (context, child) => MediaQuery(
-              data: MediaQuery.of(
-                context,
-              ).copyWith(textScaler: TextScaler.linear(scale)),
-              child: child!,
+          JournalScope(
+            data: store,
+            child: MaterialApp.router(
+              theme: StudyAssistantTheme.light,
+              builder: (context, child) => MediaQuery(
+                data: MediaQuery.of(
+                  context,
+                ).copyWith(textScaler: TextScaler.linear(scale)),
+                child: child!,
+              ),
+              routerConfig: router,
             ),
-            routerConfig: router,
           ),
         );
         for (final entry in entries.entries) {
@@ -789,7 +829,7 @@ void main() {
 
   testWidgets('profile settings are grouped by user task', (tester) async {
     TestStorageSeeder.empty();
-    final store = JournalTestHarness.createStore(
+    final store = JournalTestHarness.createControllers(
       sessionStore: _MemorySessionStore(),
       notificationService: FakeNotificationService(),
       widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -797,8 +837,9 @@ void main() {
     addTearDown(store.dispose);
 
     await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(body: ProfileScreen(store: store)),
+      JournalScope(
+        data: store,
+        child: MaterialApp(home: Scaffold(body: ProfileScreen())),
       ),
     );
 
@@ -812,7 +853,7 @@ void main() {
     tester,
   ) async {
     TestStorageSeeder.autoSyncDisabled();
-    final phoneStore = JournalTestHarness.createStore(
+    final phoneStore = JournalTestHarness.createControllers(
       sessionStore: _MemorySessionStore(
         account: '13974737522',
         displayName: '测试用户',
@@ -824,12 +865,15 @@ void main() {
     await phoneStore.restoreSession();
 
     await tester.pumpWidget(
-      MaterialApp(home: ProfileScreen(store: phoneStore)),
+      JournalScope(
+        data: phoneStore,
+        child: MaterialApp(home: ProfileScreen()),
+      ),
     );
     expect(find.text('139****7522'), findsOneWidget);
     expect(find.text('13974737522'), findsNothing);
 
-    final plainStore = JournalTestHarness.createStore(
+    final plainStore = JournalTestHarness.createControllers(
       sessionStore: _MemorySessionStore(
         account: 'student',
         displayName: '测试用户',
@@ -841,7 +885,10 @@ void main() {
     await plainStore.restoreSession();
 
     await tester.pumpWidget(
-      MaterialApp(home: ProfileScreen(store: plainStore)),
+      JournalScope(
+        data: plainStore,
+        child: MaterialApp(home: ProfileScreen()),
+      ),
     );
     expect(find.text('student'), findsOneWidget);
   });
@@ -854,7 +901,7 @@ void main() {
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
-    final store = JournalTestHarness.createStore(
+    final store = JournalTestHarness.createControllers(
       sessionStore: _MemorySessionStore(),
       notificationService: FakeNotificationService(),
       widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -862,10 +909,13 @@ void main() {
     addTearDown(store.dispose);
 
     await tester.pumpWidget(
-      MaterialApp(
-        home: MediaQuery(
-          data: const MediaQueryData(textScaler: TextScaler.linear(2.0)),
-          child: Scaffold(body: ProfileScreen(store: store)),
+      JournalScope(
+        data: store,
+        child: MaterialApp(
+          home: MediaQuery(
+            data: const MediaQueryData(textScaler: TextScaler.linear(2.0)),
+            child: Scaffold(body: ProfileScreen()),
+          ),
         ),
       ),
     );
@@ -877,7 +927,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('浅色'));
     await tester.pumpAndSettle();
-    expect(store.display.themeMode, JournalThemeMode.light);
+    expect(store.display.display.themeMode, JournalThemeMode.light);
     expect(tester.takeException(), isNull);
   });
 }

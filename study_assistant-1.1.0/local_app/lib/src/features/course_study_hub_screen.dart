@@ -9,8 +9,7 @@ import '../app/journal.dart';
 import '../app/journal_motion.dart';
 import '../app/transient_feedback.dart';
 import 'package:journal_core/journal_core.dart';
-import '../services/assignment_store.dart';
-import '../services/interaction_feedback_service.dart';
+import '../domain/scope/journal_scope.dart';
 import 'widgets/data_recovery_warning.dart';
 import 'widgets/journal_buttons.dart';
 import 'widgets/journal_context_menu.dart';
@@ -25,12 +24,20 @@ import 'widgets/journal_sliver_grouped_card.dart';
 class CourseStudyHubScreen extends StatefulWidget {
   const CourseStudyHubScreen({
     super.key,
-    required this.store,
+    this.courses,
+    this.sync,
+    this.home,
+    this.notebook,
+    this.display,
     this.initialTab,
     this.initialCourseKey,
   });
 
-  final AssignmentStore store;
+  final CourseCatalogActions? courses;
+  final SyncStatusFeed? sync;
+  final HomeCourseworkFeed? home;
+  final ManualNotebookActions? notebook;
+  final DisplayPreferencesActions? display;
   final String? initialTab;
   final String? initialCourseKey;
 
@@ -64,6 +71,34 @@ class _CourseStudyHubScreenState extends State<CourseStudyHubScreen> {
   Timer? _searchDebounce;
   String? _accountHash;
   int _accountEpoch = 0;
+  CourseCatalogActions? _boundCourses;
+  Listenable? _boundListenable;
+
+  CourseCatalogActions get _courses =>
+      widget.courses ?? JournalScope.readCoursesOf(context);
+
+  SyncStatusFeed get _sync => widget.sync ?? JournalScope.readSyncOf(context);
+
+  HomeCourseworkFeed get _home =>
+      widget.home ?? JournalScope.readHomeOf(context);
+
+  ManualNotebookActions get _notebook =>
+      widget.notebook ?? JournalScope.readNotebookOf(context);
+
+  DisplayPreferences get _displayPrefs =>
+      (widget.display ?? JournalScope.maybeReadOf(context)?.display)?.display ??
+      const DisplayPreferences();
+
+  void _bindCourses(CourseCatalogActions next) {
+    if (identical(_boundCourses, next) &&
+        identical(_boundListenable, next.listenable)) {
+      return;
+    }
+    _boundListenable?.removeListener(_handleIdentityChanged);
+    _boundCourses = next;
+    _boundListenable = next.listenable;
+    _boundListenable!.addListener(_handleIdentityChanged);
+  }
 
   @override
   void initState() {
@@ -75,14 +110,26 @@ class _CourseStudyHubScreenState extends State<CourseStudyHubScreen> {
       _selectedCourseKey = initialCourseKey;
     }
     _searchController = TextEditingController();
-    _accountHash = widget.store.accountHash;
-    _accountEpoch = widget.store.accountEpoch;
-    widget.store.addListener(_handleIdentityChanged);
+    final courses = _courses;
+    _accountHash = courses.accountHash;
+    _accountEpoch = courses.accountEpoch;
+    _bindCourses(courses);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final nextCourses = widget.courses ?? JournalScope.coursesOf(context);
+    if (!identical(_boundCourses, nextCourses)) {
+      _bindCourses(nextCourses);
+      _handleIdentityChanged();
+    }
   }
 
   void _handleIdentityChanged() {
-    final nextHash = widget.store.accountHash;
-    final nextEpoch = widget.store.accountEpoch;
+    final courses = _boundCourses ?? _courses;
+    final nextHash = courses.accountHash;
+    final nextEpoch = courses.accountEpoch;
     if (nextHash == _accountHash && nextEpoch == _accountEpoch) return;
     _accountHash = nextHash;
     _accountEpoch = nextEpoch;
@@ -100,11 +147,11 @@ class _CourseStudyHubScreenState extends State<CourseStudyHubScreen> {
   @override
   void didUpdateWidget(covariant CourseStudyHubScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (!identical(oldWidget.store, widget.store)) {
-      oldWidget.store.removeListener(_handleIdentityChanged);
-      _accountHash = widget.store.accountHash;
-      _accountEpoch = widget.store.accountEpoch;
-      widget.store.addListener(_handleIdentityChanged);
+    final nextCourses = _courses;
+    if (!identical(_boundCourses, nextCourses)) {
+      _accountHash = nextCourses.accountHash;
+      _accountEpoch = nextCourses.accountEpoch;
+      _bindCourses(nextCourses);
     }
     if (oldWidget.initialTab != widget.initialTab &&
         widget.initialTab != null) {
@@ -125,7 +172,7 @@ class _CourseStudyHubScreenState extends State<CourseStudyHubScreen> {
 
   @override
   void dispose() {
-    widget.store.removeListener(_handleIdentityChanged);
+    _boundListenable?.removeListener(_handleIdentityChanged);
     _searchDebounce?.cancel();
     _searchController.dispose();
     super.dispose();
@@ -152,29 +199,29 @@ class _CourseStudyHubScreenState extends State<CourseStudyHubScreen> {
   }
 
   Future<void> _syncNotices() async {
-    final before = widget.store.syncReport;
-    final beforeEpoch = widget.store.accountEpoch;
-    await widget.store.syncAssignments();
+    final before = _sync.syncReport;
+    final beforeEpoch = _courses.accountEpoch;
+    await _sync.syncAssignments();
     if (!mounted) return;
     InteractionFeedback.triggerSyncDoneIfReady(
-      prefs: widget.store.display,
+      prefs: _displayPrefs,
       before: before,
-      after: widget.store.syncReport,
+      after: _sync.syncReport,
       beforeEpoch: beforeEpoch,
-      afterEpoch: widget.store.accountEpoch,
-      operationError: widget.store.error,
+      afterEpoch: _courses.accountEpoch,
+      operationError: _sync.error,
     );
   }
 
   Future<void> _syncChapters({String? courseKey}) async {
-    final beforeEpoch = widget.store.accountEpoch;
-    final ok = await widget.store.syncCourseChapters(courseKey: courseKey);
+    final beforeEpoch = _courses.accountEpoch;
+    final ok = await _sync.syncCourseChapters(courseKey: courseKey);
     if (ok &&
         mounted &&
-        widget.store.accountEpoch == beforeEpoch &&
-        widget.store.error == null) {
+        _courses.accountEpoch == beforeEpoch &&
+        _sync.error == null) {
       InteractionFeedback.trigger(
-        widget.store.display,
+        _displayPrefs,
         kind: InteractionSoundKind.syncDone,
       );
     }
@@ -201,19 +248,19 @@ class _CourseStudyHubScreenState extends State<CourseStudyHubScreen> {
   }
 
   Future<void> _openNoticeDetail(CourseNotice notice) async {
-    final openingEpoch = widget.store.accountEpoch;
-    final openingHash = widget.store.accountHash;
+    final openingEpoch = _courses.accountEpoch;
+    final openingHash = _courses.accountHash;
     if (!notice.localRead) {
-      await widget.store.markNoticeLocalRead(
+      await _courses.markNoticeLocalRead(
         notice.id,
         read: true,
         expectedEpoch: openingEpoch,
       );
     }
     if (!mounted ||
-        widget.store.accountEpoch != openingEpoch ||
-        widget.store.accountHash != openingHash ||
-        !widget.store.isAuthenticated) {
+        _courses.accountEpoch != openingEpoch ||
+        _courses.accountHash != openingHash ||
+        !_courses.isAuthenticated) {
       return;
     }
     var closingForAccountChange = false;
@@ -257,16 +304,20 @@ class _CourseStudyHubScreenState extends State<CourseStudyHubScreen> {
             minChildSize: 0.4,
             maxChildSize: 0.92,
             builder: (_, scrollController) => AnimatedBuilder(
-              animation: widget.store,
+              animation: Listenable.merge([
+                _courses.listenable,
+                _sync.listenable,
+                _notebook.listenable,
+              ]),
               builder: (context, _) {
                 final journal = Journal.of(context);
                 final accountChanged =
-                    !widget.store.isAuthenticated ||
-                    widget.store.accountEpoch != openingEpoch ||
-                    widget.store.accountHash != openingHash;
+                    !_courses.isAuthenticated ||
+                    _courses.accountEpoch != openingEpoch ||
+                    _courses.accountHash != openingHash;
                 final latest = accountChanged
                     ? null
-                    : widget.store.courseNotices.items
+                    : _courses.courseNotices.items
                           .where((item) => item.id == notice.id)
                           .firstOrNull;
                 if (latest == null) {
@@ -274,7 +325,7 @@ class _CourseStudyHubScreenState extends State<CourseStudyHubScreen> {
                   return const SizedBox.shrink();
                 }
                 final manualEntryIds = {
-                  for (final entry in widget.store.notebook.entries) entry.id,
+                  for (final entry in _notebook.notebook.entries) entry.id,
                 };
                 final linked = manualEntryIds.contains(
                   latest.linkedManualEntryId,
@@ -378,7 +429,7 @@ class _CourseStudyHubScreenState extends State<CourseStudyHubScreen> {
                             expanded: false,
                             icon: Icons.notifications_active_rounded,
                             label: '设为本地提醒',
-                            onPressed: widget.store.isLoading
+                            onPressed: _courses.isLoading
                                 ? null
                                 : () async {
                                     final picked = await _pickDateTime(
@@ -386,29 +437,25 @@ class _CourseStudyHubScreenState extends State<CourseStudyHubScreen> {
                                     );
                                     if (picked == null ||
                                         !mounted ||
-                                        widget.store.accountEpoch !=
-                                            openingEpoch ||
-                                        widget.store.accountHash !=
-                                            openingHash) {
+                                        _courses.accountEpoch != openingEpoch ||
+                                        _courses.accountHash != openingHash) {
                                       return;
                                     }
-                                    final created = await widget.store
+                                    final created = await _courses
                                         .createReminderFromNotice(
                                           latest,
                                           remindAt: picked,
                                           expectedEpoch: openingEpoch,
                                         );
                                     if (!mounted ||
-                                        widget.store.accountEpoch !=
-                                            openingEpoch ||
-                                        widget.store.accountHash !=
-                                            openingHash) {
+                                        _courses.accountEpoch != openingEpoch ||
+                                        _courses.accountHash != openingHash) {
                                       return;
                                     }
                                     if (created != null) {
                                       _showSnack('已添加到待办并安排本地提醒');
-                                    } else if (widget.store.error != null) {
-                                      _showSnack(widget.store.error!);
+                                    } else if (_courses.error != null) {
+                                      _showSnack(_courses.error!);
                                     }
                                   },
                           ),
@@ -418,10 +465,10 @@ class _CourseStudyHubScreenState extends State<CourseStudyHubScreen> {
                               ? Icons.mark_email_unread_rounded
                               : Icons.mark_email_read_rounded,
                           label: latest.localRead ? '标为本机未读' : '标为本机已读',
-                          onPressed: widget.store.isLoading
+                          onPressed: _courses.isLoading
                               ? null
                               : () async {
-                                  await widget.store.markNoticeLocalRead(
+                                  await _courses.markNoticeLocalRead(
                                     latest.id,
                                     read: !latest.localRead,
                                     expectedEpoch: openingEpoch,
@@ -444,8 +491,8 @@ class _CourseStudyHubScreenState extends State<CourseStudyHubScreen> {
     CourseChapterSnapshot snapshot,
     ChapterNode node,
   ) async {
-    final epoch = widget.store.accountEpoch;
-    final openingHash = widget.store.accountHash;
+    final epoch = _courses.accountEpoch;
+    final openingHash = _courses.accountHash;
     final choice = await showJournalModalSheet<String>(
       context: context,
       backgroundColor: Colors.transparent,
@@ -485,8 +532,8 @@ class _CourseStudyHubScreenState extends State<CourseStudyHubScreen> {
     );
     if (choice == null ||
         !mounted ||
-        widget.store.accountEpoch != epoch ||
-        widget.store.accountHash != openingHash) {
+        _courses.accountEpoch != epoch ||
+        _courses.accountHash != openingHash) {
       return;
     }
     DateTime? picked;
@@ -494,12 +541,12 @@ class _CourseStudyHubScreenState extends State<CourseStudyHubScreen> {
       picked = await _pickDateTime();
       if (picked == null ||
           !mounted ||
-          widget.store.accountEpoch != epoch ||
-          widget.store.accountHash != openingHash) {
+          _courses.accountEpoch != epoch ||
+          _courses.accountHash != openingHash) {
         return;
       }
     }
-    final created = await widget.store.createTodoFromChapterNode(
+    final created = await _courses.createTodoFromChapterNode(
       snapshot,
       node,
       remindAt: picked,
@@ -507,14 +554,14 @@ class _CourseStudyHubScreenState extends State<CourseStudyHubScreen> {
       expectedEpoch: epoch,
     );
     if (!mounted ||
-        widget.store.accountEpoch != epoch ||
-        widget.store.accountHash != openingHash) {
+        _courses.accountEpoch != epoch ||
+        _courses.accountHash != openingHash) {
       return;
     }
     if (created != null) {
       _showSnack(picked == null ? '已添加到待办' : '已添加到待办并设置本地提醒');
-    } else if (widget.store.error != null) {
-      _showSnack(widget.store.error!);
+    } else if (_courses.error != null) {
+      _showSnack(_courses.error!);
     }
   }
 
@@ -530,16 +577,16 @@ class _CourseStudyHubScreenState extends State<CourseStudyHubScreen> {
     await showJournalContextMenu(
       context: context,
       anchorRect: anchorRect,
-      displayPrefs: widget.store.display,
+      displayPrefs: _displayPrefs,
       actions: [
         if (_tab == 'notices' && primaryScopedUnread > 0)
           JournalContextMenuAction(
             label: '全部标为已读',
             icon: Icons.done_all_rounded,
             onSelected: () {
-              if (widget.store.isLoading) return;
+              if (_courses.isLoading) return;
               unawaited(
-                widget.store.markAllNoticesLocalRead(
+                _courses.markAllNoticesLocalRead(
                   noticeIds: primaryScoped
                       .where((n) => !n.localRead)
                       .map((n) => n.id),
@@ -576,11 +623,22 @@ class _CourseStudyHubScreenState extends State<CourseStudyHubScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final courses = widget.courses ?? JournalScope.coursesOf(context);
+    final sync = widget.sync ?? JournalScope.syncOf(context);
+    final home = widget.home ?? JournalScope.homeOf(context);
+    final notebook = widget.notebook ?? JournalScope.notebookOf(context);
+    final display = widget.display ?? JournalScope.maybeOf(context)?.display;
     return AnimatedBuilder(
-      animation: widget.store,
+      animation: Listenable.merge([
+        courses.listenable,
+        sync.listenable,
+        home.listenable,
+        notebook.listenable,
+        if (display != null) display.displayListenable,
+      ]),
       builder: (context, _) {
         final journal = Journal.of(context);
-        final notices = widget.store.courseNotices.items;
+        final notices = courses.courseNotices.items;
         final scoped = _scopedNotices(notices);
         final primaryScoped = scoped.where((n) => !n.isSystemReminder).toList();
         final primaryScopedUnread = primaryScoped
@@ -602,7 +660,7 @@ class _CourseStudyHubScreenState extends State<CourseStudyHubScreen> {
               if (_tab == 'notices')
                 IconButton(
                   tooltip: '手动同步通知',
-                  icon: widget.store.isLoading
+                  icon: sync.isLoading
                       ? SizedBox.square(
                           dimension: 18,
                           child: CircularProgressIndicator(
@@ -611,20 +669,20 @@ class _CourseStudyHubScreenState extends State<CourseStudyHubScreen> {
                           ),
                         )
                       : const Icon(Icons.sync_rounded, size: 21),
-                  onPressed: widget.store.isLoading ? null : _syncNotices,
+                  onPressed: sync.isLoading ? null : _syncNotices,
                 )
               else
                 IconButton(
-                  tooltip: widget.store.isChapterSyncing ? '取消读取' : '刷新课程章节',
+                  tooltip: sync.isChapterSyncing ? '取消读取' : '刷新课程章节',
                   icon: Icon(
-                    widget.store.isChapterSyncing
+                    sync.isChapterSyncing
                         ? Icons.stop_circle_rounded
                         : Icons.sync_rounded,
                     size: 21,
                   ),
-                  onPressed: widget.store.isChapterSyncing
-                      ? widget.store.cancelSynchronization
-                      : widget.store.isLoading || widget.store.courses.isEmpty
+                  onPressed: sync.isChapterSyncing
+                      ? sync.cancelSynchronization
+                      : sync.isLoading || courses.courses.isEmpty
                       ? null
                       : () => _syncChapters(courseKey: _selectedCourseKey),
                 ),
@@ -661,18 +719,17 @@ class _CourseStudyHubScreenState extends State<CourseStudyHubScreen> {
                       slivers: [
                         SliverList.list(
                           children: [
-                            if (widget.store.recoveryWarning
-                                case final warning?) ...[
+                            if (sync.recoveryWarning case final warning?) ...[
                               DataRecoveryWarning(warning: warning),
                               const SizedBox(height: JournalSpacing.md),
                             ],
                             _StudyHubTabBar(
                               tab: _tab,
-                              unreadCount: widget.store.unreadCourseNoticeCount,
+                              unreadCount: courses.unreadCourseNoticeCount,
                               pendingSectionCount:
-                                  widget.store.pendingChapterSectionCount,
+                                  courses.pendingChapterSectionCount,
                               onChanged: (next) {
-                                JournalMotion.tap(widget.store.display);
+                                JournalMotion.tap(_displayPrefs);
                                 setState(() => _tab = next);
                               },
                             ),
@@ -738,7 +795,7 @@ class _CourseStudyHubScreenState extends State<CourseStudyHubScreen> {
     final query = _searchQuery;
     final courseOptions = <String, String>{};
     final catalogByKey = <String, CourseRef>{};
-    for (final c in widget.store.courses) {
+    for (final c in _courses.courses) {
       courseOptions[c.key] = c.name;
       catalogByKey[c.key] = c;
     }
@@ -791,7 +848,7 @@ class _CourseStudyHubScreenState extends State<CourseStudyHubScreen> {
     final systemUnreadCount = systemFiltered.where((n) => !n.localRead).length;
 
     final showCourseSlice =
-        widget.store.isAuthenticated &&
+        _courses.isAuthenticated &&
         _noticeScope == _NoticeScope.course &&
         _selectedCourseKey != null;
 
@@ -810,7 +867,7 @@ class _CourseStudyHubScreenState extends State<CourseStudyHubScreen> {
               courseOptions.length > 4 ||
               catalogByKey.values.any((c) => c.teacherNames.isNotEmpty),
           searchHint: '搜索课程或教师...',
-          displayPrefs: widget.store.display,
+          displayPrefs: _displayPrefs,
           options: [
             const JournalPickerOption(
               value: '__linked__',
@@ -981,15 +1038,12 @@ class _CourseStudyHubScreenState extends State<CourseStudyHubScreen> {
     String targetKey,
     CourseRef? courseMeta,
   ) {
-    final coursework = widget.store.courseworkState;
-    final hiddenIds = {for (final a in widget.store.hiddenAssignments) a.id};
+    final coursework = _home.courseworkState;
+    final hiddenIds = {for (final a in _home.hiddenAssignments) a.id};
     final seenIds = <String>{};
     final sliceItems =
         [
-          for (final a in [
-            ...widget.store.assignments,
-            ...widget.store.hiddenAssignments,
-          ])
+          for (final a in [..._home.assignments, ..._home.hiddenAssignments])
             if (a.courseKey == targetKey && seenIds.add(a.id)) a,
         ]..sort((a, b) {
           final doneA =
@@ -1002,7 +1056,7 @@ class _CourseStudyHubScreenState extends State<CourseStudyHubScreen> {
           return Assignment.compareByDeadline(a, b);
         });
 
-    final termEntry = widget.store.termCatalog.entryFor(targetKey);
+    final termEntry = _courses.termCatalog.entryFor(targetKey);
     final title =
         courseMeta?.name ??
         termEntry?.courseName ??
@@ -1090,10 +1144,9 @@ class _CourseStudyHubScreenState extends State<CourseStudyHubScreen> {
                 key: const ValueKey('course-hub-refresh-single-course'),
                 tooltip: '刷新本课',
                 icon: const Icon(Icons.refresh_rounded, size: 20),
-                onPressed:
-                    widget.store.isLoading || !widget.store.isAuthenticated
+                onPressed: _sync.isLoading || !_courses.isAuthenticated
                     ? null
-                    : () => widget.store.refreshSingleCourse(targetKey),
+                    : () => _sync.refreshSingleCourse(targetKey),
               ),
             ],
           ),
@@ -1112,7 +1165,7 @@ class _CourseStudyHubScreenState extends State<CourseStudyHubScreen> {
           for (final item in visibleItems)
             InkWell(
               onTap: () {
-                JournalMotion.tap(widget.store.display);
+                JournalMotion.tap(_displayPrefs);
                 GoRouter.maybeOf(
                   context,
                 )?.push(AppDeepLinks.assignmentLocation(item.id));
@@ -1207,9 +1260,9 @@ class _CourseStudyHubScreenState extends State<CourseStudyHubScreen> {
           trailing: systemUnreadCount > 0
               ? TextButton(
                   key: const ValueKey('notice-system-reminders-mark-read'),
-                  onPressed: widget.store.isLoading
+                  onPressed: _courses.isLoading
                       ? null
-                      : () => widget.store.markAllNoticesLocalRead(
+                      : () => _courses.markAllNoticesLocalRead(
                           noticeIds: systemFiltered
                               .where((n) => !n.localRead)
                               .map((n) => n.id),
@@ -1218,7 +1271,7 @@ class _CourseStudyHubScreenState extends State<CourseStudyHubScreen> {
                 )
               : null,
           onExpansionChanged: (expanded) {
-            JournalMotion.tap(widget.store.display);
+            JournalMotion.tap(_displayPrefs);
             setState(() {
               _systemRemindersExpanded = expanded;
             });
@@ -1313,10 +1366,10 @@ class _CourseStudyHubScreenState extends State<CourseStudyHubScreen> {
 
   List<Widget> _buildChaptersTab(BuildContext context) {
     final journal = Journal.of(context);
-    final courses = widget.store.courses;
-    final catalog = widget.store.courseChapters;
+    final courses = _courses.courses;
+    final catalog = _courses.courseChapters;
     final manualEntryIds = {
-      for (final entry in widget.store.notebook.entries) entry.id,
+      for (final entry in _notebook.notebook.entries) entry.id,
     };
     final nameCounts = <String, int>{};
     for (final c in courses) {
@@ -1331,7 +1384,7 @@ class _CourseStudyHubScreenState extends State<CourseStudyHubScreen> {
     ];
 
     final controls = <Widget>[
-      if (widget.store.isChapterSyncing) ...[
+      if (_sync.isChapterSyncing) ...[
         JournalGroupedCard(
           padding: const EdgeInsets.all(14),
           children: [
@@ -1341,7 +1394,7 @@ class _CourseStudyHubScreenState extends State<CourseStudyHubScreen> {
                 const LinearProgressIndicator(semanticsLabel: '正在读取章节进度'),
                 const SizedBox(height: JournalSpacing.sm),
                 Text(
-                  widget.store.chapterSyncProgressText ?? '正在读取章节进度…',
+                  _sync.chapterSyncProgressText ?? '正在读取章节进度…',
                   style: journal.metadata,
                 ),
               ],
@@ -1363,7 +1416,7 @@ class _CourseStudyHubScreenState extends State<CourseStudyHubScreen> {
           ),
         ],
       ),
-      if (widget.store.error != null) ...[
+      if (_sync.error != null) ...[
         const SizedBox(height: 10),
         JournalGroupedCard(
           backgroundColor: journal.berryBg,
@@ -1380,7 +1433,7 @@ class _CourseStudyHubScreenState extends State<CourseStudyHubScreen> {
                 const SizedBox(width: JournalSpacing.sm),
                 Expanded(
                   child: Text(
-                    widget.store.error!,
+                    _sync.error!,
                     style: journal.metadata.copyWith(color: journal.berry),
                   ),
                 ),
@@ -1469,7 +1522,7 @@ class _CourseStudyHubScreenState extends State<CourseStudyHubScreen> {
         ),
         trailing: IconButton(
           tooltip: '刷新 ${course.name} 章节进度',
-          onPressed: widget.store.isLoading
+          onPressed: _sync.isLoading
               ? null
               : () => _syncChapters(courseKey: course.key),
           icon: const Icon(Icons.sync_rounded, size: 19),
@@ -1535,7 +1588,7 @@ class _CourseStudyHubScreenState extends State<CourseStudyHubScreen> {
                                 ),
                               )
                             : () {
-                                final addTodo = widget.store.isLoading
+                                final addTodo = _sync.isLoading
                                     ? null
                                     : () => _addChapterTodo(snapshot, node);
                                 return Semantics(

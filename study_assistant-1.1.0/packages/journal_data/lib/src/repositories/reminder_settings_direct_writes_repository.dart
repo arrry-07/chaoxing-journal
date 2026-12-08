@@ -17,21 +17,21 @@ import 'package:journal_core/journal_core.dart';
 abstract interface class ReminderSettingsDirectWritesRepository {
   Future<void> saveAllowUrgentNightBreakthrough(
     bool enabled,
-    String account, {
+    String? account, {
     Future<bool> Function()? canCommit,
   });
 
   Future<void> saveDeadlineChannelSelection(
     String channelId,
-    String account, {
+    String? account, {
     bool markV3AutoMigrated = false,
     Future<bool> Function()? canCommit,
   });
 
-  Future<bool> loadDeadlineChannelV3AutoMigrated(String account);
+  Future<bool> loadDeadlineChannelV3AutoMigrated([String? account]);
 
   Future<void> markDeadlineChannelV3AutoMigrated(
-    String account, {
+    String? account, {
     Future<bool> Function()? canCommit,
   });
 
@@ -48,7 +48,6 @@ abstract interface class ReminderSettingsDirectWritesRepository {
   Future<BackgroundCheckSettings> loadAndMigrateBackgroundCheck({
     String? account,
     Future<bool> Function()? canCommit,
-    bool reloadIfUnlocked = true,
   });
 
   Future<void> saveBackgroundCheck(

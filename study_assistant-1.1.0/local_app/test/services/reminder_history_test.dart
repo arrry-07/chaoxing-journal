@@ -1,65 +1,64 @@
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:journal_core/journal_core.dart';
+import 'package:study_assistant_mobile/src/platform/generated/background_reminders.g.dart';
 import 'package:study_assistant_mobile/src/services/background_reminder_gateway.dart';
+
+import '../support/pigeon_test_helper.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
-  const channel = MethodChannel('study_assistant/background_reminders');
 
   tearDown(() async {
-    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(channel, null);
+    PigeonMockRegistry.mockBackgroundReminders(null);
   });
 
   test('history control and page are parsed strictly', () async {
     var listCalls = 0;
-    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(channel, (call) async {
-          switch (call.method) {
-            case 'getReminderHistoryControl':
-              return {
-                'historyGeneration': 4,
-                'recordingEnabled': true,
-                'ownerMatches': true,
-                'purgePending': false,
-                'purgeToken': null,
-              };
-            case 'listReminderHistory':
-              listCalls++;
-              expect((call.arguments as Map)['context'], {
-                'accountHash': 'hash',
-                'sessionEpoch': 2,
-                'historyGeneration': 4,
-                'operationSequence': 0,
-              });
-              return {
-                'items': [
-                  {
-                    'id': 9,
-                    'observationId': '4:7:0',
-                    'operationSequence': 7,
-                    'subjectKind': 'assignment',
-                    'subjectId': 'cx:work:1:2:3',
-                    'logicalKey': 'event-1',
-                    'category': 'deadline',
-                    'stage': 'scheduled',
-                    'reasonCode': null,
-                    'observedAt': 1000,
-                    'scheduledAt': 2000,
-                    'notificationId': 11,
-                    'batchKey': null,
-                  },
-                ],
-                'snapshotMaxId': 9,
-                'nextBeforeId': null,
-                'checkedAt': 3000,
-                'historyGeneration': 4,
-              };
-            default:
-              fail('unexpected ${call.method}');
-          }
-        });
+    PigeonMockRegistry.mockBackgroundReminders((method, args) {
+      switch (method) {
+        case 'getReminderHistoryControl':
+          return ReminderHistoryControlDto(
+            historyGeneration: 4,
+            recordingEnabled: true,
+            ownerMatches: true,
+            purgePending: false,
+            purgeToken: null,
+          );
+        case 'listReminderHistory':
+          listCalls++;
+          final ctx = args[0] as ReminderObservationContextDto;
+          expect(ctx.accountHash, 'hash');
+          expect(ctx.sessionEpoch, 2);
+          expect(ctx.historyGeneration, 4);
+          expect(ctx.operationSequence, 0);
+          return ReminderHistoryPageDto(
+            items: [
+              ReminderHistoryItemDto(
+                id: 9,
+                observationId: '4:7:0',
+                operationSequence: 7,
+                subjectKind: 'assignment',
+                subjectId: 'cx:work:1:2:3',
+                logicalKey: 'event-1',
+                category: 'deadline',
+                stage: 'scheduled',
+                reasonCode: null,
+                observedAt: 1000,
+                scheduledAt: 2000,
+                notificationId: 11,
+                batchKey: null,
+              ),
+            ],
+            snapshotMaxId: 9,
+            nextBeforeId: null,
+            checkedAt: 3000,
+            historyGeneration: 4,
+          );
+        default:
+          fail('unexpected $method');
+      }
+    });
     const gateway = BackgroundReminderGateway();
     final control = await gateway.getReminderHistoryControl(
       accountHash: 'hash',
@@ -89,13 +88,12 @@ void main() {
   });
 
   test('history platform errors keep their reason code', () async {
-    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(channel, (call) async {
-          throw PlatformException(
-            code: 'stale_history_generation',
-            message: '提醒历史代次已变化',
-          );
-        });
+    PigeonMockRegistry.mockBackgroundReminders((method, args) {
+      throw PlatformException(
+        code: 'stale_history_generation',
+        message: '提醒历史代次已变化',
+      );
+    });
     const gateway = BackgroundReminderGateway();
     await expectLater(
       gateway.getReminderHistoryControl(),
@@ -110,8 +108,7 @@ void main() {
   });
 
   test('append rejects an unknown native result', () async {
-    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(channel, (call) async => 'mystery');
+    PigeonMockRegistry.mockBackgroundReminders((method, args) => 'mystery');
     const gateway = BackgroundReminderGateway();
     await expectLater(
       gateway.appendReminderObservation(

@@ -17,7 +17,7 @@ import 'package:study_assistant_mobile/src/features/login_screen.dart';
 import 'package:study_assistant_mobile/src/features/manual_agenda_screen.dart';
 import 'package:study_assistant_mobile/src/features/personal_work_screen.dart';
 import 'package:study_assistant_mobile/src/features/widgets/journal_floating_nav_bar.dart';
-import 'package:study_assistant_mobile/src/services/assignment_store.dart';
+import 'package:study_assistant_mobile/src/local/local_assignment_repository.dart';
 import 'package:study_assistant_mobile/src/services/local_notification_service.dart';
 
 import '../support/core_test_fakes.dart' as f;
@@ -26,16 +26,16 @@ import '../support/test_assembler.dart';
 
 const _personalLocation = '/personal/cx%3Awork%3A1%3A2%3Ashared';
 
-Future<AssignmentStore> _store() async {
+Future<_LaunchStore> _store() async {
   TestStorageSeeder.autoSyncDisabled();
-  final store = f.makeStore(f.Session());
+  final store = _LaunchStore();
   await store.restoreSession();
   await store.repository.mergeAndSave([f.sample('shared')]);
   await store.refreshAssignments();
   return store;
 }
 
-Future<AssignmentStore> _launchApp(
+Future<_LaunchStore> _launchApp(
   WidgetTester tester,
   String location, {
   f.Notifications? notifications,
@@ -51,7 +51,7 @@ Future<AssignmentStore> _launchApp(
   addTearDown(tester.binding.platformDispatcher.clearDefaultRouteNameTestValue);
   await tester.pumpWidget(
     StudyAssistantApp(
-      assignmentStore: store,
+      scope: store.scope,
       notificationService: notifications ?? f.Notifications(),
     ),
   );
@@ -59,17 +59,70 @@ Future<AssignmentStore> _launchApp(
   return store;
 }
 
-class _LaunchStore extends AssignmentStore {
-  _LaunchStore({f.Notifications? notifications, f.Session? session})
-    : super(
-        sessionStore: session ?? f.Session(),
-        notificationService: notifications ?? f.Notifications(),
-        widgetSnapshotService: f.WidgetService(),
-        chaoxingClient: f.Client(),
-      );
+class _NoAutoSync extends DelegatingSyncStatusFeed {
+  _NoAutoSync(super.base);
 
   @override
   Future<bool> runDueAutoSync({DateTime? now}) async => false;
+}
+
+class _GatedNotebook extends DelegatingManualNotebookActions {
+  _GatedNotebook(super.base, this._owner);
+
+  final _LaunchStore _owner;
+
+  @override
+  Future<bool> savePersonal(
+    PersonalWorkspace Function(PersonalWorkspace) update,
+    int expectedEpoch,
+  ) => _owner.savePersonal(update, expectedEpoch);
+
+  @override
+  Future<bool> saveNotebook(
+    StudyNotebook Function(StudyNotebook) update,
+    int expectedEpoch,
+  ) => _owner.saveNotebook(update, expectedEpoch);
+}
+
+class _LaunchStore {
+  _LaunchStore({f.Notifications? notifications, f.Session? session})
+    : _assembly = f.makeAssembly(
+        session ?? f.Session(),
+        notifications: notifications ?? f.Notifications(),
+      ) {
+    scope = TestJournalScope.fromControllers(
+      _assembly.controllers,
+      sync: _NoAutoSync.new,
+      notebook: (base) => _GatedNotebook(base, this),
+    );
+  }
+
+  final LocalJournalAssembly _assembly;
+  late final TestJournalScope scope;
+
+  JournalControllers get controllers => _assembly.controllers;
+  LocalAssignmentRepository get repository => _assembly.repository;
+  int get accountEpoch => controllers.session.accountEpoch;
+  PersonalWorkspace get personal => controllers.notebook.personal;
+  StudyNotebook get notebook => controllers.notebook.notebook;
+  List<int> get reminderOffsetsMinutes =>
+      controllers.reminders.reminderOffsetsMinutes;
+
+  Assignment? findAssignment(String id) => controllers.home.findAssignment(id);
+  Future<void> restoreSession() => controllers.restoreSession();
+  Future<void> refreshAssignments() => controllers.refreshAssignments();
+  Future<void> logout() => controllers.session.logout();
+  void dispose() => controllers.dispose();
+
+  Future<bool> savePersonal(
+    PersonalWorkspace Function(PersonalWorkspace) update,
+    int expectedEpoch,
+  ) => controllers.notebook.savePersonal(update, expectedEpoch);
+
+  Future<bool> saveNotebook(
+    StudyNotebook Function(StudyNotebook) update,
+    int expectedEpoch,
+  ) => controllers.notebook.saveNotebook(update, expectedEpoch);
 }
 
 class _GatedEditorStore extends _LaunchStore {
@@ -97,17 +150,20 @@ class _GatedEditorStore extends _LaunchStore {
   }
 }
 
-Future<void> _push(WidgetTester tester, Widget page) async {
+Future<void> _push(WidgetTester tester, _LaunchStore store, Widget page) async {
   await tester.pumpWidget(
-    MaterialApp(
-      home: Builder(
-        builder: (context) => Scaffold(
-          body: Center(
-            child: ElevatedButton(
-              onPressed: () => Navigator.of(
-                context,
-              ).push(MaterialPageRoute<void>(builder: (_) => page)),
-              child: const Text('open'),
+    JournalScope(
+      data: store.scope,
+      child: MaterialApp(
+        home: Builder(
+          builder: (context) => Scaffold(
+            body: Center(
+              child: ElevatedButton(
+                onPressed: () => Navigator.of(
+                  context,
+                ).push(MaterialPageRoute<void>(builder: (_) => page)),
+                child: const Text('open'),
+              ),
             ),
           ),
         ),
@@ -328,7 +384,8 @@ void main() {
 
     await _push(
       tester,
-      PersonalWorkScreen(store: store, assignmentId: 'cx:work:1:2:shared'),
+      store,
+      const PersonalWorkScreen(assignmentId: 'cx:work:1:2:shared'),
     );
     await tester.enterText(find.byType(TextField).first, '未保存的备注');
     await tester.pump();
@@ -354,7 +411,7 @@ void main() {
     final store = await _store();
     addTearDown(store.dispose);
 
-    await _push(tester, ManualEntryEditor(store: store));
+    await _push(tester, store, const ManualEntryEditor());
     await tester.enterText(find.byType(TextFormField).first, '未保存的待办');
     await tester.pump();
 
@@ -693,16 +750,10 @@ void main() {
     tester,
   ) async {
     final notifications = _CapturingNotifications();
-    final store = await _launchApp(
-      tester,
-      '/agenda',
-      notifications: notifications,
-    );
+    await _launchApp(tester, '/agenda', notifications: notifications);
     unawaited(
       Navigator.of(tester.element(find.byType(ManualAgendaScreen))).push(
-        MaterialPageRoute<void>(
-          builder: (_) => ManualEntryEditor(store: store),
-        ),
+        MaterialPageRoute<void>(builder: (_) => const ManualEntryEditor()),
       ),
     );
     await tester.pumpAndSettle();
@@ -969,7 +1020,7 @@ void main() {
         var exitCalls = 0;
         await tester.pumpWidget(
           StudyAssistantApp(
-            assignmentStore: store,
+            scope: store.scope,
             notificationService: f.Notifications(),
             onExitApp: () async => exitCalls++,
           ),

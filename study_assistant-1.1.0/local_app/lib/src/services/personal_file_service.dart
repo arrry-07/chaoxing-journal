@@ -2,18 +2,21 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:journal_core/journal_core.dart';
 
+import '../platform/generated/files_and_backup.g.dart';
+
 class PersonalFileService {
   const PersonalFileService();
 
-  static const channel = MethodChannel(PlatformChannels.personalFiles);
+  static final _api = PersonalFilesHostApi();
+  static const _releaseAllChannel =
+      'dev.flutter.pigeon.study_assistant_mobile.PersonalFilesHostApi.releaseAll';
+
   Future<PersonalLink?> pick() async {
-    final data = await channel.invokeMapMethod<String, dynamic>('pick');
+    final data = await _api.pick();
     if (data == null) return null;
-    final url = data['url'], label = data['label'];
-    if (url is! String ||
-        label is! String ||
-        !PersonalWorkspace.validFile(url) ||
-        label.length > 200) {
+    final url = data.url;
+    final label = data.label;
+    if (!PersonalWorkspace.validFile(url) || label.length > 200) {
       throw const FormatException('文件信息无效');
     }
     return PersonalLink(label, url);
@@ -22,7 +25,7 @@ class PersonalFileService {
   Future<bool> open(String uri) async {
     if (!PersonalWorkspace.validFile(uri)) return false;
     try {
-      return await channel.invokeMethod<bool>('open', {'uri': uri}) ?? false;
+      return await _api.open(uri);
     } catch (_) {
       return false;
     }
@@ -36,7 +39,7 @@ class PersonalFileService {
         if (messenger.runtimeType.toString() == 'TestDefaultBinaryMessenger') {
           final dynamic testMessenger = messenger;
           if (testMessenger.allMessagesHandler == null &&
-              testMessenger.checkMockMessageHandler(channel.name, null) ==
+              testMessenger.checkMockMessageHandler(_releaseAllChannel, null) ==
                   true) {
             return false;
           }
@@ -46,7 +49,7 @@ class PersonalFileService {
       }
     }
     try {
-      return await channel.invokeMethod<bool>('releaseAll') ?? false;
+      return await _api.releaseAll();
     } on PlatformException {
       return false;
     } on MissingPluginException {

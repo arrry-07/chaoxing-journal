@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:study_assistant_mobile/src/local/local_assignment_repository.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:study_assistant_mobile/src/app/study_assistant_theme.dart';
 import 'package:study_assistant_mobile/src/features/assignment_list_screen.dart';
@@ -6,68 +7,93 @@ import 'package:study_assistant_mobile/src/features/stats_screen.dart';
 import 'package:study_assistant_mobile/src/features/widgets/assignment_card.dart';
 import 'package:study_assistant_mobile/src/features/widgets/home_timeline_list.dart';
 import 'package:journal_core/journal_core.dart';
-import 'package:study_assistant_mobile/src/services/assignment_store.dart';
 import 'package:study_assistant_mobile/src/services/local_notification_service.dart';
 import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
 import 'package:study_assistant_mobile/src/services/widget_snapshot_service.dart';
 
 import '../support/test_assembler.dart';
 
-class _Store extends AssignmentStore {
+class _Store extends TestJournalScope {
   _Store({
     super.clock,
     SecureSessionStore? sessionStore,
     LocalNotificationService? notificationService,
     WidgetSnapshotService? widgetSnapshotService,
-  }) : super(
+  }) : super.create(
          sessionStore: sessionStore ?? SecureSessionStore(),
          notificationService: notificationService ?? FakeNotificationService(),
          widgetSnapshotService:
              widgetSnapshotService ?? FakeWidgetSnapshotService(),
-       );
+       ) {
+    bindOverrides(
+      home: _RedesignHomeView(controllers!.home, this),
+      sync: _RedesignSyncView(controllers!.sync, this),
+      session: _RedesignSessionView(controllers!.session, this),
+    );
+  }
+
   int syncCalls = 0;
   int testEpoch = 0;
   List<Assignment> previewAssignments = [];
   AssignmentSyncProgress? previewProgress;
   Set<String> previewOnlyIds = {};
   Set<String> pendingIds = {};
+
+  void changed() => publishForTest();
+}
+
+class _RedesignSessionView extends DelegatingSessionAuthActions {
+  _RedesignSessionView(super.base, this._owner) : super(pulse: _owner.pulse);
+  final _Store _owner;
   @override
-  int get accountEpoch => testEpoch;
+  int get accountEpoch => _owner.testEpoch;
+}
+
+class _RedesignSyncView extends DelegatingSyncStatusFeed {
+  _RedesignSyncView(super.base, this._owner) : super(pulse: _owner.pulse);
+  final _Store _owner;
   @override
-  List<Assignment> get homeDisplayAssignments => previewAssignments.isEmpty
-      ? super.homeDisplayAssignments
-      : previewAssignments;
-  @override
-  List<Assignment> get homeCatalogAssignments => previewAssignments.isEmpty
-      ? super.homeCatalogAssignments
-      : List<Assignment>.unmodifiable([
-          ...super.homeCatalogAssignments.where(
-            (base) =>
-                !previewAssignments.any((preview) => preview.id == base.id),
-          ),
-          ...previewAssignments,
-        ]);
-  @override
-  AssignmentSyncProgress? get homeSyncProgress => previewProgress;
-  @override
-  bool isHomeAssignmentPreviewOnly(String assignmentId) =>
-      previewOnlyIds.contains(assignmentId);
-  @override
-  bool isHomeDeadlinePending(String assignmentId) =>
-      pendingIds.contains(assignmentId);
+  int get accountEpoch => _owner.testEpoch;
   @override
   Future<void> syncAssignments() async {
-    syncCalls++;
+    _owner.syncCalls++;
   }
+}
+
+class _RedesignHomeView extends DelegatingHomeCourseworkFeed {
+  _RedesignHomeView(super.base, this._owner) : super(pulse: _owner.pulse);
+  final _Store _owner;
 
   @override
+  int get accountEpoch => _owner.testEpoch;
+  @override
+  List<Assignment> get homeDisplayAssignments =>
+      _owner.previewAssignments.isEmpty
+      ? base.homeDisplayAssignments
+      : _owner.previewAssignments;
+  @override
+  List<Assignment> get homeCatalogAssignments =>
+      _owner.previewAssignments.isEmpty
+      ? base.homeCatalogAssignments
+      : List<Assignment>.unmodifiable(<Assignment>[
+          ...base.homeCatalogAssignments.where(
+            (b) => !_owner.previewAssignments.any((p) => p.id == b.id),
+          ),
+          ..._owner.previewAssignments,
+        ]);
+  @override
+  AssignmentSyncProgress? get homeSyncProgress => _owner.previewProgress;
+  @override
+  bool isHomeAssignmentPreviewOnly(String assignmentId) =>
+      _owner.previewOnlyIds.contains(assignmentId);
+  @override
+  bool isHomeDeadlinePending(String assignmentId) =>
+      _owner.pendingIds.contains(assignmentId);
+  @override
   Future<bool> saveHomeFilters(HomeFilters next, int expectedEpoch) async {
-    homeFilters = next;
-    notifyListeners();
+    _owner.replaceHomeFiltersForTest(next);
     return true;
   }
-
-  void changed() => notifyListeners();
 }
 
 Assignment work(
@@ -113,8 +139,9 @@ void main() {
         ]);
       addTearDown(s.dispose);
       await t.pumpWidget(
-        MaterialApp(
-          home: Scaffold(body: AssignmentListScreen(store: s)),
+        JournalScope(
+          data: s,
+          child: MaterialApp(home: Scaffold(body: AssignmentListScreen())),
         ),
       );
       await t.pump();
@@ -126,7 +153,7 @@ void main() {
       expect(first.width, greaterThan(700));
       expect(find.text('高等数学2（下）'), findsNWidgets(2));
       expect(find.textContaining('班级'), findsNothing);
-      expect(s.assignments.first.courseKey, '1:8888');
+      expect(s.home.assignments.first.courseKey, '1:8888');
       expect(find.textContaining('未来30天暂无'), findsNothing);
       s.changed();
       await t.pumpAndSettle();
@@ -137,19 +164,22 @@ void main() {
     t,
   ) async {
     final s = _Store()
-      ..syncReport = const SyncReport(
-        phase: SyncPhase.failed,
-        issues: [SyncIssue(SyncIssueKind.network, 'fixture')],
+      ..replaceSyncReportForTest(
+        const SyncReport(
+          phase: SyncPhase.failed,
+          issues: [SyncIssue(SyncIssueKind.network, 'fixture')],
+        ),
       );
     addTearDown(s.dispose);
     await t.pumpWidget(
-      MaterialApp(
-        home: Scaffold(body: AssignmentListScreen(store: s)),
+      JournalScope(
+        data: s,
+        child: MaterialApp(home: Scaffold(body: AssignmentListScreen())),
       ),
     );
     await t.tap(find.byTooltip('刷新作业'));
     expect(s.syncCalls, 1);
-    s.syncReport = const SyncReport(phase: SyncPhase.running);
+    s.replaceSyncReportForTest(const SyncReport(phase: SyncPhase.running));
     s.changed();
     await t.pump();
     expect(find.text('重试'), findsNothing);
@@ -175,15 +205,18 @@ void main() {
         work(3, title: '逾期的实验报告', due: now.subtract(const Duration(days: 1))),
         work(4, title: '待确认作业', status: 'unknown'),
       ])
-      ..syncReport = SyncReport(
-        phase: SyncPhase.success,
-        lastDataSuccessAt: now.subtract(const Duration(hours: 25)),
+      ..replaceSyncReportForTest(
+        SyncReport(
+          phase: SyncPhase.success,
+          lastDataSuccessAt: now.subtract(const Duration(hours: 25)),
+        ),
       );
     addTearDown(s.dispose);
     await t.pumpWidget(
-      MaterialApp(
-        home: Scaffold(
-          body: AssignmentListScreen(store: s, clock: _filterTestClock),
+      JournalScope(
+        data: s,
+        child: MaterialApp(
+          home: Scaffold(body: AssignmentListScreen(clock: _filterTestClock)),
         ),
       ),
     );
@@ -218,7 +251,7 @@ void main() {
     await t.enterText(find.byType(TextField), 'English');
     await t.testTextInput.receiveAction(TextInputAction.search);
     await t.pumpAndSettle();
-    expect(s.homeFilters.query, 'English');
+    expect(s.home.homeFilters.query, 'English');
     expect(find.text('待确认作业'), findsNothing);
 
     await t.tap(find.byKey(const ValueKey('home-filter-pill-label')));
@@ -253,7 +286,7 @@ void main() {
     await t.scrollUntilVisible(find.byTooltip('个人待办与考试'), -180);
 
     s.testEpoch++;
-    s.homeFilters = const HomeFilters();
+    s.replaceHomeFiltersForTest(const HomeFilters());
     s.changed();
     await t.pump();
     expect(find.text('搜索与筛选'), findsOneWidget);
@@ -288,9 +321,10 @@ void main() {
       addTearDown(t.view.resetDevicePixelRatio);
       addTearDown(t.view.resetPhysicalSize);
       await t.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: AssignmentListScreen(store: s, clock: _filterTestClock),
+        JournalScope(
+          data: s,
+          child: MaterialApp(
+            home: Scaffold(body: AssignmentListScreen(clock: _filterTestClock)),
           ),
         ),
       );
@@ -305,7 +339,7 @@ void main() {
       await tapSheetOption(t, '时间：远到近（考试按开考）');
       await tapSheetOption(t, '应用');
 
-      expect(s.homeFilters.sortOrder, HomeSortOrder.deadlineDesc);
+      expect(s.home.homeFilters.sortOrder, HomeSortOrder.deadlineDesc);
       expect(find.byKey(const ValueKey('current-home-sort')), findsOneWidget);
       expect(find.text('时间远到近'), findsOneWidget);
       expect(find.text('已筛选'), findsNothing);
@@ -353,7 +387,7 @@ void main() {
       expect(t.getSize(clear).height, greaterThanOrEqualTo(48));
       await t.tap(clear);
       await t.pumpAndSettle();
-      expect(s.homeFilters.query, '');
+      expect(s.home.homeFilters.query, '');
       expect(find.text('搜索与筛选'), findsOneWidget);
 
       await t.tap(find.byKey(const ValueKey('home-filter-pill-label')));
@@ -363,8 +397,8 @@ void main() {
 
       await t.tap(find.text('清除搜索与筛选条件'));
       await t.pumpAndSettle();
-      expect(s.homeFilters.query, '');
-      expect(s.homeFilters.sortOrder, HomeSortOrder.deadlineDesc);
+      expect(s.home.homeFilters.query, '');
+      expect(s.home.homeFilters.sortOrder, HomeSortOrder.deadlineDesc);
       expect(find.text('Alpha 作业'), findsOneWidget);
       expect(find.text('Mike 作业'), findsOneWidget);
       expect(find.text('Zulu 作业'), findsOneWidget);
@@ -377,7 +411,7 @@ void main() {
   ) async {
     final pending = work(7, title: '新同步作业');
     final s = _Store()
-      ..syncReport = const SyncReport(phase: SyncPhase.running)
+      ..replaceSyncReportForTest(const SyncReport(phase: SyncPhase.running))
       ..previewAssignments = [pending]
       ..previewOnlyIds = {pending.id}
       ..pendingIds = {pending.id}
@@ -390,8 +424,9 @@ void main() {
       );
     addTearDown(s.dispose);
     await t.pumpWidget(
-      MaterialApp(
-        home: Scaffold(body: AssignmentListScreen(store: s)),
+      JournalScope(
+        data: s,
+        child: MaterialApp(home: Scaffold(body: AssignmentListScreen())),
       ),
     );
     await t.pump();
@@ -441,8 +476,9 @@ void main() {
       final s = _Store();
       addTearDown(s.dispose);
       await t.pumpWidget(
-        MaterialApp(
-          home: Scaffold(body: StatsScreen(store: s)),
+        JournalScope(
+          data: s,
+          child: MaterialApp(home: Scaffold(body: StatsScreen())),
         ),
       );
       expect(find.text('暂无可统计的作业'), findsOneWidget);
@@ -488,20 +524,21 @@ void main() {
       title: '今天待办作业',
       due: now.add(const Duration(hours: 4)),
     );
-    await store.repository.mergeAndSave([item]);
+    await (store.accountSessionRepository as LocalAssignmentRepository)
+        .mergeAndSave([item]);
     await store.restoreSession();
     store
       ..replaceAssignmentsForTest([item])
-      ..syncReport = SyncReport(
-        phase: SyncPhase.success,
-        lastDataSuccessAt: yesterday,
+      ..replaceSyncReportForTest(
+        SyncReport(phase: SyncPhase.success, lastDataSuccessAt: yesterday),
       );
 
     await t.pumpWidget(
-      MaterialApp(
-        theme: StudyAssistantTheme.light,
-        home: Scaffold(
-          body: AssignmentListScreen(store: store, clock: _filterTestClock),
+      JournalScope(
+        data: store,
+        child: MaterialApp(
+          theme: StudyAssistantTheme.light,
+          home: Scaffold(body: AssignmentListScreen(clock: _filterTestClock)),
         ),
       ),
     );
@@ -524,14 +561,14 @@ void main() {
     await t.tap(find.byKey(const ValueKey('local-complete-confirm-button')));
     await t.pumpAndSettle();
     expect(
-      store.courseworkState.entries['cx:work:1:9999:1']?.locallyCompleted,
+      store.home.courseworkState.entries['cx:work:1:9999:1']?.locallyCompleted,
       isTrue,
     );
     expect(find.text('撤销'), findsOneWidget);
     await t.tap(find.text('撤销'));
     await t.pumpAndSettle();
     expect(
-      store.courseworkState.entries['cx:work:1:9999:1']?.locallyCompleted,
+      store.home.courseworkState.entries['cx:work:1:9999:1']?.locallyCompleted,
       isNot(true),
     );
 
@@ -562,7 +599,7 @@ void main() {
     // UI-060: unsynced/empty home exposes immediate refresh CTA that triggers sync.
     store
       ..replaceAssignmentsForTest([])
-      ..syncReport = const SyncReport(phase: SyncPhase.idle)
+      ..replaceSyncReportForTest(const SyncReport(phase: SyncPhase.idle))
       ..changed();
     await t.pumpAndSettle();
     final emptyRefresh = find.text('立即刷新');

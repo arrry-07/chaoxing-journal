@@ -5,7 +5,7 @@ import 'package:intl/intl.dart';
 import '../app/journal.dart';
 import '../app/transient_feedback.dart';
 import 'package:journal_core/journal_core.dart';
-import '../services/campus_store.dart';
+import '../domain/scope/journal_scope.dart';
 import 'widgets/campus_week_grid.dart';
 import 'widgets/journal_buttons.dart';
 import 'widgets/journal_empty_state.dart';
@@ -17,12 +17,12 @@ import 'widgets/journal_subpage_scaffold.dart';
 class CampusScreen extends StatefulWidget {
   const CampusScreen({
     super.key,
-    required this.store,
+    this.controller,
     this.source,
     this.focusId,
     this.clock,
   });
-  final CampusStore store;
+  final CampusController? controller;
   final CampusSource? source;
   final String? focusId;
   final DateTime Function()? clock;
@@ -41,7 +41,8 @@ class CampusScreen extends StatefulWidget {
 }
 
 class _CampusScreenState extends State<CampusScreen> {
-  CampusStore get store => widget.store;
+  CampusController get store =>
+      widget.controller ?? JournalScope.readCampusOf(context)!;
   final _focusKey = GlobalKey();
   int _week = 1;
   int _day = 1;
@@ -418,7 +419,7 @@ class _CampusScreenState extends State<CampusScreen> {
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-    listenable: store,
+    listenable: widget.controller ?? JournalScope.maybeCampusOf(context)!,
     builder: (context, _) {
       final source = widget.source;
       return JournalSubpageScaffold(
@@ -1353,7 +1354,7 @@ class _CampusScreenState extends State<CampusScreen> {
 
 class _CampusLoginDialog extends StatefulWidget {
   const _CampusLoginDialog({required this.store});
-  final CampusStore store;
+  final CampusController store;
 
   @override
   State<_CampusLoginDialog> createState() => _CampusLoginDialogState();

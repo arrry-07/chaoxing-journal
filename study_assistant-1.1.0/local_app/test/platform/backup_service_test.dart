@@ -10,30 +10,26 @@ import 'package:study_assistant_mobile/src/local/local_assignment_repository.dar
 import 'package:journal_core/journal_core.dart';
 import 'package:study_assistant_mobile/src/services/backup_service.dart';
 
+import '../support/pigeon_test_helper.dart';
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
-  const channel = MethodChannel('study_assistant/backup');
-  tearDown(
-    () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(channel, null),
-  );
+  tearDown(() => PigeonMockRegistry.mockBackup(null));
   test('cancelled picker returns null without decrypting', () async {
-    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(channel, (call) async {
-          expect(call.method, 'pick');
-          return null;
-        });
+    PigeonMockRegistry.mockBackup((method, args) {
+      expect(method, 'pick');
+      return null;
+    });
     expect(await BackupService().pick(), isNull);
   });
   test(
     'empty password and oversized envelope fail before native call',
     () async {
       var called = false;
-      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-          .setMockMethodCallHandler(channel, (call) async {
-            called = true;
-            return '';
-          });
+      PigeonMockRegistry.mockBackup((method, args) {
+        called = true;
+        return '';
+      });
       await expectLater(BackupService().decrypt('{}', ''), throwsArgumentError);
       await expectLater(
         BackupService().decrypt('x' * (12 * 1024 * 1024 + 1), 'password'),
@@ -50,31 +46,29 @@ void main() {
       addTearDown(() => dir.delete(recursive: true));
       final savedFile = File('${dir.path}/synthetic.xxtbackup');
       final crypto = _NativeCompatibleBackupCrypto();
-      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-          .setMockMethodCallHandler(channel, (call) async {
-            final arguments = call.arguments as Map;
-            try {
-              switch (call.method) {
-                case 'encrypt':
-                  return crypto.encrypt(
-                    arguments['plaintext'] as String,
-                    arguments['password'] as String,
-                  );
-                case 'decrypt':
-                  return crypto.decrypt(
-                    arguments['envelope'] as String,
-                    arguments['password'] as String,
-                  );
-                case 'save':
-                  await savedFile.writeAsString(arguments['content'] as String);
-                  return true;
-                default:
-                  throw UnsupportedError(call.method);
-              }
-            } catch (_) {
-              throw PlatformException(code: 'backup_error', message: '备份操作失败');
-            }
-          });
+      PigeonMockRegistry.mockBackup((method, args) async {
+        try {
+          switch (method) {
+            case 'encrypt':
+              return await crypto.encrypt(
+                args[0]! as String,
+                args[1]! as String,
+              );
+            case 'decrypt':
+              return await crypto.decrypt(
+                args[0]! as String,
+                args[1]! as String,
+              );
+            case 'save':
+              await savedFile.writeAsString(args[0]! as String);
+              return true;
+            default:
+              throw UnsupportedError(method);
+          }
+        } catch (_) {
+          throw PlatformException(code: 'backup_error', message: '备份操作失败');
+        }
+      });
 
       const password = 'synthetic-pass-123'; // gitleaks:allow
       final legacyRules = [

@@ -40,9 +40,10 @@ extension _LocalNotificationSchedulers on LocalNotificationService {
       final offsets = switch (event.eventKind) {
         CampusEventKind.exam => const [1440, 60],
         CampusEventKind.phy => const [60, 30],
-        _ => courseworkOffsets?.isNotEmpty == true
-            ? courseworkOffsets!
-            : const [1440, 120],
+        _ =>
+          courseworkOffsets?.isNotEmpty == true
+              ? courseworkOffsets!
+              : const [1440, 120],
       };
       for (final offset in offsets) {
         final raw = time.subtract(Duration(minutes: offset));
@@ -69,12 +70,13 @@ extension _LocalNotificationSchedulers on LocalNotificationService {
       schedule: (id, item) {
         final row = item as ({CampusEntry entry, DateTime at, String payload});
         return _zonedSchedule(
-            id: id,
-            channelId: LocalNotificationService.campusChannel,
-            title: '${row.entry.eventKind!.label}提醒',
-            body: showDetails ? row.entry.title : '有校园安排即将到时，请打开课业手记查看',
-            notifyAt: row.at,
-            payload: row.payload);
+          id: id,
+          channelId: LocalNotificationService.campusChannel,
+          title: '${row.entry.eventKind!.label}提醒',
+          body: showDetails ? row.entry.title : '有校园安排即将到时，请打开课业手记查看',
+          notifyAt: row.at,
+          payload: row.payload,
+        );
       },
     );
   }
@@ -115,8 +117,9 @@ extension _LocalNotificationSchedulers on LocalNotificationService {
       validIds.add(e.id);
       schedules.add((e, at));
     }
-    lastQuietHoursSkippedManualIds =
-        Set<String>.unmodifiable(quietHoursSkippedIds);
+    lastQuietHoursSkippedManualIds = Set<String>.unmodifiable(
+      quietHoursSkippedIds,
+    );
     lastMissedWindowManualIds = Set<String>.unmodifiable(missedWindowIds);
     if (missedWindowIds.isNotEmpty) {
       lastManualNotice = '部分个人安排的提前30分钟提醒时间已过，本次未安排提醒；请调整时间或关闭提醒';
@@ -130,23 +133,33 @@ extension _LocalNotificationSchedulers on LocalNotificationService {
         final health = await this.inspectHealth();
         if (health.notifications == false) {
           lastWarning = NotificationSchedulePolicy.appendWarning(
-              lastWarning, '系统通知权限已关闭，个人安排已保存，但系统不会显示提醒');
+            lastWarning,
+            '系统通知权限已关闭，个人安排已保存，但系统不会显示提醒',
+          );
         } else if (health.notifications == null) {
           lastWarning = NotificationSchedulePolicy.appendWarning(
-              lastWarning, '无法确认系统通知权限，请在提醒体检中检查');
+            lastWarning,
+            '无法确认系统通知权限，请在提醒体检中检查',
+          );
         }
         final channelStatus = health.manualChannel?.status;
         if (channelStatus == ReminderChannelStatus.disabled) {
           lastWarning = NotificationSchedulePolicy.appendWarning(
-              lastWarning, '个人日程通知渠道已被系统关闭，已保存的安排不会显示提醒');
+            lastWarning,
+            '个人日程通知渠道已被系统关闭，已保存的安排不会显示提醒',
+          );
         } else if (channelStatus == ReminderChannelStatus.missing ||
             channelStatus == ReminderChannelStatus.queryFailed) {
           lastWarning = NotificationSchedulePolicy.appendWarning(
-              lastWarning, '无法确认个人日程通知渠道状态，请在提醒体检中检查');
+            lastWarning,
+            '无法确认个人日程通知渠道状态，请在提醒体检中检查',
+          );
         }
         if (health.exact == false) {
           lastWarning = NotificationSchedulePolicy.appendWarning(
-              lastWarning, '系统未授予精确闹钟权限，个人提醒可能延迟触发');
+            lastWarning,
+            '系统未授予精确闹钟权限，个人提醒可能延迟触发',
+          );
         }
       }
     }
@@ -161,17 +174,20 @@ extension _LocalNotificationSchedulers on LocalNotificationService {
         schedules: schedules,
         schedule: (id, item) {
           final (entry, at) = item as (ManualEntry, DateTime);
-          final remainingMinutes =
-              entry.at!.difference(at).inMinutes.clamp(1, 525600);
+          final remainingMinutes = entry.at!
+              .difference(at)
+              .inMinutes
+              .clamp(1, 525600);
           return _zonedSchedule(
-              id: id,
-              channelId: LocalNotificationService.manualV3Channel,
-              title: entry.kind == 'exam' ? '考试提醒' : '待办提醒',
-              body: showDetails
-                  ? '${entry.title} · $remainingMinutes分钟后到时，请核对个人安排'
-                  : '有个人安排即将到时，请打开课业手记查看',
-              notifyAt: at,
-              payload: 'p:${entry.id}');
+            id: id,
+            channelId: LocalNotificationService.manualV3Channel,
+            title: entry.kind == 'exam' ? '考试提醒' : '待办提醒',
+            body: showDetails
+                ? '${entry.title} · $remainingMinutes分钟后到时，请核对个人安排'
+                : '有个人安排即将到时，请打开课业手记查看',
+            notifyAt: at,
+            payload: 'p:${entry.id}',
+          );
         },
       );
       lastScheduleOutcomes = [
@@ -192,7 +208,9 @@ extension _LocalNotificationSchedulers on LocalNotificationService {
       ];
     } catch (error) {
       lastWarning = NotificationSchedulePolicy.appendWarning(
-          lastWarning, '个人日程提醒批次未能完成：$error');
+        lastWarning,
+        '个人日程提醒批次未能完成：$error',
+      );
       lastScheduleOutcomes = [
         for (final (entry, at) in schedules)
           ReminderScheduleOutcome(
@@ -212,15 +230,14 @@ extension _LocalNotificationSchedulers on LocalNotificationService {
     }
   }
 
-  Future<bool> _showTestManualNotification({
-    Duration delay = Duration.zero,
-  }) =>
+  Future<bool> _showTestManualNotification({Duration delay = Duration.zero}) =>
       _runScheduleMutation(() async {
         _pendingManualTestTimer?.cancel();
         _pendingManualTestTimer = null;
         try {
           await _ensureReadyForScheduling(
-              LocalNotificationService.manualV3Channel);
+            LocalNotificationService.manualV3Channel,
+          );
           final health = await this.inspectHealth();
           final channelStatus = health.manualChannel?.status;
           if (health.notifications != true ||
@@ -278,48 +295,55 @@ extension _LocalNotificationSchedulers on LocalNotificationService {
       });
 
   Future<bool> _showTestNotification() => _runScheduleMutation(() async {
-        // Enqueue before initialization/health awaits so account/privacy cleanup
-        // also retires a test notification whose display request is still in flight.
-        try {
-          final targetChannel =
-              NotificationSchedulePolicy.normalizeDeadlineChannelId(
-                      activeDeadlineChannelId) ??
-                  LocalNotificationService.assignmentV3Channel;
-          await _ensureReadyForScheduling(targetChannel);
-          final health = await this.inspectHealth();
-          final channelStatus = health.assignmentChannel?.status;
-          if (health.notifications != true ||
-              (channelStatus != ReminderChannelStatus.enabled &&
-                  channelStatus != ReminderChannelStatus.unsupported)) {
-            return false;
-          }
-          await _plugin.show(
-              DailySummary.baseId + 8,
-              '课业手记测试通知',
-              '如果看到了这条通知，当前显示链路可用；不代表未来后台提醒一定送达。',
-              NotificationDetails(
-                  android: _audibleAndroidDetails(
-                channelId: targetChannel,
-                channelName:
-                    NotificationSchedulePolicy.channelNameForId(targetChannel),
-                ticker: '课业手记测试通知',
-              )),
-              payload: 't:notification-test');
-          return true;
-        } on PlatformException catch (error) {
-          debugPrint('[Notification] showTest: ${error.runtimeType}');
-          return false;
-        } on MissingPluginException catch (error) {
-          debugPrint('[Notification] showTest: ${error.runtimeType}');
-          return false;
-        } on StateError catch (error) {
-          debugPrint('[Notification] showTest: ${error.runtimeType}');
-          return false;
-        }
-      });
+    // Enqueue before initialization/health awaits so account/privacy cleanup
+    // also retires a test notification whose display request is still in flight.
+    try {
+      final targetChannel =
+          NotificationSchedulePolicy.normalizeDeadlineChannelId(
+            activeDeadlineChannelId,
+          ) ??
+          LocalNotificationService.assignmentV3Channel;
+      await _ensureReadyForScheduling(targetChannel);
+      final health = await this.inspectHealth();
+      final channelStatus = health.assignmentChannel?.status;
+      if (health.notifications != true ||
+          (channelStatus != ReminderChannelStatus.enabled &&
+              channelStatus != ReminderChannelStatus.unsupported)) {
+        return false;
+      }
+      await _plugin.show(
+        DailySummary.baseId + 8,
+        '课业手记测试通知',
+        '如果看到了这条通知，当前显示链路可用；不代表未来后台提醒一定送达。',
+        NotificationDetails(
+          android: _audibleAndroidDetails(
+            channelId: targetChannel,
+            channelName: NotificationSchedulePolicy.channelNameForId(
+              targetChannel,
+            ),
+            ticker: '课业手记测试通知',
+          ),
+        ),
+        payload: 't:notification-test',
+      );
+      return true;
+    } on PlatformException catch (error) {
+      debugPrint('[Notification] showTest: ${error.runtimeType}');
+      return false;
+    } on MissingPluginException catch (error) {
+      debugPrint('[Notification] showTest: ${error.runtimeType}');
+      return false;
+    } on StateError catch (error) {
+      debugPrint('[Notification] showTest: ${error.runtimeType}');
+      return false;
+    }
+  });
 
-  Future<void> _rescheduleSummary(List<Assignment> assignments,
-      PersonalWorkspace personal, DateTime? lastSync) async {
+  Future<void> _rescheduleSummary(
+    List<Assignment> assignments,
+    PersonalWorkspace personal,
+    DateTime? lastSync,
+  ) async {
     lastWarning = null;
     lastScheduleOutcomes = const [];
     await _ensurePluginInitialized();
@@ -336,8 +360,7 @@ extension _LocalNotificationSchedulers on LocalNotificationService {
       await _ensureAndroidChannel(LocalNotificationService.summaryV3Channel);
     }
     try {
-      final prefs = await SharedPreferences.getInstance();
-      final prior = _readSummaryEvidence(prefs);
+      final prior = await _ledger.readSummaryEvidence();
       final ids = await _replaceScheduleBatch(
         category: 'summary',
         belongs: (payload) => payload == 'd:summary',
@@ -345,21 +368,23 @@ extension _LocalNotificationSchedulers on LocalNotificationService {
         schedule: (id, item) {
           final notice = item as SummaryNotice;
           return _plugin.zonedSchedule(
-              id,
-              '今日课业摘要',
-              showDetails ? notice.body : '今日课业摘要已准备好，请打开课业手记查看',
-              tz.TZDateTime.from(notice.at, tz.local),
-              NotificationDetails(
-                  android: _audibleAndroidDetails(
+            id,
+            '今日课业摘要',
+            showDetails ? notice.body : '今日课业摘要已准备好，请打开课业手记查看',
+            tz.TZDateTime.from(notice.at, tz.local),
+            NotificationDetails(
+              android: _audibleAndroidDetails(
                 channelId: LocalNotificationService.summaryV3Channel,
                 channelName: '每日课业摘要',
                 channelDescription: '基于最近一次本机快照的课业摘要',
                 ticker: '今日课业摘要',
-              )),
-              androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
-              uiLocalNotificationDateInterpretation:
-                  UILocalNotificationDateInterpretation.absoluteTime,
-              payload: 'd:summary');
+              ),
+            ),
+            androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
+            uiLocalNotificationDateInterpretation:
+                UILocalNotificationDateInterpretation.absoluteTime,
+            payload: 'd:summary',
+          );
         },
       );
       final desiredKeys = <String>{
@@ -380,26 +405,26 @@ extension _LocalNotificationSchedulers on LocalNotificationService {
                   ? 'reminderDisabled'
                   : 'scheduleReplaced',
               observedAt: observedAt,
-              scheduledAt:
-                  DateTime.fromMillisecondsSinceEpoch(prev.scheduledAtMs),
+              scheduledAt: DateTime.fromMillisecondsSinceEpoch(
+                prev.scheduledAtMs,
+              ),
               notificationId: prev.notificationId,
               expectedPayload: 'd:summary',
               evidenceState: 'removed',
             ),
       ];
-      final currentRecords = [
+      final currentRecords = <SummaryScheduleEvidence>[
         for (var index = 0; index < desired.length; index++)
-          {
-            'logicalKey': 'summary:${desired[index].at.millisecondsSinceEpoch}',
-            'scheduledAtMs': desired[index].at.millisecondsSinceEpoch,
-            'notificationId': ids[index],
-          },
+          (
+            logicalKey: 'summary:${desired[index].at.millisecondsSinceEpoch}',
+            scheduledAtMs: desired[index].at.millisecondsSinceEpoch,
+            notificationId: ids[index],
+          ),
       ];
       if (currentRecords.isEmpty) {
-        await prefs.remove(LocalNotificationService._summaryEvidenceKey);
+        await _ledger.clearSummaryEvidence();
       } else {
-        await prefs.setString(LocalNotificationService._summaryEvidenceKey,
-            jsonEncode(currentRecords));
+        await _ledger.writeSummaryEvidence(currentRecords);
       }
       lastScheduleOutcomes = [
         ...cancellations,
@@ -418,7 +443,9 @@ extension _LocalNotificationSchedulers on LocalNotificationService {
       ];
     } catch (error) {
       lastWarning = NotificationSchedulePolicy.appendWarning(
-          lastWarning, '每日摘要提醒批次未能完成：$error');
+        lastWarning,
+        '每日摘要提醒批次未能完成：$error',
+      );
       lastScheduleOutcomes = [
         for (final notice in desired)
           ReminderScheduleOutcome(
@@ -446,8 +473,9 @@ extension _LocalNotificationSchedulers on LocalNotificationService {
     }
   }
 
-  Future<void> _initializeSafely(
-      {NotificationPayloadHandler? onPayload}) async {
+  Future<void> _initializeSafely({
+    NotificationPayloadHandler? onPayload,
+  }) async {
     try {
       await this.initialize(onPayload: onPayload);
     } catch (error) {
@@ -501,9 +529,10 @@ extension _LocalNotificationSchedulers on LocalNotificationService {
     tz.setLocalLocation(tz.getLocation('Asia/Shanghai'));
     const android = AndroidInitializationSettings('@drawable/app_icon');
     const ios = DarwinInitializationSettings(
-        requestAlertPermission: false,
-        requestBadgePermission: false,
-        requestSoundPermission: false);
+      requestAlertPermission: false,
+      requestBadgePermission: false,
+      requestSoundPermission: false,
+    );
     await _plugin.initialize(
       const InitializationSettings(android: android, iOS: ios),
       onDidReceiveNotificationResponse: _handleNotificationResponse,
@@ -538,8 +567,10 @@ extension _LocalNotificationSchedulers on LocalNotificationService {
           assignment: assignment,
           hidden: false,
           followed: true,
-          courseworkEntry:
-              CourseworkDeadline.entryFor(assignment, courseworkState),
+          courseworkEntry: CourseworkDeadline.entryFor(
+            assignment,
+            courseworkState,
+          ),
         );
         if (!snapshot.eligibleAt(now)) continue;
         final source = snapshot.deadlineSource;
@@ -570,8 +601,9 @@ extension _LocalNotificationSchedulers on LocalNotificationService {
       }
       final targetDeadlineChannel =
           NotificationSchedulePolicy.normalizeDeadlineChannelId(
-                  activeDeadlineChannelId) ??
-              LocalNotificationService.assignmentV3Channel;
+            activeDeadlineChannelId,
+          ) ??
+          LocalNotificationService.assignmentV3Channel;
       if (schedules.isNotEmpty) {
         await _ensureAndroidChannel(targetDeadlineChannel);
       }
@@ -594,7 +626,9 @@ extension _LocalNotificationSchedulers on LocalNotificationService {
     } catch (error) {
       lastDeadlineScheduleFailed = true;
       lastWarning = NotificationSchedulePolicy.appendWarning(
-          lastWarning, '提醒批次未能完整更新：$error；旧提醒已尽量保留，请重试');
+        lastWarning,
+        '提醒批次未能完整更新：$error；旧提醒已尽量保留，请重试',
+      );
     }
   }
 
@@ -615,8 +649,8 @@ extension _LocalNotificationSchedulers on LocalNotificationService {
       body: showDetails
           ? '${assignment.courseName} · ${assignment.title}，${LocalNotificationService.formatDeadlineRemainingText(remainingMinutes, examStart: assignment.isExam)}'
           : assignment.isExam
-              ? '有考试即将开考，请打开课业手记查看'
-              : '有作业即将截止，请打开课业手记查看',
+          ? '有考试即将开考，请打开课业手记查看'
+          : '有作业即将截止，请打开课业手记查看',
       notifyAt: notifyAt,
       payload:
           'a:studyassistant:///assignments/${Uri.encodeComponent(assignment.id)}',
@@ -628,8 +662,9 @@ extension _LocalNotificationSchedulers on LocalNotificationService {
     if (payload == null || payload.isEmpty) {
       return;
     }
-    final routePayload =
-        payload.startsWith('a:') ? payload.substring(2) : payload;
+    final routePayload = payload.startsWith('a:')
+        ? payload.substring(2)
+        : payload;
     final handler = _onPayload;
     if (handler == null) {
       _pendingPayload = routePayload;
@@ -704,7 +739,9 @@ extension _LocalNotificationSchedulers on LocalNotificationService {
           mode: AndroidScheduleMode.inexactAllowWhileIdle,
         );
         lastWarning = NotificationSchedulePolicy.appendWarning(
-            lastWarning, '精确提醒不可用，已改为系统允许的近似时间提醒');
+          lastWarning,
+          '精确提醒不可用，已改为系统允许的近似时间提醒',
+        );
       } else {
         rethrow;
       }

@@ -1,6 +1,6 @@
 import 'package:flutter/services.dart';
 
-import 'package:journal_core/journal_core.dart';
+import '../platform/generated/permissions_and_links.g.dart';
 
 enum AssignmentLaunchTarget {
   chaoxing,
@@ -15,44 +15,31 @@ enum AssignmentLaunchTarget {
 }
 
 class ExternalLinkService {
-  static const _channel = MethodChannel(PlatformChannels.externalLinks);
+  static final _api = ExternalLinksHostApi();
 
-  Future<bool> openUrl(String url) async {
-    return _open('openUrl', url);
-  }
+  Future<bool> openUrl(String url) => _open(() => _api.openUrl(url));
 
   /// A true result means the system accepted a browser launch. It gives no
   /// information about page loading, authentication, or homework submission.
-  Future<bool> openBrowser(String url) => _open('openBrowser', url);
+  Future<bool> openBrowser(String url) => _open(() => _api.openBrowser(url));
 
   /// A true result only means Android accepted the request to open a mail
   /// draft. It does not mean the message was generated or sent.
-  Future<bool> composeFeedbackEmail(String subject, String body) async {
-    try {
-      return await _channel.invokeMethod<bool>('composeFeedbackEmail', {
-            'subject': subject,
-            'body': body,
-          }) ??
-          false;
-    } on PlatformException {
-      return false;
-    } on MissingPluginException {
-      return false;
-    }
-  }
+  Future<bool> composeFeedbackEmail(String subject, String body) =>
+      _open(() => _api.composeFeedbackEmail(subject, body));
 
   /// The native bridge wraps the original signed URL in Chaoxing's verified
   /// public share-back scheme. This action never silently opens a browser.
   Future<AssignmentLaunchTarget> openAssignment(String url) async {
-    if (await _open('openChaoxingAssignment', url)) {
+    if (await _open(() => _api.openChaoxingAssignment(url))) {
       return AssignmentLaunchTarget.chaoxing;
     }
     return AssignmentLaunchTarget.unavailable;
   }
 
-  Future<bool> _open(String method, String url) async {
+  Future<bool> _open(Future<bool> Function() call) async {
     try {
-      return await _channel.invokeMethod<bool>(method, {'url': url}) ?? false;
+      return await call();
     } on PlatformException {
       return false;
     } on MissingPluginException {
@@ -60,20 +47,19 @@ class ExternalLinkService {
     }
   }
 
-  Future<Map<String, dynamic>> inspectApk(String filePath) async =>
-      Map<String, dynamic>.from(
-        await _channel.invokeMethod<Map<Object?, Object?>>('inspectApk', {
-              'filePath': filePath,
-            }) ??
-            {},
-      );
-
-  Future<bool> installApk(String filePath) async {
-    final opened = await _channel.invokeMethod<bool>('installApk', {
-      'filePath': filePath,
-    });
-    return opened ?? false;
+  Future<Map<String, dynamic>> inspectApk(String filePath) async {
+    final dto = await _api.inspectApk(filePath);
+    if (dto == null) return <String, dynamic>{};
+    return <String, dynamic>{
+      'compatible': dto.compatible,
+      'reason': dto.reason,
+      if (dto.applicationId != null) 'applicationId': dto.applicationId,
+      if (dto.versionCode != null) 'versionCode': dto.versionCode,
+      if (dto.versionName != null) 'versionName': dto.versionName,
+    };
   }
+
+  Future<bool> installApk(String filePath) => _api.installApk(filePath);
 
   /// Launches the native browser verification flow and returns the harvested
   /// cookie rows, or `null` if cancelled by the user.
@@ -82,15 +68,18 @@ class ExternalLinkService {
     required List<Map<String, String>> cookies,
     String? userAgent,
   }) async {
-    final rows = await _channel.invokeListMethod<dynamic>('verifySession', {
-      'url': url,
-      'userAgent': userAgent,
-      'cookies': cookies,
-    });
-    if (rows == null) return null;
-    return [
-      for (final row in rows)
-        if (row is Map) Map<String, Object?>.from(row),
+    final seeds = <VerificationCookieSeedDto>[
+      for (final entry in cookies)
+        if (entry['url'] != null && entry['value'] != null)
+          VerificationCookieSeedDto(url: entry['url']!, value: entry['value']!),
+    ];
+    final result = await _api.verifySession(url, seeds, userAgent);
+    if (result == null) return null;
+    return <Map<String, Object?>>[
+      for (final item in result.origins)
+        <String, Object?>{'url': item.url, 'cookies': item.cookies},
+      if (result.userAgent != null)
+        <String, Object?>{'userAgent': result.userAgent},
     ];
   }
 }

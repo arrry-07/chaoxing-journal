@@ -1,20 +1,20 @@
 {
   "schema_version": 1,
-  "baseline_stage": "P1-ui",
-  "assignment_store_fields_max": 156,
-  "assignment_store_lib_importers_max": 37,
-  "local_repository_lines_max": 3054,
-  "shared_preferences_lib_files_max": 14,
+  "baseline_stage": "P5-final",
+  "assignment_store_fields_max": 0,
+  "assignment_store_lib_importers_max": 0,
+  "local_repository_lines_max": 2989,
+  "shared_preferences_lib_files_max": 9,
   "shared_preferences_lib_files_allowlist": [
     "study_assistant-1.1.0/local_app/lib/src/demo/demo_memory_storage.dart"
   ],
   "prefs_reload_calls_min": 30,
   "prefs_reload_calls_max": 30,
-  "method_channel_ctors_max": 13,
-  "method_channel_invokes_max": 37,
+  "method_channel_ctors_max": 0,
+  "method_channel_invokes_max": 0,
   "mock_initial_values_calls_max": 101,
   "business_ui_mock_initial_values_calls_max": 0,
-  "business_ui_seed_raw_calls_max": 127,
+  "business_ui_seed_raw_calls_max": 29,
   "mock_initial_values_allowlist": [
     "study_assistant-1.1.0/local_app/test/guards/ui_design_system_guard_test.dart",
     "study_assistant-1.1.0/local_app/test/platform/backup_service_test.dart",
@@ -36,7 +36,7 @@
     "study_assistant-1.1.0/local_app/test/services/storage_capacity_benchmark_test.dart",
     "study_assistant-1.1.0/local_app/test/support/test_assembler.dart"
   ],
-  "silent_catch_underscore_max": 115,
+  "silent_catch_underscore_max": 78,
   "raw_from_environment_outside_config": 0,
   "snapshot_named_tests": 0,
   "ui_spacing_literals_max": 528,
@@ -46,6 +46,7 @@
     "strict_casts_enabled": true,
     "strict_inference_issues_max": 96,
     "pure_packages_strict_all": true,
-    "p0_experiment_pigeon_version": "30.0.0"
+    "p0_experiment_pigeon_version": "30.0.0",
+    "pigeon_version": "27.3.0"
   }
 }

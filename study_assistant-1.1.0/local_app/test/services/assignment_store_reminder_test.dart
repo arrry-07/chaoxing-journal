@@ -5,7 +5,6 @@ import 'dart:io';
 import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:journal_core/journal_core.dart';
-import 'package:study_assistant_mobile/src/services/app_log_recorder.dart';
 import 'package:study_assistant_mobile/src/services/local_notification_service.dart';
 import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
 import '../support/test_assembler.dart';
@@ -22,7 +21,7 @@ void main() {
       PathProviderPlatform.instance = _TestPathProvider(dir.path);
       addTearDown(() => PathProviderPlatform.instance = previousProvider);
 
-      final store = JournalTestHarness.createStore(
+      final store = JournalTestHarness.createControllers(
         sessionStore: _MemorySessionStore(account: 'student'),
         notificationService: _FailingScheduleService(),
         widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -48,7 +47,7 @@ void main() {
         expect(entry['level'], 'error');
         expect(
           entry['frames'],
-          contains(contains('assignment_store_reminders.dart:')),
+          contains(contains('reminder_controller.dart:')),
         );
       }
       expect(raw, isNot(contains('Synthetic course title')));
@@ -70,7 +69,7 @@ void main() {
 
       final bgRecorder = AppLogRecorder(background: true);
       final notificationService = _WarningAndUnmigratedNotificationService();
-      final store = JournalTestHarness.createStore(
+      final store = JournalTestHarness.createControllers(
         sessionStore: _MemorySessionStore(account: 'student'),
         notificationService: notificationService,
         widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -107,7 +106,7 @@ void main() {
     () async {
       TestStorageSeeder.empty();
       final notificationService = _RecordingNotificationService();
-      final store = JournalTestHarness.createStore(
+      final store = JournalTestHarness.createControllers(
         sessionStore: _MemorySessionStore(account: 'student'),
         notificationService: notificationService,
         widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -115,12 +114,12 @@ void main() {
       addTearDown(store.dispose);
       store.replaceAssignmentsForTest([_assignment(id: 'work-1')]);
 
-      await store.saveReminderRule([30, 1440, 30, 5]);
+      await store.reminders.saveReminderRule([30, 1440, 30, 5]);
 
-      expect(store.reminderOffsetsMinutes, [1440, 30, 5]);
+      expect(store.reminders.reminderOffsetsMinutes, [1440, 30, 5]);
       expect(notificationService.lastOffsets, [1440, 30, 5]);
 
-      final restored = JournalTestHarness.createStore(
+      final restored = JournalTestHarness.createControllers(
         sessionStore: _MemorySessionStore(account: 'student'),
         notificationService: _RecordingNotificationService(),
         widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -128,7 +127,7 @@ void main() {
       addTearDown(restored.dispose);
       await restored.restoreSession();
 
-      expect(restored.reminderOffsetsMinutes, [1440, 30, 5]);
+      expect(restored.reminders.reminderOffsetsMinutes, [1440, 30, 5]);
     },
   );
 
@@ -137,22 +136,23 @@ void main() {
     () async {
       TestStorageSeeder.empty();
       final notificationService = _RecordingNotificationService();
-      final store = JournalTestHarness.createStore(
+      final assembly = JournalTestHarness.assembleControllers(
         sessionStore: _MemorySessionStore(account: 'student'),
         notificationService: notificationService,
         widgetSnapshotService: FakeWidgetSnapshotService(),
       );
+      final store = assembly.controllers;
       addTearDown(store.dispose);
       await store.restoreSession();
       final pending = _assignment(id: 'cx:work:1:2:rem1');
-      await store.repository.mergeAndSave([pending], completeSync: true);
+      await assembly.repository.mergeAndSave([pending], completeSync: true);
       await store.refreshAssignments();
 
       expect(notificationService.lastScheduledIds, [pending.id]);
-      expect(await store.setLocallyCompleted(pending, true), isTrue);
+      expect(await store.home.setLocallyCompleted(pending, true), isTrue);
       expect(notificationService.lastScheduledIds, isEmpty);
 
-      expect(await store.setLocallyCompleted(pending, false), isTrue);
+      expect(await store.home.setLocallyCompleted(pending, false), isTrue);
       expect(notificationService.lastScheduledIds, [pending.id]);
     },
   );
@@ -162,7 +162,7 @@ void main() {
     () async {
       TestStorageSeeder.empty();
       final notificationService = _RecordingNotificationService();
-      final freshStore = JournalTestHarness.createStore(
+      final freshStore = JournalTestHarness.createControllers(
         sessionStore: _MemorySessionStore(account: 'student'),
         notificationService: notificationService,
         widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -170,22 +170,22 @@ void main() {
       addTearDown(freshStore.dispose);
       await freshStore.restoreSession();
       expect(
-        freshStore.reminderOffsetsMinutes,
+        freshStore.reminders.reminderOffsetsMinutes,
         ReminderFrequencyPreset.recommended.offsetsMinutes,
       );
 
       // Existing legacy default [1440, 180, 30] must remain untouched across restore.
-      TestStorageSeeder.seedRaw({
-        'reminder_offsets_minutes': ['1440', '180', '30'],
-      });
-      final legacyStore = JournalTestHarness.createStore(
+      await TestStorageSeeder.seedThroughRepositories(
+        reminderOffsetsMinutes: const [1440, 180, 30],
+      );
+      final legacyStore = JournalTestHarness.createControllers(
         sessionStore: _MemorySessionStore(account: 'student'),
         notificationService: _RecordingNotificationService(),
         widgetSnapshotService: FakeWidgetSnapshotService(),
       );
       addTearDown(legacyStore.dispose);
       await legacyStore.restoreSession();
-      expect(legacyStore.reminderOffsetsMinutes, [1440, 180, 30]);
+      expect(legacyStore.reminders.reminderOffsetsMinutes, [1440, 180, 30]);
     },
   );
 }

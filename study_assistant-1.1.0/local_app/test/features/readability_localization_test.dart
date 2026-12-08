@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:study_assistant_mobile/src/local/local_assignment_repository.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
@@ -13,13 +14,11 @@ import 'package:study_assistant_mobile/src/features/profile_screen.dart';
 import 'package:study_assistant_mobile/src/features/widgets/assignment_card.dart';
 import 'package:study_assistant_mobile/src/features/widgets/home_timeline_list.dart';
 import 'package:study_assistant_mobile/src/features/widgets/update_dialog.dart';
-import 'package:study_assistant_mobile/src/services/app_update_controller.dart';
-import 'package:study_assistant_mobile/src/services/assignment_store.dart';
 import '../support/test_assembler.dart';
 
-Future<AssignmentStore> _buildStore(DateTime now) async {
+Future<JournalControllers> _buildStore(DateTime now) async {
   TestStorageSeeder.autoSyncDisabled();
-  final store = JournalTestHarness.createStore(
+  final store = JournalTestHarness.createControllers(
     sessionStore: FakeSecureSessionStore(
       account: 'student-v1830',
       password: 'secret',
@@ -30,7 +29,7 @@ Future<AssignmentStore> _buildStore(DateTime now) async {
     clock: () => now,
   );
   await store.restoreSession();
-  await store.repository.mergeAndSave([
+  await (store.accountSessionRepository as LocalAssignmentRepository).mergeAndSave([
     Assignment(
       id: 'cx:work:1:2:today',
       courseName: '软件工程',
@@ -87,10 +86,11 @@ void main() {
       addTearDown(store.dispose);
 
       await tester.pumpWidget(
-        MaterialApp(
-          theme: StudyAssistantTheme.light,
-          home: Scaffold(
-            body: AssignmentListScreen(store: store, clock: () => now),
+        JournalScope(
+          data: store,
+          child: MaterialApp(
+            theme: StudyAssistantTheme.light,
+            home: Scaffold(body: AssignmentListScreen(clock: () => now)),
           ),
         ),
       );
@@ -134,14 +134,17 @@ void main() {
         lastSyncedAt: now,
       );
       await tester.pumpWidget(
-        MaterialApp(
-          theme: StudyAssistantTheme.light,
-          home: Scaffold(
-            body: AssignmentCard(
-              assignment: todayItem,
-              now: now,
-              showFullDeadline: true,
-              onTap: () {},
+        JournalScope(
+          data: store,
+          child: MaterialApp(
+            theme: StudyAssistantTheme.light,
+            home: Scaffold(
+              body: AssignmentCard(
+                assignment: todayItem,
+                now: now,
+                showFullDeadline: true,
+                onTap: () {},
+              ),
             ),
           ),
         ),
@@ -164,19 +167,21 @@ void main() {
         tester.view.physicalSize = size;
         addTearDown(tester.view.reset);
         await tester.pumpWidget(
-          MaterialApp(
-            theme: StudyAssistantTheme.light,
-            builder: (context, child) => MediaQuery(
-              data: MediaQuery.of(
-                context,
-              ).copyWith(textScaler: TextScaler.linear(scale)),
-              child: child!,
-            ),
-            home: Scaffold(
-              body: AssignmentDetailScreen(
-                store: store,
-                assignmentId: 'cx:work:1:2:today',
-                clock: () => now,
+          JournalScope(
+            data: store,
+            child: MaterialApp(
+              theme: StudyAssistantTheme.light,
+              builder: (context, child) => MediaQuery(
+                data: MediaQuery.of(
+                  context,
+                ).copyWith(textScaler: TextScaler.linear(scale)),
+                child: child!,
+              ),
+              home: Scaffold(
+                body: AssignmentDetailScreen(
+                  assignmentId: 'cx:work:1:2:today',
+                  clock: () => now,
+                ),
               ),
             ),
           ),
@@ -231,12 +236,14 @@ void main() {
       final store = await _buildStore(now);
       addTearDown(store.dispose);
 
-      final updates = AppUpdateController(service: FakeAppUpdateService());
+      final updates = createLocalAppUpdateController(
+        service: FakeAppUpdateService(),
+      );
       addTearDown(updates.dispose);
 
       await tester.pumpWidget(
         StudyAssistantApp(
-          assignmentStore: store,
+          scope: store,
           notificationService: FakeNotificationService(),
           updateController: updates,
           clock: () => now,
@@ -324,7 +331,7 @@ void main() {
     'M3 Gate 1: AssignmentChangesScreen deadline adjustment uses ochre instead of berry',
     (tester) async {
       TestStorageSeeder.empty();
-      final store = JournalTestHarness.createStore(
+      final store = JournalTestHarness.createControllers(
         sessionStore: FakeSecureSessionStore(
           account: 'student-v1830',
           password: 'secret',
@@ -337,9 +344,12 @@ void main() {
       await store.restoreSession();
 
       await tester.pumpWidget(
-        MaterialApp(
-          theme: StudyAssistantTheme.light,
-          home: AssignmentChangesScreen(store: store),
+        JournalScope(
+          data: store,
+          child: MaterialApp(
+            theme: StudyAssistantTheme.light,
+            home: AssignmentChangesScreen(),
+          ),
         ),
       );
       await tester.pumpAndSettle();

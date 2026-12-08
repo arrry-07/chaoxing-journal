@@ -6,12 +6,10 @@ import 'package:study_assistant_mobile/src/app/app_shell.dart';
 import 'package:study_assistant_mobile/src/app/journal.dart';
 import 'package:study_assistant_mobile/src/local/local_assignment_repository.dart';
 import 'package:flutter/foundation.dart';
-import 'package:flutter/services.dart';
 import 'package:study_assistant_mobile/src/services/interaction_feedback_service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:study_assistant_mobile/src/features/assignment_list_screen.dart';
 import 'package:study_assistant_mobile/src/features/display_settings_screen.dart';
-import 'package:study_assistant_mobile/src/services/assignment_store.dart';
 import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
 import 'package:study_assistant_mobile/src/services/local_notification_service.dart';
 import 'package:study_assistant_mobile/src/services/widget_snapshot_service.dart';
@@ -24,6 +22,7 @@ import 'package:study_assistant_mobile/src/features/widgets/appearance_controls.
 
 import '../fixtures/painted_switch_track.dart';
 
+import '../support/pigeon_test_helper.dart';
 import '../support/test_assembler.dart';
 
 class _Widgets extends WidgetSnapshotService {
@@ -43,7 +42,7 @@ class _BlockedJournal extends LocalAssignmentRepository {
   Future<List<Assignment>> loadJournal() => read.future;
 }
 
-AssignmentStore store() => JournalTestHarness.createStore(
+JournalControllers store() => JournalTestHarness.createControllers(
   sessionStore: SecureSessionStore(),
   notificationService: LocalNotificationService(),
   widgetSnapshotService: _Widgets(),
@@ -61,15 +60,18 @@ void main() {
     addTearDown(s.dispose);
     for (final theme in [StudyAssistantTheme.light, StudyAssistantTheme.dark]) {
       await t.pumpWidget(
-        MaterialApp(
-          theme: theme,
-          builder: (context, child) => MediaQuery(
-            data: MediaQuery.of(
-              context,
-            ).copyWith(textScaler: const TextScaler.linear(1.3)),
-            child: child!,
+        JournalScope(
+          data: s,
+          child: MaterialApp(
+            theme: theme,
+            builder: (context, child) => MediaQuery(
+              data: MediaQuery.of(
+                context,
+              ).copyWith(textScaler: const TextScaler.linear(1.3)),
+              child: child!,
+            ),
+            home: DisplaySettingsScreen(),
           ),
-          home: DisplaySettingsScreen(store: s),
         ),
       );
       final buddy = find.byKey(const ValueKey('display-pixel-buddy-mode'));
@@ -144,18 +146,23 @@ void main() {
     addTearDown(s.dispose);
     for (final theme in [StudyAssistantTheme.light, StudyAssistantTheme.dark]) {
       await t.pumpWidget(
-        MaterialApp(
-          theme: theme,
-          builder: (context, child) => MediaQuery(
-            data: MediaQuery.of(
-              context,
-            ).copyWith(textScaler: const TextScaler.linear(1.3)),
-            child: child!,
-          ),
-          home: Scaffold(
-            body: ListView(
-              padding: const EdgeInsets.all(16),
-              children: [AppearanceControls(store: s, onMore: () {})],
+        JournalScope(
+          data: s,
+          child: MaterialApp(
+            theme: theme,
+            builder: (context, child) => MediaQuery(
+              data: MediaQuery.of(
+                context,
+              ).copyWith(textScaler: const TextScaler.linear(1.3)),
+              child: child!,
+            ),
+            home: Scaffold(
+              body: ListView(
+                padding: const EdgeInsets.all(16),
+                children: [
+                  AppearanceControls(display: s.display, onMore: () {}),
+                ],
+              ),
             ),
           ),
         ),
@@ -254,11 +261,19 @@ void main() {
       TestStorageSeeder.empty();
       final s = store();
       addTearDown(s.dispose);
-      final widgets = s.widgetSnapshotService as _Widgets;
-      expect(s.display.clawdVisibility, ClawdVisibilityMode.allPrimaryTabs);
-      expect(s.display.showPixelBuddy, isTrue);
+      final widgets = s.reminderController.widgetSnapshotService as _Widgets;
+      expect(
+        s.display.display.clawdVisibility,
+        ClawdVisibilityMode.allPrimaryTabs,
+      );
+      expect(s.display.display.showPixelBuddy, isTrue);
 
-      await t.pumpWidget(MaterialApp(home: DisplaySettingsScreen(store: s)));
+      await t.pumpWidget(
+        JournalScope(
+          data: s,
+          child: MaterialApp(home: DisplaySettingsScreen()),
+        ),
+      );
       final tile = find.byKey(const ValueKey('display-pixel-buddy-mode'));
       expect(tile, findsOneWidget);
       expect(find.text('像素伙伴 Clawd'), findsOneWidget);
@@ -269,17 +284,17 @@ void main() {
       await t.pumpAndSettle();
       await t.tap(find.text('仅首页'));
       await t.pumpAndSettle();
-      expect(s.display.clawdVisibility, ClawdVisibilityMode.homeOnly);
-      expect(s.display.showPixelBuddy, isTrue);
-      expect(s.display.showClawdOnSecondaryTabs, isFalse);
+      expect(s.display.display.clawdVisibility, ClawdVisibilityMode.homeOnly);
+      expect(s.display.display.showPixelBuddy, isTrue);
+      expect(s.display.display.showClawdOnSecondaryTabs, isFalse);
       expect(widgets.saves, 0);
 
       await t.tap(tile);
       await t.pumpAndSettle();
       await t.tap(find.text('关闭'));
       await t.pumpAndSettle();
-      expect(s.display.clawdVisibility, ClawdVisibilityMode.off);
-      expect(s.display.showPixelBuddy, isFalse);
+      expect(s.display.display.clawdVisibility, ClawdVisibilityMode.off);
+      expect(s.display.display.showPixelBuddy, isFalse);
       expect(widgets.saves, 0);
 
       final prefs = await SharedPreferences.getInstance();
@@ -294,9 +309,12 @@ void main() {
       await t.pumpAndSettle();
       await t.tap(find.text('全部主页面'));
       await t.pumpAndSettle();
-      expect(s.display.clawdVisibility, ClawdVisibilityMode.allPrimaryTabs);
-      expect(s.display.showPixelBuddy, isTrue);
-      expect(s.display.showClawdOnSecondaryTabs, isTrue);
+      expect(
+        s.display.display.clawdVisibility,
+        ClawdVisibilityMode.allPrimaryTabs,
+      );
+      expect(s.display.display.showPixelBuddy, isTrue);
+      expect(s.display.display.showClawdOnSecondaryTabs, isTrue);
       expect(widgets.saves, 0);
     },
   );
@@ -305,7 +323,7 @@ void main() {
     TestStorageSeeder.empty();
     final repository = _BlockedJournal();
     final widgets = _Widgets();
-    final s = JournalTestHarness.createStore(
+    final s = JournalTestHarness.createControllers(
       sessionStore: SecureSessionStore(),
       notificationService: LocalNotificationService(),
       widgetSnapshotService: widgets,
@@ -314,11 +332,13 @@ void main() {
     addTearDown(s.dispose);
     final sync = s.refreshAssignments();
     await Future<void>.delayed(Duration.zero);
-    expect(s.isLoading, isTrue);
+    expect(s.session.isLoading, isTrue);
     final seen = <JournalThemeMode>[];
-    s.addListener(() => seen.add(s.display.themeMode));
-    final saved = s.saveDisplay(
-      s.display.copyWith(themeMode: JournalThemeMode.dark),
+    s.display.displayListenable.addListener(
+      () => seen.add(s.display.display.themeMode),
+    );
+    final saved = s.display.saveDisplay(
+      s.display.display.copyWith(themeMode: JournalThemeMode.dark),
     );
     try {
       expect(seen, [JournalThemeMode.dark]);
@@ -338,15 +358,13 @@ void main() {
     addTearDown(InteractionFeedback.debugReset);
     debugDefaultTargetPlatformOverride = TargetPlatform.android;
     try {
-      final messenger = t.binding.defaultBinaryMessenger;
-      const sound = MethodChannel('study_assistant/interaction_sound');
       final feedback = <Map<dynamic, dynamic>>[];
-      messenger.setMockMethodCallHandler(sound, (call) async {
-        expect(call.method, 'feedback');
-        feedback.add(call.arguments as Map);
+      PigeonMockRegistry.mockInteractionSound((method, args) {
+        expect(method, 'feedback');
+        feedback.add({'kind': args[0], 'sound': args[1], 'haptics': args[2]});
         return null;
       });
-      addTearDown(() => messenger.setMockMethodCallHandler(sound, null));
+      addTearDown(() => PigeonMockRegistry.mockInteractionSound(null));
 
       InteractionFeedback.trigger(
         const DisplayPreferences(hapticsEnabled: false),
@@ -376,14 +394,14 @@ void main() {
       addTearDown(InteractionFeedback.debugReset);
       debugDefaultTargetPlatformOverride = TargetPlatform.android;
       try {
-        final messenger = t.binding.defaultBinaryMessenger;
-        const sound = MethodChannel('study_assistant/interaction_sound');
         final calls = <String>[];
-        messenger.setMockMethodCallHandler(sound, (call) async {
-          calls.add((call.arguments as Map)['kind'] as String);
+        PigeonMockRegistry.mockInteractionSound((method, args) {
+          if (method == 'feedback' && args[0] is String) {
+            calls.add(args[0]! as String);
+          }
           return null;
         });
-        addTearDown(() => messenger.setMockMethodCallHandler(sound, null));
+        addTearDown(() => PigeonMockRegistry.mockInteractionSound(null));
 
         var clock = DateTime(2026, 11, 21, 18, 0, 0);
         InteractionFeedback.now = () => clock;
@@ -420,14 +438,14 @@ void main() {
       addTearDown(InteractionFeedback.debugReset);
       debugDefaultTargetPlatformOverride = TargetPlatform.android;
       try {
-        final messenger = t.binding.defaultBinaryMessenger;
-        const sound = MethodChannel('study_assistant/interaction_sound');
         final calls = <String>[];
-        messenger.setMockMethodCallHandler(sound, (call) async {
-          calls.add((call.arguments as Map)['kind'] as String);
+        PigeonMockRegistry.mockInteractionSound((method, args) {
+          if (method == 'feedback' && args[0] is String) {
+            calls.add(args[0]! as String);
+          }
           return null;
         });
-        addTearDown(() => messenger.setMockMethodCallHandler(sound, null));
+        addTearDown(() => PigeonMockRegistry.mockInteractionSound(null));
 
         const prefs = DisplayPreferences();
         const base = SyncReport(phase: SyncPhase.idle);
@@ -629,11 +647,16 @@ void main() {
       TestStorageSeeder.empty();
       final s = store();
       addTearDown(s.dispose);
-      await t.pumpWidget(MaterialApp(home: DisplaySettingsScreen(store: s)));
+      await t.pumpWidget(
+        JournalScope(
+          data: s,
+          child: MaterialApp(home: DisplaySettingsScreen()),
+        ),
+      );
       await t.ensureVisible(find.text('紧凑密度'));
       await t.tap(find.text('紧凑密度'));
       await t.pumpAndSettle();
-      expect(s.display.compact, true);
+      expect(s.display.display.compact, true);
       expect(
         find.byKey(const ValueKey('compact-density-preview')),
         findsOneWidget,
@@ -646,11 +669,17 @@ void main() {
         ).compact,
         true,
       );
-      final widgets = s.widgetSnapshotService as _Widgets;
+      final widgets = s.reminderController.widgetSnapshotService as _Widgets;
       expect(widgets.saves, 0);
-      await s.saveDisplay(s.display.copyWith(widgetRange: WidgetRange.week));
-      await s.saveDisplay(s.display.copyWith(soundEnabled: false));
-      await s.saveDisplay(s.display.copyWith(hapticsEnabled: false));
+      await s.display.saveDisplay(
+        s.display.display.copyWith(widgetRange: WidgetRange.week),
+      );
+      await s.display.saveDisplay(
+        s.display.display.copyWith(soundEnabled: false),
+      );
+      await s.display.saveDisplay(
+        s.display.display.copyWith(hapticsEnabled: false),
+      );
       expect(widgets.saves, 1);
       expect(widgets.items, isEmpty);
       expect(widgets.lastSavedAuthenticated, isFalse);
@@ -666,7 +695,7 @@ void main() {
     'course filter uses class identity and preserves stored assignments',
     (t) async {
       TestStorageSeeder.autoSyncDisabled();
-      final s = JournalTestHarness.createStore(
+      final s = JournalTestHarness.createControllers(
         sessionStore: FakeSecureSessionStore(account: 'synthetic-filter'),
         notificationService: LocalNotificationService(),
         widgetSnapshotService: _Widgets(),
@@ -687,8 +716,9 @@ void main() {
           ),
       ]);
       await t.pumpWidget(
-        MaterialApp(
-          home: Scaffold(body: AssignmentListScreen(store: s)),
+        JournalScope(
+          data: s,
+          child: MaterialApp(home: Scaffold(body: AssignmentListScreen())),
         ),
       );
       await t.tap(find.text('搜索与筛选'));
@@ -703,8 +733,8 @@ void main() {
       await t.pumpAndSettle();
       expect(find.text('作业1'), findsNothing);
       expect(find.text('作业2'), findsOneWidget);
-      expect(s.assignments.length, 2);
-      expect(s.follows('1:1'), true);
+      expect(s.home.assignments.length, 2);
+      expect(s.home.follows('1:1'), true);
     },
   );
   testWidgets('compact countdown stays readable at 320 width and double text', (
@@ -969,12 +999,15 @@ void main() {
     addTearDown(t.view.reset);
     final s = store();
     addTearDown(s.dispose);
-    expect(s.display.fontChoice, FontChoice.wenkai);
+    expect(s.display.display.fontChoice, FontChoice.wenkai);
 
     await t.pumpWidget(
-      MaterialApp(
-        theme: StudyAssistantTheme.light,
-        home: DisplaySettingsScreen(store: s),
+      JournalScope(
+        data: s,
+        child: MaterialApp(
+          theme: StudyAssistantTheme.light,
+          home: DisplaySettingsScreen(),
+        ),
       ),
     );
     await t.pumpAndSettle();
@@ -1017,7 +1050,7 @@ void main() {
     await t.ensureVisible(systemTile);
     await t.tap(systemTile);
     await t.pumpAndSettle();
-    expect(s.display.fontChoice, FontChoice.system);
+    expect(s.display.display.fontChoice, FontChoice.system);
     expect(fontTile(FontChoice.system).getSemanticsData().label, '系统字体');
     expect(
       fontTile(FontChoice.system).flagsCollection.isSelected,
@@ -1038,7 +1071,7 @@ void main() {
 
     await t.tap(find.byKey(const ValueKey('display-font-wenkai')));
     await t.pumpAndSettle();
-    expect(s.display.fontChoice, FontChoice.wenkai);
+    expect(s.display.display.fontChoice, FontChoice.wenkai);
     expect(
       DisplayPreferences.decode(
         prefs.getString('display_preferences_v1'),

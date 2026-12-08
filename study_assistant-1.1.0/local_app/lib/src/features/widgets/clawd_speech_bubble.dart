@@ -4,7 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../../app/journal.dart';
 import '../../app/journal_motion.dart';
-import '../../services/clawd_companion_controller.dart';
+import '../../app/clawd_companion_controller.dart';
 
 enum ClawdBubblePointerDirection { up, down, left }
 

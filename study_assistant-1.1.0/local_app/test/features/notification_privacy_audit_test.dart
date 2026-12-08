@@ -1,5 +1,3 @@
-import 'dart:convert';
-
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
@@ -11,9 +9,9 @@ import 'package:study_assistant_mobile/main.dart';
 import 'package:study_assistant_mobile/src/platform/campus_credential_store.dart';
 import 'package:chaoxing_client/chaoxing_client.dart';
 import 'package:journal_core/journal_core.dart';
-import 'package:study_assistant_mobile/src/services/campus_store.dart';
 import 'package:study_assistant_mobile/src/services/local_notification_service.dart';
 import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
+import '../support/pigeon_test_helper.dart';
 import '../support/test_assembler.dart';
 
 class _Session extends SecureSessionStore {
@@ -94,32 +92,31 @@ void main() {
   const notifications = MethodChannel(
     'dexterous.com/flutter/local_notifications',
   );
-  const permissions = MethodChannel('study_assistant/permissions');
 
   setUp(() {
     debugDefaultTargetPlatformOverride = TargetPlatform.android;
     FlutterLocalNotificationsPlatform.instance =
         AndroidFlutterLocalNotificationsPlugin();
     TestStorageSeeder.empty();
-    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(permissions, (call) async {
-          if (call.method == 'getAndroidSdkInt') return 35;
-          return true;
-        });
+    PigeonMockRegistry.mockPermissions((method, _) {
+      if (method == 'getAndroidSdkInt') return 35;
+      return true;
+    });
   });
 
   tearDown(() {
     debugDefaultTargetPlatformOverride = null;
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(notifications, null);
-    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(permissions, null);
+    PigeonMockRegistry.mockPermissions(null);
   });
 
   test(
     'account switch cancels delivered legacy private notifications',
     () async {
-      TestStorageSeeder.seedRaw({'notification_details_v1': true});
+      await TestStorageSeeder.seedThroughRepositories(
+        showNotificationDetails: true,
+      );
       final active = <Map<String, Object?>>[
         {
           'id': 730001,
@@ -156,7 +153,7 @@ void main() {
             }
           });
 
-      final store = JournalTestHarness.createStore(
+      final store = JournalTestHarness.createControllers(
         sessionStore: _Session(),
         notificationService: LocalNotificationService(),
         widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -165,13 +162,13 @@ void main() {
       addTearDown(store.dispose);
 
       await store.restoreSession();
-      await store.loginChaoxing(
+      await store.session.loginChaoxing(
         account: 'B',
         password: 'dummy',
         agreementAccepted: true,
       );
 
-      expect(store.account, 'B');
+      expect(store.session.account, 'B');
       expect(cancelled, contains(730001));
       expect(active, isEmpty);
     },
@@ -180,7 +177,9 @@ void main() {
   test(
     'active notification read failure keeps the old account selected',
     () async {
-      TestStorageSeeder.seedRaw({'notification_details_v1': true});
+      await TestStorageSeeder.seedThroughRepositories(
+        showNotificationDetails: true,
+      );
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
           .setMockMethodCallHandler(notifications, (call) async {
             switch (call.method) {
@@ -197,7 +196,7 @@ void main() {
             }
           });
       final session = _Session();
-      final store = JournalTestHarness.createStore(
+      final store = JournalTestHarness.createControllers(
         sessionStore: session,
         notificationService: LocalNotificationService(),
         widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -206,23 +205,25 @@ void main() {
       addTearDown(store.dispose);
 
       await store.restoreSession();
-      await store.loginChaoxing(
+      await store.session.loginChaoxing(
         account: 'B',
         password: 'dummy',
         agreementAccepted: true,
       );
 
-      expect(store.account, 'A');
+      expect(store.session.account, 'A');
       expect(session.account, 'A');
-      expect(store.notificationPrivacyPending, isTrue);
-      expect(store.error, contains('系统通知状态读取失败'));
+      expect(store.reminders.notificationPrivacyPending, isTrue);
+      expect(store.session.error, contains('系统通知状态读取失败'));
     },
   );
 
   test(
     'first login also clears private notifications left from an old session',
     () async {
-      TestStorageSeeder.seedRaw({'notification_details_v1': true});
+      await TestStorageSeeder.seedThroughRepositories(
+        showNotificationDetails: true,
+      );
       final active = <Map<String, Object?>>[
         {
           'id': 730002,
@@ -253,7 +254,7 @@ void main() {
             }
           });
       final session = _Session()..account = null;
-      final store = JournalTestHarness.createStore(
+      final store = JournalTestHarness.createControllers(
         sessionStore: session,
         notificationService: LocalNotificationService(),
         widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -262,13 +263,13 @@ void main() {
       addTearDown(store.dispose);
 
       await store.restoreSession();
-      await store.loginChaoxing(
+      await store.session.loginChaoxing(
         account: 'B',
         password: 'dummy',
         agreementAccepted: true,
       );
 
-      expect(store.account, 'B');
+      expect(store.session.account, 'B');
       expect(session.account, 'B');
       expect(cancelled, contains(730002));
       expect(active, isEmpty);
@@ -278,7 +279,9 @@ void main() {
   test(
     'logout performs full privacy cleanup when details are enabled',
     () async {
-      TestStorageSeeder.seedRaw({'notification_details_v1': true});
+      await TestStorageSeeder.seedThroughRepositories(
+        showNotificationDetails: true,
+      );
       final active = <Map<String, Object?>>[
         {
           'id': 730003,
@@ -315,7 +318,7 @@ void main() {
             }
           });
       final service = LocalNotificationService()..showDetails = true;
-      final store = JournalTestHarness.createStore(
+      final store = JournalTestHarness.createControllers(
         sessionStore: _Session(),
         notificationService: service,
         widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -324,9 +327,9 @@ void main() {
       addTearDown(store.dispose);
 
       await store.restoreSession();
-      await store.logout();
+      await store.session.logout();
 
-      expect(store.isAuthenticated, isFalse);
+      expect(store.session.isAuthenticated, isFalse);
       expect(service.showDetails, isTrue);
       expect(cancelled, containsAll([730003, 1900000008]));
       expect(active, isEmpty);
@@ -338,9 +341,11 @@ void main() {
   test(
     'logout performs full privacy cleanup when details are hidden',
     () async {
-      TestStorageSeeder.seedRaw({'notification_details_v1': false});
+      await TestStorageSeeder.seedThroughRepositories(
+        showNotificationDetails: false,
+      );
       final notifications = _RecordingNotifications();
-      final store = JournalTestHarness.createStore(
+      final store = JournalTestHarness.createControllers(
         sessionStore: _Session(),
         notificationService: notifications,
         widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -350,19 +355,21 @@ void main() {
 
       await store.restoreSession();
       notifications.privateCleanupCalls = 0;
-      await store.logout();
+      await store.session.logout();
 
-      expect(store.isAuthenticated, isFalse);
+      expect(store.session.isAuthenticated, isFalse);
       expect(notifications.showDetails, isFalse);
       expect(notifications.privateCleanupCalls, 1);
     },
   );
 
   test('same-account reauthentication preserves existing reminders', () async {
-    TestStorageSeeder.seedRaw({'notification_details_v1': true});
+    await TestStorageSeeder.seedThroughRepositories(
+      showNotificationDetails: true,
+    );
     final notifications = _RecordingNotifications()..showDetails = true;
     final session = _Session();
-    final store = JournalTestHarness.createStore(
+    final store = JournalTestHarness.createControllers(
       sessionStore: session,
       notificationService: notifications,
       widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -371,13 +378,13 @@ void main() {
     addTearDown(store.dispose);
 
     await store.restoreSession();
-    await store.loginChaoxing(
+    await store.session.loginChaoxing(
       account: 'A',
       password: 'dummy',
       agreementAccepted: true,
     );
 
-    expect(store.account, 'A');
+    expect(store.session.account, 'A');
     expect(session.account, 'A');
     expect(notifications.privateCleanupCalls, 0);
   });
@@ -385,12 +392,14 @@ void main() {
   test(
     'cleanup failure blocks account replacement and remains retryable',
     () async {
-      TestStorageSeeder.seedRaw({'notification_details_v1': true});
+      await TestStorageSeeder.seedThroughRepositories(
+        showNotificationDetails: true,
+      );
       final notifications = _RecordingNotifications()
         ..showDetails = true
         ..failCleanup = true;
       final session = _Session();
-      final store = JournalTestHarness.createStore(
+      final store = JournalTestHarness.createControllers(
         sessionStore: session,
         notificationService: notifications,
         widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -399,16 +408,16 @@ void main() {
       addTearDown(store.dispose);
 
       await store.restoreSession();
-      await store.loginChaoxing(
+      await store.session.loginChaoxing(
         account: 'B',
         password: 'dummy',
         agreementAccepted: true,
       );
 
-      expect(store.account, 'A');
+      expect(store.session.account, 'A');
       expect(session.account, 'A');
-      expect(store.error, contains('synthetic cleanup failure'));
-      expect(store.notificationPrivacyPending, isTrue);
+      expect(store.session.error, contains('synthetic cleanup failure'));
+      expect(store.reminders.notificationPrivacyPending, isTrue);
       final prefs = await SharedPreferences.getInstance();
       expect(prefs.getBool('notification_privacy_cleanup_pending_v1'), isTrue);
     },
@@ -417,12 +426,14 @@ void main() {
   test(
     'logout completes after cleanup failure and retries after restart',
     () async {
-      TestStorageSeeder.seedRaw({'notification_details_v1': true});
+      await TestStorageSeeder.seedThroughRepositories(
+        showNotificationDetails: true,
+      );
       final session = _Session();
       final failing = _RecordingNotifications()
         ..showDetails = true
         ..failCleanup = true;
-      final store = JournalTestHarness.createStore(
+      final store = JournalTestHarness.createControllers(
         sessionStore: session,
         notificationService: failing,
         widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -431,17 +442,17 @@ void main() {
       addTearDown(store.dispose);
       await store.restoreSession();
 
-      await store.logout();
+      await store.session.logout();
 
-      expect(store.isAuthenticated, isFalse);
+      expect(store.session.isAuthenticated, isFalse);
       expect(session.account, isNull);
-      expect(store.notificationPrivacyPending, isTrue);
-      expect(store.error, contains('账号已退出'));
+      expect(store.reminders.notificationPrivacyPending, isTrue);
+      expect(store.session.error, contains('账号已退出'));
       final prefs = await SharedPreferences.getInstance();
       expect(prefs.getBool('notification_privacy_cleanup_pending_v1'), isTrue);
 
       final retry = _RecordingNotifications()..showDetails = true;
-      final restarted = JournalTestHarness.createStore(
+      final restarted = JournalTestHarness.createControllers(
         sessionStore: session,
         notificationService: retry,
         widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -450,7 +461,7 @@ void main() {
       addTearDown(restarted.dispose);
       await restarted.restoreSession();
 
-      expect(restarted.notificationPrivacyPending, isFalse);
+      expect(restarted.reminders.notificationPrivacyPending, isFalse);
       expect(retry.privateCleanupCalls, 1);
       expect(prefs.getBool('notification_privacy_cleanup_pending_v1'), isNull);
     },
@@ -459,23 +470,21 @@ void main() {
   test(
     'test deadline notification leaks no coursework details and channel resets on logout',
     () async {
-      TestStorageSeeder.seedRaw({
-        'notification_details_v1': true,
-        'auto_sync_interval_minutes': 0,
-      });
+      await TestStorageSeeder.seedThroughRepositories(
+        showNotificationDetails: true,
+        autoSyncIntervalMinutes: 0,
+      );
       debugDefaultTargetPlatformOverride = TargetPlatform.android;
       FlutterLocalNotificationsPlatform.instance =
           AndroidFlutterLocalNotificationsPlugin();
       const notificationsChannel = MethodChannel(
         'dexterous.com/flutter/local_notifications',
       );
-      const permissionsChannel = MethodChannel('study_assistant/permissions');
       final shownNotifications = <Map<Object?, Object?>>[];
       final messenger =
           TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
-      messenger.setMockMethodCallHandler(
-        permissionsChannel,
-        (call) async => 35,
+      PigeonMockRegistry.mockPermissions(
+        (method, _) => method == 'getAndroidSdkInt' ? 35 : null,
       );
       messenger.setMockMethodCallHandler(notificationsChannel, (call) async {
         if (call.method == 'show') {
@@ -524,14 +533,14 @@ void main() {
       });
       addTearDown(() {
         messenger.setMockMethodCallHandler(notificationsChannel, null);
-        messenger.setMockMethodCallHandler(permissionsChannel, null);
+        PigeonMockRegistry.mockPermissions(null);
         FlutterLocalNotificationsPlatform.instance =
             AndroidFlutterLocalNotificationsPlugin();
         debugDefaultTargetPlatformOverride = null;
       });
 
       final client = _PrivacyAssignmentClient();
-      final store = JournalTestHarness.createStore(
+      final store = JournalTestHarness.createControllers(
         sessionStore: _Session(),
         notificationService: LocalNotificationService(
           clock: () => DateTime(2030, 11, 20, 10, 0),
@@ -543,16 +552,16 @@ void main() {
       addTearDown(store.dispose);
 
       await store.restoreSession();
-      await store.syncAssignments();
+      await store.sync.syncAssignments();
       expect(
-        await store.saveDeadlineChannelId(
+        await store.reminders.saveDeadlineChannelId(
           LocalNotificationService.assignmentV3Channel,
         ),
         isTrue,
       );
-      expect(store.isUsingV3DeadlineChannel, isTrue);
+      expect(store.reminders.isUsingV3DeadlineChannel, isTrue);
 
-      final outcome = await store.sendTestDeadlineNotification();
+      final outcome = await store.reminders.sendTestDeadlineNotification();
       expect(outcome.status, TestDeadlineNotificationStatus.posted);
       expect(outcome.channelId, LocalNotificationService.assignmentV3Channel);
       expect(shownNotifications, hasLength(1));
@@ -562,10 +571,10 @@ void main() {
       expect(args['title'], isNot(contains('机密作业')));
       expect(args['body'], isNot(contains('机密作业')));
 
-      await store.logout();
-      expect(store.isUsingV3DeadlineChannel, isTrue);
+      await store.session.logout();
+      expect(store.reminders.isUsingV3DeadlineChannel, isTrue);
       expect(
-        store.activeDeadlineChannelId,
+        store.reminders.activeDeadlineChannelId,
         LocalNotificationService.assignmentV3Channel,
       );
     },
@@ -582,23 +591,26 @@ void main() {
         endAt: DateTime.utc(2030, 12, 10, 4),
         eventKind: CampusEventKind.exam,
       );
-      TestStorageSeeder.seedRaw({
-        'notification_details_v1': false,
-        'notification_privacy_cleanup_pending_v1': true,
-        'csust_campus_local_v1': jsonEncode({
-          'owner': AccountIdentity.hash(student),
-          'data': {
-            'exams': {
-              'at': 0,
-              'payload': CampusDataset(entries: [exam]).toJson(),
-            },
+      await TestStorageSeeder.seedThroughRepositories(
+        showNotificationDetails: false,
+        privacyCleanupPending: true,
+        campusSnapshot: CampusLocalSnapshot(
+          epoch: 0,
+          owner: AccountIdentity.hash(student),
+          unbindingPending: false,
+          showSchedule: true,
+          datasets: {
+            CampusSource.exams: (
+              at: DateTime.fromMillisecondsSinceEpoch(0, isUtc: true),
+              data: CampusDataset(entries: [exam]),
+            ),
           },
-        }),
-      });
+        ),
+      );
       final recorder = _RecordingNotifications()..failCleanup = true;
       var campusCleanups = 0;
       final replanned = <({int count, bool clearVisible})>[];
-      final store = JournalTestHarness.createStore(
+      final store = JournalTestHarness.createControllers(
         sessionStore: _Session(),
         notificationService: recorder,
         cancelCampusDetails: () async {
@@ -607,7 +619,7 @@ void main() {
         widgetSnapshotService: FakeWidgetSnapshotService(),
         chaoxingClient: FakeChaoxingClient(),
       );
-      final campus = CampusStore(
+      final campus = createLocalCampusController(
         credentials: _FixedCampusCredentials(
           const CampusCredentials(studentId: student, password: 'fixture'),
         ),
@@ -620,14 +632,14 @@ void main() {
 
       await campus.restore();
       await store.restoreSession();
-      expect(store.notificationPrivacyPending, isTrue);
+      expect(store.reminders.notificationPrivacyPending, isTrue);
       expect(campusCleanups, greaterThanOrEqualTo(1));
 
       await tester.pumpWidget(
         StudyAssistantApp(
-          assignmentStore: store,
+          scope: store,
           notificationService: recorder,
-          campusStore: campus,
+          campusController: campus,
         ),
       );
       await tester.pump();
@@ -636,10 +648,10 @@ void main() {
       campusCleanups = 0;
       replanned.clear();
       recorder.failCleanup = false;
-      await store.retryReminderRecovery();
+      await store.reminders.retryReminderRecovery();
       await tester.pump();
 
-      expect(store.notificationPrivacyPending, isFalse);
+      expect(store.reminders.notificationPrivacyPending, isFalse);
       expect(campusCleanups, 1);
       expect(replanned, [(count: 1, clearVisible: true)]);
       debugDefaultTargetPlatformOverride = null;

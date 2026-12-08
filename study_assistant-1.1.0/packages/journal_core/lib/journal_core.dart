@@ -1,3 +1,13 @@
+// 学习通课业手记纯 Dart 领域核心包（零 Flutter / 插件依赖）。
+//
+// 调用方必须遵守的核心不变量：
+// 1. 时间信任禁止提升：仅展示用时间范围（如考试区间文案）严禁写回可信截止时间、日历、提醒或备份；
+//    官方可信截止到达后接管当前投影，但保留用户手动值以供主动清除。
+// 2. 未知截止 ≠ 无截止：读取失败或截止时间未知必须保留独立未确认语义，严禁折叠为无截止或零作业。
+// 3. FB-005 首页双向排序：已确认逾期课业在升序与降序时间排序中均必须始终置底。
+// 4. 统一北京时间壁钟语义：日界、自然日差与考试壁钟换算统一通过本包 `beijing_time` / `exam_wall_time`
+//    与显式注入时钟计算，禁止在纯领域层引入宿主本地时区假设。
+
 export 'src/config/build_env_config.dart';
 export 'src/models/account_identity.dart';
 export 'src/models/ai_practice_entry.dart';
@@ -25,7 +35,6 @@ export 'src/models/manual_attachment.dart';
 export 'src/models/manual_entry_hash.dart';
 export 'src/models/personal_workspace.dart';
 export 'src/models/pinned_assignments.dart';
-export 'src/models/platform_channels.dart';
 export 'src/models/reminder_frequency_preset.dart';
 export 'src/models/reminder_history.dart';
 export 'src/models/reminder_rule_limits.dart';
@@ -60,6 +69,7 @@ export 'src/services/home_course_filter.dart';
 export 'src/services/home_manual_timeline.dart';
 export 'src/services/home_sync_presentation.dart';
 export 'src/services/home_upcoming_exam.dart';
+export 'src/services/local_record_query.dart';
 export 'src/services/notification_schedule_policy.dart';
 export 'src/services/privacy_redactor.dart';
 export 'src/services/reminder_explanation.dart';

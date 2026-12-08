@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:study_assistant_mobile/src/local/local_assignment_repository.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:study_assistant_mobile/src/app/app_shell.dart';
 import 'package:study_assistant_mobile/src/features/assignment_list_screen.dart';
@@ -78,7 +79,7 @@ void main() {
       'scrolling within first 80px does not trigger AssignmentListScreen body setState or rebuild cards',
       (tester) async {
         TestStorageSeeder.autoSyncDisabled();
-        final store = f.makeStore(f.Session());
+        final store = f.makeControllers(f.Session());
         addTearDown(store.dispose);
         await store.restoreSession();
         final items = [
@@ -93,14 +94,16 @@ void main() {
               lastSyncedAt: now,
             ),
         ];
-        await store.repository.mergeAndSave(items);
+        await (store.accountSessionRepository as LocalAssignmentRepository)
+            .mergeAndSave(items);
         await store.refreshAssignments();
 
         await tester.pumpWidget(
-          MaterialApp(
-            theme: StudyAssistantTheme.light,
-            home: Scaffold(
-              body: AssignmentListScreen(store: store, clock: () => now),
+          JournalScope(
+            data: store,
+            child: MaterialApp(
+              theme: StudyAssistantTheme.light,
+              home: Scaffold(body: AssignmentListScreen(clock: () => now)),
             ),
           ),
         );
@@ -135,7 +138,7 @@ void main() {
         TestStorageSeeder.autoSyncDisabled();
         final notifications = _CountingNotifications();
         final widgets = _CountingWidgets();
-        final store = JournalTestHarness.createStore(
+        final store = JournalTestHarness.createControllers(
           sessionStore: f.Session(),
           notificationService: notifications,
           widgetSnapshotService: widgets,
@@ -147,7 +150,7 @@ void main() {
         widgets.resetCounts();
 
         // 1. Adding to Today Plan with summaryEnabled=false triggers ZERO reschedules.
-        final okPlan = await store.savePersonal(
+        final okPlan = await store.notebook.savePersonal(
           (cur) => PersonalWorkspace(
             work: cur.work,
             plans: [
@@ -158,7 +161,7 @@ void main() {
             summaryHour: cur.summaryHour,
             summaryMinute: cur.summaryMinute,
           ),
-          store.accountEpoch,
+          store.session.accountEpoch,
         );
         expect(okPlan, isTrue);
         expect(notifications.assignmentReschedules, 0);
@@ -167,7 +170,7 @@ void main() {
         expect(widgets.saves, 0);
 
         // 2. Enabling daily summary reschedules ONLY summary.
-        final okEnableSummary = await store.savePersonal(
+        final okEnableSummary = await store.notebook.savePersonal(
           (cur) => PersonalWorkspace(
             work: cur.work,
             plans: cur.plans,
@@ -175,7 +178,7 @@ void main() {
             summaryHour: 21,
             summaryMinute: 0,
           ),
-          store.accountEpoch,
+          store.session.accountEpoch,
         );
         expect(okEnableSummary, isTrue);
         expect(notifications.assignmentReschedules, 0);
@@ -185,7 +188,7 @@ void main() {
 
         // 3. Editing personal note while summaryEnabled=true triggers ZERO reschedules.
         notifications.resetCounts();
-        final okNote = await store.savePersonal(
+        final okNote = await store.notebook.savePersonal(
           (cur) => PersonalWorkspace(
             work: {
               ...cur.work,
@@ -196,7 +199,7 @@ void main() {
             summaryHour: cur.summaryHour,
             summaryMinute: cur.summaryMinute,
           ),
-          store.accountEpoch,
+          store.session.accountEpoch,
         );
         expect(okNote, isTrue);
         expect(notifications.assignmentReschedules, 0);
@@ -205,7 +208,7 @@ void main() {
         expect(widgets.saves, 0);
 
         // 4. Adding a Today Plan while summaryEnabled=true reschedules ONLY summary.
-        final okPlanWithSummary = await store.savePersonal(
+        final okPlanWithSummary = await store.notebook.savePersonal(
           (cur) => PersonalWorkspace(
             work: cur.work,
             plans: [
@@ -216,7 +219,7 @@ void main() {
             summaryHour: cur.summaryHour,
             summaryMinute: cur.summaryMinute,
           ),
-          store.accountEpoch,
+          store.session.accountEpoch,
         );
         expect(okPlanWithSummary, isTrue);
         expect(notifications.assignmentReschedules, 0);
@@ -226,7 +229,7 @@ void main() {
 
         // 5. Saving notebook reschedules ONLY manual reminders.
         notifications.resetCounts();
-        final okNotebook = await store.saveNotebook(
+        final okNotebook = await store.notebook.saveNotebook(
           (cur) => StudyNotebook(
             entries: [
               ...cur.entries,
@@ -240,7 +243,7 @@ void main() {
               ),
             ],
           ),
-          store.accountEpoch,
+          store.session.accountEpoch,
         );
         expect(okNotebook, isTrue);
         expect(notifications.assignmentReschedules, 0);
@@ -254,33 +257,40 @@ void main() {
       'saveHomeFilters does not toggle isLoading and authListenable ignores non-auth updates',
       () async {
         TestStorageSeeder.autoSyncDisabled();
-        final store = f.makeStore(f.Session());
+        final store = f.makeControllers(f.Session());
         addTearDown(store.dispose);
         await store.restoreSession();
 
         var authEvents = 0;
         var sawLoadingDuringFilterSave = false;
-        store.authListenable.addListener(() => authEvents++);
+        store.session.authListenable.addListener(() => authEvents++);
         void loadingObserver() {
-          if (store.isLoading) sawLoadingDuringFilterSave = true;
+          if (store.session.isLoading) sawLoadingDuringFilterSave = true;
         }
 
-        store.addListener(loadingObserver);
-        addTearDown(() => store.removeListener(loadingObserver));
+        final loadingMerged = Listenable.merge([
+          store.home.listenable,
+          store.display.displayListenable,
+          store.session.isBusyListenable,
+        ]);
+        loadingMerged.addListener(loadingObserver);
+        addTearDown(() => loadingMerged.removeListener(loadingObserver));
 
-        await store.saveHomeFilters(
+        await store.home.saveHomeFilters(
           const HomeFilters(query: '物理'),
-          store.accountEpoch,
+          store.session.accountEpoch,
         );
-        await store.saveDisplay(
-          store.display.copyWith(compact: !store.display.compact),
+        await store.display.saveDisplay(
+          store.display.display.copyWith(
+            compact: !store.display.display.compact,
+          ),
         );
 
         expect(sawLoadingDuringFilterSave, isFalse);
         expect(authEvents, 0);
 
         // Logout MUST notify authListenable so GoRouter redirects to /login.
-        await store.logout();
+        await store.session.logout();
         expect(authEvents, greaterThan(0));
       },
     );

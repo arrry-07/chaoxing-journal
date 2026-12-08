@@ -7,7 +7,7 @@ import 'package:flutter/physics.dart';
 
 import '../../app/journal.dart';
 import '../../app/journal_motion.dart';
-import '../../services/clawd_companion_controller.dart';
+import '../../app/clawd_companion_controller.dart';
 import 'clawd_speech_bubble.dart';
 import 'journal_pixel_buddy.dart';
 
@@ -35,11 +35,11 @@ class ClawdStageAnchor {
 
   @override
   int get hashCode => Object.hash(
-        centerX.round(),
-        bottomY.round(),
-        safeWidth.round(),
-        stageBottomY.round(),
-      );
+    centerX.round(),
+    bottomY.round(),
+    safeWidth.round(),
+    stageBottomY.round(),
+  );
 }
 
 enum _StageChoreoKind {
@@ -80,13 +80,8 @@ class _TitleMetricsKey {
       other.availableTitleW == availableTitleW;
 
   @override
-  int get hashCode => Object.hash(
-        title,
-        titleStyle,
-        direction,
-        textScaler,
-        availableTitleW,
-      );
+  int get hashCode =>
+      Object.hash(title, titleStyle, direction, textScaler, availableTitleW);
 }
 
 @immutable
@@ -308,18 +303,16 @@ class _ClawdTitleStageState extends State<ClawdTitleStage>
     super.initState();
     _appResumed =
         (WidgetsBinding.instance.lifecycleState ?? AppLifecycleState.resumed) ==
-            AppLifecycleState.resumed;
+        AppLifecycleState.resumed;
     WidgetsBinding.instance.addObserver(this);
-    _choreoController = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 620),
-    )
-      ..addListener(_onChoreoTick)
-      ..addStatusListener(_onChoreoStatus);
-    _dropController = AnimationController.unbounded(
-      vsync: this,
-      value: 0.0,
-    )
+    _choreoController =
+        AnimationController(
+            vsync: this,
+            duration: const Duration(milliseconds: 620),
+          )
+          ..addListener(_onChoreoTick)
+          ..addStatusListener(_onChoreoStatus);
+    _dropController = AnimationController.unbounded(vsync: this, value: 0.0)
       ..addListener(_onDropTick)
       ..addStatusListener(_onDropStatus);
     widget.controller.addListener(_onControllerChanged);
@@ -409,14 +402,16 @@ class _ClawdTitleStageState extends State<ClawdTitleStage>
 
   void _reconcileStage({bool allowNotify = true}) {
     if (!mounted) return;
-    final clearAllBlocked = !widget.showBuddy ||
+    final clearAllBlocked =
+        !widget.showBuddy ||
         !widget.allowStageMotion ||
         !_appResumed ||
         _reducedMotion;
     final motionBlocked = clearAllBlocked || !_tickerEnabled;
     if (motionBlocked || !widget.interactive) {
       final pose = widget.controller.transientPose;
-      final isStageOwnedPose = _isDragging ||
+      final isStageOwnedPose =
+          _isDragging ||
           _isPetting ||
           pose == ClawdTransientPose.grabbed ||
           pose == ClawdTransientPose.petting ||
@@ -757,13 +752,7 @@ class _ClawdTitleStageState extends State<ClawdTitleStage>
       _dropEnd = _clampSafePosition(best);
     });
     _dropController.animateWith(
-      SpringSimulation(
-        _dropSpring,
-        0.0,
-        1.0,
-        0.0,
-        tolerance: _dropTolerance,
-      ),
+      SpringSimulation(_dropSpring, 0.0, 1.0, 0.0, tolerance: _dropTolerance),
     );
   }
 
@@ -878,8 +867,9 @@ class _ClawdTitleStageState extends State<ClawdTitleStage>
     ClawdTitleStage.debugTitleMetricsComputeCountForTesting++;
     final rawW = tp.width.ceilToDouble();
     final rawH = tp.height;
-    final scale =
-        rawW > availableTitleW && rawW > 0 ? availableTitleW / rawW : 1.0;
+    final scale = rawW > availableTitleW && rawW > 0
+        ? availableTitleW / rawW
+        : 1.0;
 
     final centers = <double>[];
     if (title.isNotEmpty) {
@@ -919,8 +909,9 @@ class _ClawdTitleStageState extends State<ClawdTitleStage>
 
     return LayoutBuilder(
       builder: (context, constraints) {
-        final maxW =
-            constraints.maxWidth.isFinite ? constraints.maxWidth : 240.0;
+        final maxW = constraints.maxWidth.isFinite
+            ? constraints.maxWidth
+            : 240.0;
         final reservedTail = widget.showBuddy ? _hitWidth : 0.0;
         final availableTitleW = math.max(40.0, maxW - reservedTail);
 
@@ -949,21 +940,22 @@ class _ClawdTitleStageState extends State<ClawdTitleStage>
           buddySize: widget.buddySize,
         );
         final effectiveRoofHeadroom = allowRoof
-            ? math.max(
-                baseRoofHeadroom,
-                widget.buddySize - titleOffsetInBand,
-              )
+            ? math.max(baseRoofHeadroom, widget.buddySize - titleOffsetInBand)
             : 0.0;
         final stageHeight = effectiveRoofHeadroom + textBandHeight;
         final titleTop = effectiveRoofHeadroom + titleOffsetInBand;
         final nextGlyphRoofY = titleTop;
         final nextRoofY = allowRoof
             ? (nextGlyphRoofY - widget.buddySize)
-                .clamp(0.0, math.max(0.0, titleTop))
-                .toDouble()
+                  .clamp(0.0, math.max(0.0, titleTop))
+                  .toDouble()
             : 0.0;
-        final nextGlyphRect =
-            Rect.fromLTWH(0.0, titleTop, renderedTitleW, renderedTitleH);
+        final nextGlyphRect = Rect.fromLTWH(
+          0.0,
+          titleTop,
+          renderedTitleW,
+          renderedTitleH,
+        );
         final restLeadGap = math.max(6.0, _hitHalfPad + 1.0);
         final nextRestPos = Offset(
           (renderedTitleW + restLeadGap)
@@ -972,7 +964,8 @@ class _ClawdTitleStageState extends State<ClawdTitleStage>
           effectiveRoofHeadroom + (textBandHeight - widget.buddySize) * 0.5,
         );
 
-        final geometryChanged = !_hasLayout ||
+        final geometryChanged =
+            !_hasLayout ||
             (_stageWidth - maxW).abs() > 0.5 ||
             (_stageBaseHeight - stageHeight).abs() > 0.5 ||
             (_restPos - nextRestPos).distance > 0.5;
@@ -985,8 +978,10 @@ class _ClawdTitleStageState extends State<ClawdTitleStage>
         _glyphRect = nextGlyphRect;
         _restPos = nextRestPos;
 
-        assert(!allowRoof ||
-            (_roofY >= 0.0 && _roofY + widget.buddySize <= _glyphRoofY + 1.0));
+        assert(
+          !allowRoof ||
+              (_roofY >= 0.0 && _roofY + widget.buddySize <= _glyphRoofY + 1.0),
+        );
 
         if (!_hasLayout ||
             !widget.allowStageMotion ||
@@ -1008,14 +1003,16 @@ class _ClawdTitleStageState extends State<ClawdTitleStage>
         final hitW = _hitWidth;
         final hitH = _hitWidth;
         final pose = _resolvePose();
-        final enableStageGestures = widget.interactive &&
+        final enableStageGestures =
+            widget.interactive &&
             widget.allowStageMotion &&
             !_reducedMotion &&
             _appResumed &&
             _tickerEnabled;
 
         final bubble = widget.controller.activeBubble;
-        final showInlineBubble = widget.renderBubbleInline &&
+        final showInlineBubble =
+            widget.renderBubbleInline &&
             widget.showBuddy &&
             bubble != null &&
             bubble.tab == ClawdPrimaryTab.home &&
@@ -1049,8 +1046,10 @@ class _ClawdTitleStageState extends State<ClawdTitleStage>
               ),
               if (widget.showBuddy)
                 AnimatedBuilder(
-                  animation:
-                      Listenable.merge([_posNotifier, _choreoController]),
+                  animation: Listenable.merge([
+                    _posNotifier,
+                    _choreoController,
+                  ]),
                   builder: (context, _) {
                     final pos = _posNotifier.value;
                     final hitLeft = (pos.dx + (widget.buddySize - hitW) * 0.5)
@@ -1085,10 +1084,12 @@ class _ClawdTitleStageState extends State<ClawdTitleStage>
                             onLongPressCancel: enableStageGestures
                                 ? _handleLongPressEnd
                                 : null,
-                            onPanStart:
-                                enableStageGestures ? _handlePanStart : null,
-                            onPanUpdate:
-                                enableStageGestures ? _handlePanUpdate : null,
+                            onPanStart: enableStageGestures
+                                ? _handlePanStart
+                                : null,
+                            onPanUpdate: enableStageGestures
+                                ? _handlePanUpdate
+                                : null,
                             onPanEnd: enableStageGestures
                                 ? (_) => _handlePanEndOrCancel()
                                 : null,
@@ -1105,7 +1106,8 @@ class _ClawdTitleStageState extends State<ClawdTitleStage>
                                   height: widget.buddySize,
                                   child: JournalPixelBuddy(
                                     key: const ValueKey('home-pixel-buddy'),
-                                    mood: widget.moodOverride ??
+                                    mood:
+                                        widget.moodOverride ??
                                         widget.controller.mood,
                                     size: widget.buddySize,
                                     prop: widget.controller.propFor(
@@ -1141,7 +1143,8 @@ class _ClawdTitleStageState extends State<ClawdTitleStage>
                   builder: (context, pos, _) => Positioned(
                     left: 0.0,
                     right: 0.0,
-                    top: math.max(pos.dy + widget.buddySize, _stageBaseHeight) +
+                    top:
+                        math.max(pos.dy + widget.buddySize, _stageBaseHeight) +
                         4.0,
                     height: bubble.showShortcuts ? 160.0 : 120.0,
                     child: ClawdAnchoredSpeechBubble(

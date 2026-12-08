@@ -3,42 +3,48 @@ import 'dart:async';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:journal_core/journal_core.dart';
+import 'package:study_assistant_mobile/src/platform/generated/background_reminders.g.dart';
 import 'package:study_assistant_mobile/src/services/background_reminder_gateway.dart';
+
+import '../support/pigeon_test_helper.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
-  const channel = MethodChannel('study_assistant/background_reminders');
 
   setUp(() {
-    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(channel, (call) async {
-          throw PlatformException(
-            code: 'native_failure',
-            message: 'synthetic failure',
-          );
-        });
+    PigeonMockRegistry.mockBackgroundReminders((method, args) {
+      throw PlatformException(
+        code: 'native_failure',
+        message: 'synthetic failure',
+      );
+    });
   });
 
   tearDown(() {
-    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(channel, null);
+    PigeonMockRegistry.mockBackgroundReminders(null);
   });
 
   test(
     'source baselines round trip with plan state and apply payload',
     () async {
-      Map<Object?, Object?>? applied;
-      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-          .setMockMethodCallHandler(channel, (call) async {
-            if (call.method == 'loadPlanState') {
-              return {
-                'baselineCompleted': true,
-                'baselinedSources': ['courseWork', 'classroomActivity:35'],
-              };
-            }
-            applied = call.arguments as Map;
-            return {'scheduledDeadlineCount': 0, 'pendingNewCount': 0};
-          });
+      ApplyReminderPlanRequestDto? applied;
+      PigeonMockRegistry.mockBackgroundReminders((method, args) {
+        if (method == 'loadPlanState') {
+          return ReminderPlanStateDto(
+            baselineCompleted: true,
+            baselinedSources: const ['courseWork', 'classroomActivity:35'],
+            knownAssignmentIds: const [],
+            sentNewAssignmentIds: const [],
+            pendingUpdate: false,
+            mutationVersion: 0,
+          );
+        }
+        applied = args[0] as ApplyReminderPlanRequestDto;
+        return ReminderPlanApplyResultDto(
+          scheduledDeadlineCount: 0,
+          pendingNewCount: 0,
+        );
+      });
       const gateway = BackgroundReminderGateway();
       final state = await gateway.loadPlanState(
         accountHash: 'hash',
@@ -62,18 +68,23 @@ void main() {
         expectedMutationVersion: 0,
       );
       expect(
-        applied!['baselinedSources'],
+        applied!.baselinedSources,
         unorderedEquals(state.baselinedSources),
       );
     },
   );
 
   test('legacy native state maps baseline to course work only', () async {
-    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(
-          channel,
-          (call) async => {'baselineCompleted': true},
-        );
+    PigeonMockRegistry.mockBackgroundReminders(
+      (method, args) => ReminderPlanStateDto(
+        baselineCompleted: true,
+        baselinedSources: null,
+        knownAssignmentIds: const [],
+        sentNewAssignmentIds: const [],
+        pendingUpdate: false,
+        mutationVersion: 0,
+      ),
+    );
     final state = await const BackgroundReminderGateway().loadPlanState(
       accountHash: 'hash',
       sessionEpoch: 1,
@@ -82,11 +93,16 @@ void main() {
   });
 
   test('explicit empty native source baseline stays empty', () async {
-    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(
-          channel,
-          (call) async => {'baselineCompleted': true, 'baselinedSources': []},
-        );
+    PigeonMockRegistry.mockBackgroundReminders(
+      (method, args) => ReminderPlanStateDto(
+        baselineCompleted: true,
+        baselinedSources: const [],
+        knownAssignmentIds: const [],
+        sentNewAssignmentIds: const [],
+        pendingUpdate: false,
+        mutationVersion: 0,
+      ),
+    );
     final state = await const BackgroundReminderGateway().loadPlanState(
       accountHash: 'hash',
       sessionEpoch: 1,
@@ -95,8 +111,7 @@ void main() {
   });
 
   test('strictVoidAllowsSuccessfulNullReply', () async {
-    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(channel, (call) async => null);
+    PigeonMockRegistry.mockBackgroundReminders((method, args) => null);
     const gateway = BackgroundReminderGateway();
     await gateway.updateSettings(
       'hash',
@@ -122,12 +137,11 @@ void main() {
   test(
     'background restore can mirror settings without reconciling schedules',
     () async {
-      Map<Object?, Object?>? arguments;
-      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-          .setMockMethodCallHandler(channel, (call) async {
-            arguments = call.arguments as Map<Object?, Object?>;
-            return null;
-          });
+      ReminderSettingsUpdateDto? captured;
+      PigeonMockRegistry.mockBackgroundReminders((method, args) {
+        captured = args[0] as ReminderSettingsUpdateDto;
+        return null;
+      });
       await const BackgroundReminderGateway().updateSettings(
         'hash',
         1,
@@ -141,7 +155,7 @@ void main() {
         showDetails: false,
         reconcileSchedules: false,
       );
-      expect(arguments?['reconcileSchedules'], isFalse);
+      expect(captured?.reconcileSchedules, isFalse);
     },
   );
 
@@ -170,8 +184,7 @@ void main() {
   test('accountEpochMustBePositive', () async {
     const gateway = BackgroundReminderGateway();
     for (final result in <Object?>[null, 0, -1, '1']) {
-      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-          .setMockMethodCallHandler(channel, (call) async => result);
+      PigeonMockRegistry.mockBackgroundReminders((method, args) => result);
       await expectLater(
         gateway.ensureActiveAccount('hash'),
         throwsA(isA<BackgroundReminderGatewayException>()),
@@ -185,20 +198,19 @@ void main() {
 
   test('syncLeaseMustBeConfirmedBeforeBusinessReceivesIt', () async {
     final calls = <String>[];
-    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(channel, (call) async {
-          calls.add(call.method);
-          if (call.method == 'acquireSyncLease') {
-            return {
-              'acquired': true,
-              'waited': false,
-              'lastAttemptAt': null,
-              'lastFullSuccessAt': null,
-            };
-          }
-          if (call.method == 'confirmSyncLease') return false;
-          return null;
-        });
+    PigeonMockRegistry.mockBackgroundReminders((method, args) {
+      calls.add(method);
+      if (method == 'acquireSyncLease') {
+        return SyncLeaseAcquisitionDto(
+          acquired: true,
+          waited: false,
+          lastAttemptAt: null,
+          lastFullSuccessAt: null,
+        );
+      }
+      if (method == 'confirmSyncLease') return false;
+      return null;
+    });
     const gateway = BackgroundReminderGateway();
     await expectLater(
       gateway.acquireSyncLease(
@@ -219,13 +231,12 @@ void main() {
     'timedOutAcquisitionCancelsItsRequestAndNeverConfirmsLateGrant',
     () async {
       final grant = Completer<Object?>();
-      final calls = <MethodCall>[];
-      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-          .setMockMethodCallHandler(channel, (call) async {
-            calls.add(call);
-            if (call.method == 'acquireSyncLease') return grant.future;
-            return null;
-          });
+      final calls = <(String, List<Object?>)>[];
+      PigeonMockRegistry.mockBackgroundReminders((method, args) {
+        calls.add((method, args));
+        if (method == 'acquireSyncLease') return grant.future;
+        return null;
+      });
       const gateway = BackgroundReminderGateway(
         syncLeaseTimeout: Duration(milliseconds: 1),
       );
@@ -237,25 +248,24 @@ void main() {
         ),
         throwsA(isA<BackgroundReminderGatewayException>()),
       );
-      grant.complete({'acquired': true, 'waited': false});
+      grant.complete(SyncLeaseAcquisitionDto(acquired: true, waited: false));
       await Future<void>.delayed(Duration.zero);
-      expect(calls.map((call) => call.method), [
+      expect(calls.map((call) => call.$1), [
         'acquireSyncLease',
         'cancelSyncLeaseAcquisition',
       ]);
-      expect((calls.last.arguments as Map)['requestId'], 'late');
+      expect(calls.last.$2[1], 'late');
     },
   );
 
   test('cancellationFailureIsReportedAsUnconfirmedLeaseState', () async {
-    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(channel, (call) async {
-          if (call.method == 'cancelWriteLeaseAcquisition') {
-            throw PlatformException(code: 'cancel_failed');
-          }
-          if (call.method == 'confirmWriteLease') return false;
-          return true;
-        });
+    PigeonMockRegistry.mockBackgroundReminders((method, args) {
+      if (method == 'cancelWriteLeaseAcquisition') {
+        throw PlatformException(code: 'cancel_failed');
+      }
+      if (method == 'confirmWriteLease') return false;
+      return true;
+    });
     const gateway = BackgroundReminderGateway();
     await expectLater(
       gateway.acquireWriteLease('owner'),
@@ -268,18 +278,16 @@ void main() {
   test('writeLeaseReentryReleasesOnlyConfirmedRequestInLifoOrder', () async {
     final acquired = <String>[];
     final released = <String>[];
-    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(channel, (call) async {
-          final arguments = call.arguments as Map;
-          if (call.method == 'acquireWriteLease') {
-            acquired.add(arguments['requestId'] as String);
-          }
-          if (call.method == 'releaseWriteLease') {
-            released.add(arguments['requestId'] as String);
-            return null;
-          }
-          return true;
-        });
+    PigeonMockRegistry.mockBackgroundReminders((method, args) {
+      if (method == 'acquireWriteLease') {
+        acquired.add(args[1] as String);
+      }
+      if (method == 'releaseWriteLease') {
+        released.add(args[1] as String);
+        return null;
+      }
+      return true;
+    });
     const gateway = BackgroundReminderGateway();
     expect(await gateway.acquireWriteLease('reentrant-owner'), isTrue);
     expect(await gateway.acquireWriteLease('reentrant-owner'), isTrue);
@@ -295,8 +303,9 @@ void main() {
       gateway.inspectHealth(accountHash: 'hash', sessionEpoch: 1),
       throwsA(isA<BackgroundReminderGatewayException>()),
     );
-    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(channel, (call) async => <String, Object?>{});
+    PigeonMockRegistry.mockBackgroundReminders(
+      (method, args) => <String, Object?>{},
+    );
     await expectLater(
       gateway.inspectHealth(accountHash: 'hash', sessionEpoch: 1),
       throwsA(isA<BackgroundReminderGatewayException>()),
@@ -304,8 +313,7 @@ void main() {
   });
 
   test('strictVoidAllowsSuccessfulNullReply', () async {
-    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(channel, (call) async => null);
+    PigeonMockRegistry.mockBackgroundReminders((method, args) => null);
     const gateway = BackgroundReminderGateway();
     await gateway.updateSettings(
       'hash',
@@ -366,8 +374,7 @@ void main() {
   test('accountEpochMustBePositive', () async {
     const gateway = BackgroundReminderGateway();
     for (final epoch in <Object?>[null, 0, -1, '1']) {
-      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-          .setMockMethodCallHandler(channel, (call) async => epoch);
+      PigeonMockRegistry.mockBackgroundReminders((method, args) => epoch);
       await expectLater(
         gateway.ensureActiveAccount('hash'),
         throwsA(isA<BackgroundReminderGatewayException>()),
@@ -385,8 +392,21 @@ void main() {
       gateway.inspectHealth(accountHash: 'hash', sessionEpoch: 1),
       throwsA(isA<BackgroundReminderGatewayException>()),
     );
-    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(channel, (call) async => <String, Object?>{});
+    PigeonMockRegistry.mockBackgroundReminders(
+      (method, args) => BackgroundReminderHealthDto(
+        backgroundEnabled: true,
+        intervalMinutes: -1,
+        newAssignmentReminderEnabled: true,
+        notificationListenerEnabled: false,
+        notificationListenerGranted: false,
+        pendingNewCount: 0,
+        pendingDeadlineCount: 0,
+        baselineCompleted: false,
+        pendingSignalCount: 0,
+        migrationPending: false,
+        queryErrors: const [],
+      ),
+    );
     await expectLater(
       gateway.inspectHealth(accountHash: 'hash', sessionEpoch: 1),
       throwsA(isA<BackgroundReminderGatewayException>()),
@@ -395,15 +415,14 @@ void main() {
 
   test('syncLeaseRequiresConfirmationAndCancelsFailedConfirmation', () async {
     final calls = <String>[];
-    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(channel, (call) async {
-          calls.add(call.method);
-          if (call.method == 'acquireSyncLease') {
-            return {'acquired': true, 'waited': false};
-          }
-          if (call.method == 'confirmSyncLease') return false;
-          return null;
-        });
+    PigeonMockRegistry.mockBackgroundReminders((method, args) {
+      calls.add(method);
+      if (method == 'acquireSyncLease') {
+        return SyncLeaseAcquisitionDto(acquired: true, waited: false);
+      }
+      if (method == 'confirmSyncLease') return false;
+      return null;
+    });
     const gateway = BackgroundReminderGateway();
     await expectLater(
       gateway.acquireSyncLease(
@@ -423,12 +442,11 @@ void main() {
   test('timedOutAcquisitionCancelsBeforeLateGrant', () async {
     final acquired = Completer<Object?>();
     final calls = <String>[];
-    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(channel, (call) {
-          calls.add(call.method);
-          if (call.method == 'acquireSyncLease') return acquired.future;
-          return Future<Object?>.value(null);
-        });
+    PigeonMockRegistry.mockBackgroundReminders((method, args) {
+      calls.add(method);
+      if (method == 'acquireSyncLease') return acquired.future;
+      return Future<Object?>.value(null);
+    });
     const gateway = BackgroundReminderGateway(
       syncLeaseTimeout: Duration(milliseconds: 10),
     );
@@ -440,19 +458,18 @@ void main() {
       ),
       throwsA(isA<BackgroundReminderGatewayException>()),
     );
-    acquired.complete({'acquired': true, 'waited': false});
+    acquired.complete(SyncLeaseAcquisitionDto(acquired: true, waited: false));
     await Future<void>.delayed(Duration.zero);
     expect(calls, ['acquireSyncLease', 'cancelSyncLeaseAcquisition']);
   });
 
   test('failedAcquisitionCancellationRemainsExplicitlyUnconfirmed', () async {
-    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(channel, (call) async {
-          if (call.method == 'acquireSyncLease') {
-            return {'acquired': true, 'waited': false};
-          }
-          throw PlatformException(code: 'cleanup_failed');
-        });
+    PigeonMockRegistry.mockBackgroundReminders((method, args) {
+      if (method == 'acquireSyncLease') {
+        return SyncLeaseAcquisitionDto(acquired: true, waited: false);
+      }
+      throw PlatformException(code: 'cleanup_failed');
+    });
     const gateway = BackgroundReminderGateway();
     await expectLater(
       gateway.acquireSyncLease(
@@ -475,22 +492,20 @@ void main() {
     () async {
       final requests = <String>[];
       final releases = <String>[];
-      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-          .setMockMethodCallHandler(channel, (call) async {
-            final args = call.arguments as Map;
-            if (call.method == 'acquireWriteLease') {
-              requests.add(args['requestId'] as String);
-              return true;
-            }
-            if (call.method == 'confirmWriteLease') {
-              expect(requests, contains(args['requestId']));
-              return true;
-            }
-            if (call.method == 'releaseWriteLease') {
-              releases.add(args['requestId'] as String);
-            }
-            return null;
-          });
+      PigeonMockRegistry.mockBackgroundReminders((method, args) {
+        if (method == 'acquireWriteLease') {
+          requests.add(args[1] as String);
+          return true;
+        }
+        if (method == 'confirmWriteLease') {
+          expect(requests, contains(args[1]));
+          return true;
+        }
+        if (method == 'releaseWriteLease') {
+          releases.add(args[1] as String);
+        }
+        return null;
+      });
       const gateway = BackgroundReminderGateway();
       expect(await gateway.acquireWriteLease('reentrant'), isTrue);
       expect(await gateway.acquireWriteLease('reentrant'), isTrue);
@@ -508,16 +523,14 @@ void main() {
   test('failedWriteReleaseKeepsRequestForRetry', () async {
     final requests = <String>[];
     var fail = true;
-    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(channel, (call) async {
-          if (call.method == 'acquireWriteLease' ||
-              call.method == 'confirmWriteLease') {
-            return true;
-          }
-          requests.add((call.arguments as Map)['requestId'] as String);
-          if (fail) throw PlatformException(code: 'release_failed');
-          return null;
-        });
+    PigeonMockRegistry.mockBackgroundReminders((method, args) {
+      if (method == 'acquireWriteLease' || method == 'confirmWriteLease') {
+        return true;
+      }
+      requests.add(args[1] as String);
+      if (fail) throw PlatformException(code: 'release_failed');
+      return null;
+    });
     const gateway = BackgroundReminderGateway();
     await gateway.acquireWriteLease('retry');
     await expectLater(
@@ -535,26 +548,24 @@ void main() {
     final released = <String>[];
     var depth = 0;
     var failNextRelease = true;
-    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(channel, (call) async {
-          final args = call.arguments as Map;
-          if (call.method == 'acquireWriteLease') {
-            acquired.add(args['requestId'] as String);
-            depth++;
-            return true;
-          }
-          if (call.method == 'confirmWriteLease') return true;
-          if (call.method == 'releaseWriteLease') {
-            if (failNextRelease) {
-              failNextRelease = false;
-              throw PlatformException(code: 'transient_release_error');
-            }
-            released.add(args['requestId'] as String);
-            depth--;
-            return null;
-          }
-          return null;
-        });
+    PigeonMockRegistry.mockBackgroundReminders((method, args) {
+      if (method == 'acquireWriteLease') {
+        acquired.add(args[1] as String);
+        depth++;
+        return true;
+      }
+      if (method == 'confirmWriteLease') return true;
+      if (method == 'releaseWriteLease') {
+        if (failNextRelease) {
+          failNextRelease = false;
+          throw PlatformException(code: 'transient_release_error');
+        }
+        released.add(args[1] as String);
+        depth--;
+        return null;
+      }
+      return null;
+    });
 
     const gateway = BackgroundReminderGateway();
     expect(await gateway.acquireWriteLease('drain-owner'), isTrue);
@@ -585,24 +596,22 @@ void main() {
     final acquired = <String>[];
     final released = <String>[];
     final failIds = <String>{};
-    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(channel, (call) async {
-          final args = call.arguments as Map;
-          if (call.method == 'acquireWriteLease') {
-            acquired.add(args['requestId'] as String);
-            return true;
-          }
-          if (call.method == 'confirmWriteLease') return true;
-          if (call.method == 'releaseWriteLease') {
-            final id = args['requestId'] as String;
-            if (failIds.contains(id)) {
-              throw PlatformException(code: 'release_failed');
-            }
-            released.add(id);
-            return null;
-          }
-          return null;
-        });
+    PigeonMockRegistry.mockBackgroundReminders((method, args) {
+      if (method == 'acquireWriteLease') {
+        acquired.add(args[1] as String);
+        return true;
+      }
+      if (method == 'confirmWriteLease') return true;
+      if (method == 'releaseWriteLease') {
+        final id = args[1] as String;
+        if (failIds.contains(id)) {
+          throw PlatformException(code: 'release_failed');
+        }
+        released.add(id);
+        return null;
+      }
+      return null;
+    });
 
     const gateway = BackgroundReminderGateway();
     expect(await gateway.acquireWriteLease('partial-owner'), isTrue);
@@ -637,26 +646,24 @@ void main() {
       final released = <String>[];
       var failFirst = true;
       final healed = Completer<void>();
-      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-          .setMockMethodCallHandler(channel, (call) async {
-            final args = call.arguments as Map;
-            if (call.method == 'acquireWriteLease') {
-              acquired.add(args['requestId'] as String);
-              return true;
-            }
-            if (call.method == 'confirmWriteLease') return true;
-            if (call.method == 'releaseWriteLease') {
-              final id = args['requestId'] as String;
-              if (failFirst) {
-                failFirst = false;
-                throw PlatformException(code: 'transient_release_error');
-              }
-              released.add(id);
-              if (!healed.isCompleted) healed.complete();
-              return null;
-            }
-            return null;
-          });
+      PigeonMockRegistry.mockBackgroundReminders((method, args) {
+        if (method == 'acquireWriteLease') {
+          acquired.add(args[1] as String);
+          return true;
+        }
+        if (method == 'confirmWriteLease') return true;
+        if (method == 'releaseWriteLease') {
+          final id = args[1] as String;
+          if (failFirst) {
+            failFirst = false;
+            throw PlatformException(code: 'transient_release_error');
+          }
+          released.add(id);
+          if (!healed.isCompleted) healed.complete();
+          return null;
+        }
+        return null;
+      });
 
       final gateway = BackgroundReminderGateway(
         writeLeaseRetryDelay: const Duration(milliseconds: 15),
@@ -711,8 +718,7 @@ void main() {
   });
 
   test('applyPlan surfaces a missing native result', () async {
-    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(channel, (call) async => null);
+    PigeonMockRegistry.mockBackgroundReminders((method, args) => null);
     const gateway = BackgroundReminderGateway();
     await expectLater(
       gateway.applyPlan(

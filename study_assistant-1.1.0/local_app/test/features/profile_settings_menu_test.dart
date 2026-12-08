@@ -7,31 +7,27 @@ import 'package:study_assistant_mobile/src/features/assignment_changes_screen.da
 import 'package:study_assistant_mobile/src/features/profile_records_screen.dart';
 import 'package:study_assistant_mobile/src/features/profile_screen.dart';
 import 'package:study_assistant_mobile/src/features/widgets/journal_floating_nav_bar.dart';
-import 'package:study_assistant_mobile/src/services/assignment_store.dart';
 import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
 import '../support/test_assembler.dart';
 
 class _Session extends SecureSessionStore {}
 
-AssignmentStore _store() => JournalTestHarness.createStore(
+JournalControllers _store() => JournalTestHarness.createControllers(
   sessionStore: _Session(),
   notificationService: FakeNotificationService(),
   widgetSnapshotService: FakeWidgetSnapshotService(),
 );
 
-GoRouter _router(AssignmentStore store) => GoRouter(
+GoRouter _router(JournalControllers store) => GoRouter(
   initialLocation: '/profile',
   routes: [
     ShellRoute(
-      builder: (_, __, child) => AppShell(assignmentStore: store, child: child),
+      builder: (_, __, child) => AppShell(scope: store, child: child),
       routes: [
-        GoRoute(
-          path: '/profile',
-          builder: (_, __) => ProfileScreen(store: store),
-        ),
+        GoRoute(path: '/profile', builder: (_, __) => ProfileScreen()),
         GoRoute(
           path: '/profile/records',
-          builder: (_, __) => ProfileRecordsScreen(store: store),
+          builder: (_, __) => ProfileRecordsScreen(),
         ),
         for (final path in ['/agenda', '/plan', '/terms', '/records'])
           GoRoute(
@@ -43,7 +39,7 @@ GoRouter _router(AssignmentStore store) => GoRouter(
           ),
         GoRoute(
           path: '/changes',
-          builder: (_, __) => AssignmentChangesScreen(store: store),
+          builder: (_, __) => AssignmentChangesScreen(),
         ),
       ],
     ),
@@ -60,9 +56,12 @@ void main() {
     final router = _router(store);
     addTearDown(router.dispose);
     await tester.pumpWidget(
-      MaterialApp.router(
-        theme: StudyAssistantTheme.light,
-        routerConfig: router,
+      JournalScope(
+        data: store,
+        child: MaterialApp.router(
+          theme: StudyAssistantTheme.light,
+          routerConfig: router,
+        ),
       ),
     );
     await tester.pumpAndSettle();
@@ -130,9 +129,12 @@ void main() {
     final router = _router(store);
     addTearDown(router.dispose);
     await tester.pumpWidget(
-      MaterialApp.router(
-        theme: StudyAssistantTheme.light,
-        routerConfig: router,
+      JournalScope(
+        data: store,
+        child: MaterialApp.router(
+          theme: StudyAssistantTheme.light,
+          routerConfig: router,
+        ),
       ),
     );
     await tester.pumpAndSettle();
@@ -170,15 +172,18 @@ void main() {
 
         Future<void> show(Widget page, String lastEntry) async {
           await tester.pumpWidget(
-            MaterialApp(
-              theme: StudyAssistantTheme.light,
-              builder: (context, child) => MediaQuery(
-                data: MediaQuery.of(
-                  context,
-                ).copyWith(textScaler: TextScaler.linear(scale)),
-                child: child!,
+            JournalScope(
+              data: store,
+              child: MaterialApp(
+                theme: StudyAssistantTheme.light,
+                builder: (context, child) => MediaQuery(
+                  data: MediaQuery.of(
+                    context,
+                  ).copyWith(textScaler: TextScaler.linear(scale)),
+                  child: child!,
+                ),
+                home: page,
               ),
-              home: page,
             ),
           );
           await tester.scrollUntilVisible(find.text(lastEntry), 180);
@@ -186,7 +191,7 @@ void main() {
           expect(tester.takeException(), isNull);
         }
 
-        await show(ProfileRecordsScreen(store: store), '作业变化');
+        await show(ProfileRecordsScreen(), '作业变化');
       });
     }
   }

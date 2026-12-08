@@ -13,10 +13,8 @@ import 'package:study_assistant_mobile/src/app/app_shell.dart';
 import 'package:study_assistant_mobile/src/features/reminder_settings_screen.dart';
 import 'package:study_assistant_mobile/src/features/widgets/journal_grouped_card.dart';
 import 'package:journal_core/journal_core.dart';
-import 'package:study_assistant_mobile/src/services/assignment_store.dart';
 import 'package:study_assistant_mobile/src/services/background_reminder_gateway.dart';
 import 'package:study_assistant_mobile/src/services/local_notification_service.dart';
-import 'package:study_assistant_mobile/src/services/permission_settings_service.dart';
 import 'package:study_assistant_mobile/src/services/reminder_rule_store.dart';
 import '../fixtures/painted_switch_track.dart';
 
@@ -41,15 +39,15 @@ void main() {
   testWidgets(
     'reminder switch tracks align with the adjacent delete and status controls',
     (tester) async {
-      TestStorageSeeder.seedRaw({
-        'auto_sync_interval_minutes': 0,
-        'reminder_offsets_minutes': ['30', '45'],
-      });
+      await TestStorageSeeder.seedThroughRepositories(
+        autoSyncIntervalMinutes: 0,
+        reminderOffsetsMinutes: const [30, 45],
+      );
       tester.view
         ..devicePixelRatio = 1
         ..physicalSize = const Size(360, 900);
       addTearDown(tester.view.reset);
-      final store = JournalTestHarness.createStore(
+      final store = JournalTestHarness.createControllers(
         sessionStore: FakeSecureSessionStore(account: 'student'),
         notificationService: _NoopNotificationService(),
         widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -62,16 +60,17 @@ void main() {
       ]) {
         await tester.pumpWidget(const SizedBox.shrink());
         await tester.pumpWidget(
-          MaterialApp(
-            theme: theme,
-            builder: (context, child) => MediaQuery(
-              data: MediaQuery.of(
-                context,
-              ).copyWith(textScaler: const TextScaler.linear(1.3)),
-              child: child!,
-            ),
-            home: Scaffold(
-              body: ReminderSettingsScreen(assignmentStore: store),
+          JournalScope(
+            data: store,
+            child: MaterialApp(
+              theme: theme,
+              builder: (context, child) => MediaQuery(
+                data: MediaQuery.of(
+                  context,
+                ).copyWith(textScaler: const TextScaler.linear(1.3)),
+                child: child!,
+              ),
+              home: Scaffold(body: ReminderSettingsScreen()),
             ),
           ),
         );
@@ -132,7 +131,7 @@ void main() {
     TestStorageSeeder.autoSyncDisabled();
     final notifService = _NoopNotificationService();
     final sessionStore = FakeSecureSessionStore(account: 'student');
-    final store = JournalTestHarness.createStore(
+    final store = JournalTestHarness.createControllers(
       sessionStore: sessionStore,
       notificationService: notifService,
       widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -141,11 +140,11 @@ void main() {
     await store.restoreSession();
 
     await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(
-          body: ReminderSettingsScreen(
-            assignmentStore: store,
-            initialExpandHealth: true,
+      JournalScope(
+        data: store,
+        child: MaterialApp(
+          home: Scaffold(
+            body: ReminderSettingsScreen(initialExpandHealth: true),
           ),
         ),
       ),
@@ -169,7 +168,7 @@ void main() {
     tester,
   ) async {
     TestStorageSeeder.autoSyncDisabled();
-    final store = JournalTestHarness.createStore(
+    final store = JournalTestHarness.createControllers(
       sessionStore: FakeSecureSessionStore(account: 'student'),
       notificationService: _NoopNotificationService(),
       widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -180,12 +179,14 @@ void main() {
       exactAlarmResult: SettingsOpenResult.unavailable,
     );
     await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(
-          body: ReminderSettingsScreen(
-            assignmentStore: store,
-            permissionSettingsService: service,
-            initialExpandHealth: true,
+      JournalScope(
+        data: store,
+        child: MaterialApp(
+          home: Scaffold(
+            body: ReminderSettingsScreen(
+              permissionSettingsService: service,
+              initialExpandHealth: true,
+            ),
           ),
         ),
       ),
@@ -209,7 +210,7 @@ void main() {
     tester,
   ) async {
     TestStorageSeeder.autoSyncDisabled();
-    final store = JournalTestHarness.createStore(
+    final store = JournalTestHarness.createControllers(
       sessionStore: FakeSecureSessionStore(account: 'student'),
       notificationService: _NoopNotificationService(),
       widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -220,12 +221,14 @@ void main() {
       channelResult: SettingsOpenResult.listFallback,
     );
     await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(
-          body: ReminderSettingsScreen(
-            assignmentStore: store,
-            permissionSettingsService: service,
-            initialExpandHealth: true,
+      JournalScope(
+        data: store,
+        child: MaterialApp(
+          home: Scaffold(
+            body: ReminderSettingsScreen(
+              permissionSettingsService: service,
+              initialExpandHealth: true,
+            ),
           ),
         ),
       ),
@@ -248,7 +251,7 @@ void main() {
     tester,
   ) async {
     TestStorageSeeder.autoSyncDisabled();
-    final store = JournalTestHarness.createStore(
+    final store = JournalTestHarness.createControllers(
       sessionStore: FakeSecureSessionStore(account: 'student'),
       notificationService: _NoopNotificationService(),
       widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -259,12 +262,14 @@ void main() {
       batteryResult: SettingsOpenResult.appDetailsFallback,
     );
     await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(
-          body: ReminderSettingsScreen(
-            assignmentStore: store,
-            permissionSettingsService: service,
-            initialExpandHealth: true,
+      JournalScope(
+        data: store,
+        child: MaterialApp(
+          home: Scaffold(
+            body: ReminderSettingsScreen(
+              permissionSettingsService: service,
+              initialExpandHealth: true,
+            ),
           ),
         ),
       ),
@@ -285,7 +290,7 @@ void main() {
 
   testWidgets('resuming refreshes notification listener state', (tester) async {
     TestStorageSeeder.autoSyncDisabled();
-    final store = JournalTestHarness.createStore(
+    final store = JournalTestHarness.createControllers(
       sessionStore: FakeSecureSessionStore(account: 'student'),
       notificationService: _NoopNotificationService(),
       widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -294,11 +299,11 @@ void main() {
     await store.restoreSession();
     final service = _ScriptedPermissionSettingsService();
     await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(
-          body: ReminderSettingsScreen(
-            assignmentStore: store,
-            permissionSettingsService: service,
+      JournalScope(
+        data: store,
+        child: MaterialApp(
+          home: Scaffold(
+            body: ReminderSettingsScreen(permissionSettingsService: service),
           ),
         ),
       ),
@@ -322,7 +327,7 @@ void main() {
     tester,
   ) async {
     TestStorageSeeder.autoSyncDisabled();
-    final store = JournalTestHarness.createStore(
+    final store = JournalTestHarness.createControllers(
       sessionStore: FakeSecureSessionStore(account: 'student'),
       notificationService: _NoopNotificationService(),
       widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -331,12 +336,14 @@ void main() {
     await store.restoreSession();
 
     await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(
-          body: ReminderSettingsScreen(
-            assignmentStore: store,
-            permissionSettingsService:
-                const _GrantedPermissionSettingsService(),
+      JournalScope(
+        data: store,
+        child: MaterialApp(
+          home: Scaffold(
+            body: ReminderSettingsScreen(
+              permissionSettingsService:
+                  const _GrantedPermissionSettingsService(),
+            ),
           ),
         ),
       ),
@@ -350,9 +357,11 @@ void main() {
   testWidgets(
     'daytime checks offer low, medium and off with a battery shortcut',
     (tester) async {
-      TestStorageSeeder.seedRaw({'auto_sync_interval_minutes': 360});
+      await TestStorageSeeder.seedThroughRepositories(
+        autoSyncIntervalMinutes: 360,
+      );
       final permission = _ScriptedPermissionSettingsService();
-      final store = JournalTestHarness.createStore(
+      final store = JournalTestHarness.createControllers(
         sessionStore: FakeSecureSessionStore(account: 'student'),
         notificationService: _DetailedHealthNotificationService(
           const ReminderHealth(ignoringBatteryOptimizations: false),
@@ -369,7 +378,6 @@ void main() {
             path: '/reminders',
             builder: (_, __) => Scaffold(
               body: ReminderSettingsScreen(
-                assignmentStore: store,
                 permissionSettingsService: permission,
               ),
             ),
@@ -382,10 +390,15 @@ void main() {
       );
       addTearDown(router.dispose);
 
-      await tester.pumpWidget(MaterialApp.router(routerConfig: router));
+      await tester.pumpWidget(
+        JournalScope(
+          data: store,
+          child: MaterialApp.router(routerConfig: router),
+        ),
+      );
       await tester.pumpAndSettle();
 
-      expect(store.backgroundCheckIntervalMinutes, 240);
+      expect(store.reminders.backgroundCheckIntervalMinutes, 240);
       final link = find.byKey(const ValueKey('reminder-background-check-link'));
       final shortcut = find.text('打开电池与后台设置');
       await scrollTo(tester, link);
@@ -398,7 +411,7 @@ void main() {
       expect(find.textContaining('前往同步页调整'), findsOneWidget);
       expect(shortcut, findsNothing);
 
-      await store.saveBackgroundCheckIntervalMinutes(60);
+      await store.reminders.saveBackgroundCheckIntervalMinutes(60);
       await tester.pumpAndSettle();
       expect(find.text('中频 · 每 1 小时'), findsOneWidget);
       expect(find.text('系统省电策略可能延迟中频后台检查。'), findsOneWidget);
@@ -409,7 +422,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(permission.batteryChecks, 1);
 
-      await store.saveBackgroundCheckEnabled(false);
+      await store.reminders.saveBackgroundCheckEnabled(false);
       await tester.pumpAndSettle();
       expect(find.text('已关闭'), findsOneWidget);
       expect(shortcut, findsNothing);
@@ -434,7 +447,7 @@ void main() {
     TestStorageSeeder.autoSyncDisabled();
     final notifService = _NoopNotificationService();
     final sessionStore = FakeSecureSessionStore(account: 'student');
-    final store = JournalTestHarness.createStore(
+    final store = JournalTestHarness.createControllers(
       sessionStore: sessionStore,
       notificationService: notifService,
       widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -443,8 +456,9 @@ void main() {
     await store.restoreSession();
 
     await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(body: ReminderSettingsScreen(assignmentStore: store)),
+      JournalScope(
+        data: store,
+        child: MaterialApp(home: Scaffold(body: ReminderSettingsScreen())),
       ),
     );
     await tester.pumpAndSettle();
@@ -475,7 +489,7 @@ void main() {
     TestStorageSeeder.autoSyncDisabled();
     final notifService = _NoopNotificationService();
     final sessionStore = FakeSecureSessionStore(account: 'student');
-    final store = JournalTestHarness.createStore(
+    final store = JournalTestHarness.createControllers(
       sessionStore: sessionStore,
       notificationService: notifService,
       widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -484,8 +498,9 @@ void main() {
     await store.restoreSession();
 
     await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(body: ReminderSettingsScreen(assignmentStore: store)),
+      JournalScope(
+        data: store,
+        child: MaterialApp(home: Scaffold(body: ReminderSettingsScreen())),
       ),
     );
     await tester.pumpAndSettle();
@@ -508,7 +523,7 @@ void main() {
     tester,
   ) async {
     TestStorageSeeder.autoSyncDisabled();
-    final store = JournalTestHarness.createStore(
+    final store = JournalTestHarness.createControllers(
       sessionStore: FakeSecureSessionStore(account: 'student'),
       notificationService: _NoopNotificationService(),
       widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -516,8 +531,9 @@ void main() {
     addTearDown(store.dispose);
     await store.restoreSession();
     await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(body: ReminderSettingsScreen(assignmentStore: store)),
+      JournalScope(
+        data: store,
+        child: MaterialApp(home: Scaffold(body: ReminderSettingsScreen())),
       ),
     );
     await tester.pumpAndSettle();
@@ -560,9 +576,9 @@ void main() {
   test(
     'a false write result is confirmed by reloaded durable content',
     () async {
-      TestStorageSeeder.seedRaw({
-        'reminder_offsets_minutes': ['30'],
-      });
+      await TestStorageSeeder.seedThroughRepositories(
+        reminderOffsetsMinutes: const [30],
+      );
       final prefs = await SharedPreferences.getInstance();
       SharedPreferencesStorePlatform.instance = _PersistThenReportFalseStore({
         for (final key in prefs.getKeys()) 'flutter.$key': prefs.get(key)!,
@@ -579,9 +595,9 @@ void main() {
   test(
     'a false write result with unchanged durable value fails explicitly',
     () async {
-      TestStorageSeeder.seedRaw({
-        'reminder_offsets_minutes': ['30'],
-      });
+      await TestStorageSeeder.seedThroughRepositories(
+        reminderOffsetsMinutes: const [30],
+      );
       final prefs = await SharedPreferences.getInstance();
       _installFailingStore(prefs, {'flutter.reminder_offsets_minutes'});
 
@@ -603,9 +619,9 @@ void main() {
   test(
     'a false write result with partial durable mismatch is rejected',
     () async {
-      TestStorageSeeder.seedRaw({
-        'reminder_offsets_minutes': ['30'],
-      });
+      await TestStorageSeeder.seedThroughRepositories(
+        reminderOffsetsMinutes: const [30],
+      );
       final prefs = await SharedPreferences.getInstance();
       SharedPreferencesStorePlatform
           .instance = _PersistAlternateThenReportFalseStore(
@@ -623,9 +639,9 @@ void main() {
   );
 
   test('reload failure reports an uncertain persistence result', () async {
-    TestStorageSeeder.seedRaw({
-      'reminder_offsets_minutes': ['30'],
-    });
+    await TestStorageSeeder.seedThroughRepositories(
+      reminderOffsetsMinutes: const [30],
+    );
     final prefs = await SharedPreferences.getInstance();
     SharedPreferencesStorePlatform.instance = _ReloadFailingWriteStore({
       for (final key in prefs.getKeys()) 'flutter.$key': prefs.get(key)!,
@@ -644,12 +660,12 @@ void main() {
   });
 
   test('failed reminder persistence does not trigger new scheduling', () async {
-    TestStorageSeeder.seedRaw({
-      'auto_sync_interval_minutes': 0,
-      'reminder_offsets_minutes': ['30'],
-    });
+    await TestStorageSeeder.seedThroughRepositories(
+      autoSyncIntervalMinutes: 0,
+      reminderOffsetsMinutes: const [30],
+    );
     final notifications = _NoopNotificationService();
-    final store = JournalTestHarness.createStore(
+    final store = JournalTestHarness.createControllers(
       sessionStore: FakeSecureSessionStore(account: 'student'),
       notificationService: notifications,
       widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -660,19 +676,19 @@ void main() {
     final prefs = await SharedPreferences.getInstance();
     _installFailingStore(prefs, {'flutter.reminder_offsets_minutes'});
 
-    expect(await store.saveReminderRule([30, 60]), isFalse);
+    expect(await store.reminders.saveReminderRule([30, 60]), isFalse);
 
-    expect(store.reminderOffsetsMinutes, [30]);
+    expect(store.reminders.reminderOffsetsMinutes, [30]);
     expect(notifications.assignmentsScheduled, 0);
   });
 
   test('confirmed false result saves rules and triggers scheduling', () async {
-    TestStorageSeeder.seedRaw({
-      'auto_sync_interval_minutes': 0,
-      'reminder_offsets_minutes': ['30'],
-    });
+    await TestStorageSeeder.seedThroughRepositories(
+      autoSyncIntervalMinutes: 0,
+      reminderOffsetsMinutes: const [30],
+    );
     final notifications = _NoopNotificationService();
-    final store = JournalTestHarness.createStore(
+    final store = JournalTestHarness.createControllers(
       sessionStore: FakeSecureSessionStore(account: 'student'),
       notificationService: notifications,
       widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -685,9 +701,9 @@ void main() {
       for (final key in prefs.getKeys()) 'flutter.$key': prefs.get(key)!,
     });
 
-    expect(await store.saveReminderRule([30, 60]), isTrue);
+    expect(await store.reminders.saveReminderRule([30, 60]), isTrue);
 
-    expect(store.reminderOffsetsMinutes, [60, 30]);
+    expect(store.reminders.reminderOffsetsMinutes, [60, 30]);
     expect(notifications.assignmentsScheduled, 1);
   });
 
@@ -742,13 +758,11 @@ void main() {
   testWidgets('reminder screen rejects a 33rd rule before adding it', (
     tester,
   ) async {
-    TestStorageSeeder.seedRaw({
-      'auto_sync_interval_minutes': 0,
-      'reminder_offsets_minutes': [
-        for (var value = 1; value <= 32; value++) '$value',
-      ],
-    });
-    final store = JournalTestHarness.createStore(
+    await TestStorageSeeder.seedThroughRepositories(
+      autoSyncIntervalMinutes: 0,
+      reminderOffsetsMinutes: [for (var value = 1; value <= 32; value++) value],
+    );
+    final store = JournalTestHarness.createControllers(
       sessionStore: FakeSecureSessionStore(account: 'student'),
       notificationService: _NoopNotificationService(),
       widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -756,8 +770,9 @@ void main() {
     addTearDown(store.dispose);
     await store.restoreSession();
     await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(body: ReminderSettingsScreen(assignmentStore: store)),
+      JournalScope(
+        data: store,
+        child: MaterialApp(home: Scaffold(body: ReminderSettingsScreen())),
       ),
     );
 
@@ -792,7 +807,7 @@ void main() {
         'auto_sync_interval_minutes': 0,
         'reminder_offsets_minutes': legacyRules,
       });
-      final store = JournalTestHarness.createStore(
+      final store = JournalTestHarness.createControllers(
         sessionStore: FakeSecureSessionStore(account: 'student'),
         notificationService: _NoopNotificationService(),
         widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -800,14 +815,15 @@ void main() {
       addTearDown(store.dispose);
       await store.restoreSession();
       await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(body: ReminderSettingsScreen(assignmentStore: store)),
+        JournalScope(
+          data: store,
+          child: MaterialApp(home: Scaffold(body: ReminderSettingsScreen())),
         ),
       );
       await tester.pumpAndSettle();
 
-      expect(store.reminderOffsetsMinutes, hasLength(33));
-      expect(store.reminderOffsetsMinutes, contains(400 * 24 * 60));
+      expect(store.reminders.reminderOffsetsMinutes, hasLength(33));
+      expect(store.reminders.reminderOffsetsMinutes, contains(400 * 24 * 60));
       expect(find.textContaining('旧版提醒规则已保留'), findsOneWidget);
       await scrollTo(tester, find.text('提前 400 天'));
       expect(find.text('提前 400 天'), findsOneWidget);
@@ -845,12 +861,12 @@ void main() {
   testWidgets('normal bounded reminder rule toggle saves immediately', (
     tester,
   ) async {
-    TestStorageSeeder.seedRaw({
-      'auto_sync_interval_minutes': 0,
-      'reminder_offsets_minutes': ['1440', '180', '30'],
-    });
+    await TestStorageSeeder.seedThroughRepositories(
+      autoSyncIntervalMinutes: 0,
+      reminderOffsetsMinutes: const [1440, 180, 30],
+    );
     final notifications = _NoopNotificationService();
-    final store = JournalTestHarness.createStore(
+    final store = JournalTestHarness.createControllers(
       sessionStore: FakeSecureSessionStore(account: 'student'),
       notificationService: notifications,
       widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -859,8 +875,9 @@ void main() {
     await store.restoreSession();
     notifications.assignmentsScheduled = 0;
     await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(body: ReminderSettingsScreen(assignmentStore: store)),
+      JournalScope(
+        data: store,
+        child: MaterialApp(home: Scaffold(body: ReminderSettingsScreen())),
       ),
     );
     await tester.pumpAndSettle();
@@ -873,7 +890,7 @@ void main() {
     await tester.tap(choice);
     await tester.pumpAndSettle();
 
-    expect(store.reminderOffsetsMinutes, [1440, 180, 30, 10]);
+    expect(store.reminders.reminderOffsetsMinutes, [1440, 180, 30, 10]);
     expect(find.textContaining('提醒时间已保存'), findsOneWidget);
     expect(notifications.assignmentsScheduled, 1);
   });
@@ -881,12 +898,12 @@ void main() {
   testWidgets('confirmed unchanged durable write reports save success', (
     tester,
   ) async {
-    TestStorageSeeder.seedRaw({
-      'auto_sync_interval_minutes': 0,
-      'reminder_offsets_minutes': ['1440'],
-    });
+    await TestStorageSeeder.seedThroughRepositories(
+      autoSyncIntervalMinutes: 0,
+      reminderOffsetsMinutes: const [1440],
+    );
     final service = _NoopNotificationService();
-    final store = JournalTestHarness.createStore(
+    final store = JournalTestHarness.createControllers(
       sessionStore: FakeSecureSessionStore(account: 'student'),
       notificationService: service,
       widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -897,8 +914,9 @@ void main() {
     _installFailingStore(prefs, {'flutter.reminder_offsets_minutes'});
     await prefs.reload();
     await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(body: ReminderSettingsScreen(assignmentStore: store)),
+      JournalScope(
+        data: store,
+        child: MaterialApp(home: Scaffold(body: ReminderSettingsScreen())),
       ),
     );
     await tester.pumpAndSettle();
@@ -913,7 +931,7 @@ void main() {
     await tester.tap(find.text('添加'));
     await tester.pumpAndSettle();
 
-    expect(store.reminderOffsetsMinutes, [1440]);
+    expect(store.reminders.reminderOffsetsMinutes, [1440]);
     expect(find.textContaining('保存失败'), findsNothing);
     expect(find.textContaining('提醒时间已保存'), findsOneWidget);
   });
@@ -921,12 +939,12 @@ void main() {
   testWidgets(
     'reminder scheduling failure reports both saved and schedule failure warning',
     (tester) async {
-      TestStorageSeeder.seedRaw({
-        'auto_sync_interval_minutes': 0,
-        'reminder_offsets_minutes': ['1440'],
-      });
+      await TestStorageSeeder.seedThroughRepositories(
+        autoSyncIntervalMinutes: 0,
+        reminderOffsetsMinutes: const [1440],
+      );
       final service = _NoopNotificationService();
-      final store = JournalTestHarness.createStore(
+      final store = JournalTestHarness.createControllers(
         sessionStore: FakeSecureSessionStore(account: 'student'),
         notificationService: service,
         widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -935,8 +953,9 @@ void main() {
       await store.restoreSession();
       service.failAssignments = true;
       await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(body: ReminderSettingsScreen(assignmentStore: store)),
+        JournalScope(
+          data: store,
+          child: MaterialApp(home: Scaffold(body: ReminderSettingsScreen())),
         ),
       );
       await tester.pumpAndSettle();
@@ -948,7 +967,7 @@ void main() {
       await tester.tap(choice);
       await tester.pumpAndSettle();
 
-      expect(store.reminderOffsetsMinutes, [1440, 30]);
+      expect(store.reminders.reminderOffsetsMinutes, [1440, 30]);
       expect(find.textContaining('提醒时间已保存；提醒安排失败'), findsOneWidget);
       expect(find.textContaining('保存失败'), findsNothing);
     },
@@ -966,23 +985,24 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(tester.widget<CheckboxListTile>(preset).value, isTrue);
-    expect(store.reminderOffsetsMinutes, [1440, 30]);
+    expect(store.reminders.reminderOffsetsMinutes, [1440, 30]);
     unawaited(tester.binding.handlePopRoute());
     await tester.pumpAndSettle();
     expect(find.text('放弃未保存的提醒规则？'), findsNothing);
   });
 
   testWidgets('ruleControlsLockedWhileSavePending', (tester) async {
-    TestStorageSeeder.seedRaw({
-      'auto_sync_interval_minutes': 0,
-      'reminder_offsets_minutes': ['30', '45'],
-    });
+    await TestStorageSeeder.seedThroughRepositories(
+      autoSyncIntervalMinutes: 0,
+      reminderOffsetsMinutes: const [30, 45],
+    );
     final store = _GatedRuleStore();
     addTearDown(store.dispose);
     await store.restoreSession();
     await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(body: ReminderSettingsScreen(assignmentStore: store)),
+      JournalScope(
+        data: store,
+        child: MaterialApp(home: Scaffold(body: ReminderSettingsScreen())),
       ),
     );
     await tester.pumpAndSettle();
@@ -1027,8 +1047,9 @@ void main() {
     final store = await _gatedStore();
     addTearDown(store.dispose);
     await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(body: ReminderSettingsScreen(assignmentStore: store)),
+      JournalScope(
+        data: store,
+        child: MaterialApp(home: Scaffold(body: ReminderSettingsScreen())),
       ),
     );
     await tester.pumpAndSettle();
@@ -1064,8 +1085,9 @@ void main() {
     final store = await _gatedStore();
     addTearDown(store.dispose);
     await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(body: ReminderSettingsScreen(assignmentStore: store)),
+      JournalScope(
+        data: store,
+        child: MaterialApp(home: Scaffold(body: ReminderSettingsScreen())),
       ),
     );
     await tester.pumpAndSettle();
@@ -1085,21 +1107,22 @@ void main() {
   testWidgets('immediate settings persist independently of reminder rules', (
     tester,
   ) async {
-    TestStorageSeeder.seedRaw({
-      'auto_sync_interval_minutes': 0,
-      'reminder_offsets_minutes': ['30'],
-    });
-    final store = JournalTestHarness.createStore(
+    await TestStorageSeeder.seedThroughRepositories(
+      autoSyncIntervalMinutes: 0,
+      reminderOffsetsMinutes: const [30],
+    );
+    final store = JournalTestHarness.createControllers(
       sessionStore: FakeSecureSessionStore(account: 'student'),
       notificationService: _NoopNotificationService(),
       widgetSnapshotService: FakeWidgetSnapshotService(),
     );
     addTearDown(store.dispose);
     await store.restoreSession();
-    final initialDetails = store.notificationDetails;
+    final initialDetails = store.reminders.notificationDetails;
     await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(body: ReminderSettingsScreen(assignmentStore: store)),
+      JournalScope(
+        data: store,
+        child: MaterialApp(home: Scaffold(body: ReminderSettingsScreen())),
       ),
     );
     await tester.pumpAndSettle();
@@ -1111,15 +1134,15 @@ void main() {
     await tester.tap(detailsTile);
     await tester.pumpAndSettle();
 
-    expect(store.notificationDetails, !initialDetails);
-    expect(store.reminderOffsetsMinutes, [30]);
+    expect(store.reminders.notificationDetails, !initialDetails);
+    expect(store.reminders.reminderOffsetsMinutes, [30]);
   });
 
   testWidgets('Phase 4A night breakthrough switch defaults off and toggles', (
     tester,
   ) async {
     TestStorageSeeder.autoSyncDisabled();
-    final store = JournalTestHarness.createStore(
+    final store = JournalTestHarness.createControllers(
       sessionStore: FakeSecureSessionStore(account: 'student'),
       notificationService: _NoopNotificationService(),
       widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -1127,8 +1150,9 @@ void main() {
     addTearDown(store.dispose);
     await store.restoreSession();
     await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(body: ReminderSettingsScreen(assignmentStore: store)),
+      JournalScope(
+        data: store,
+        child: MaterialApp(home: Scaffold(body: ReminderSettingsScreen())),
       ),
     );
     await tester.pumpAndSettle();
@@ -1139,11 +1163,11 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(tester.widget<SwitchListTile>(toggle).value, isFalse);
-    expect(store.allowUrgentDeadlineNightBreakthrough, isFalse);
+    expect(store.reminders.allowUrgentDeadlineNightBreakthrough, isFalse);
 
     await tester.tap(toggle);
     await tester.pumpAndSettle();
-    expect(store.allowUrgentDeadlineNightBreakthrough, isTrue);
+    expect(store.reminders.allowUrgentDeadlineNightBreakthrough, isTrue);
     expect(tester.widget<SwitchListTile>(toggle).value, isTrue);
     expect(find.textContaining('夜间静音时段提醒'), findsOneWidget);
   });
@@ -1154,14 +1178,14 @@ void main() {
       // 1. Brand-new user with empty prefs loads 推荐冲刺 [1440, 720, 360, 180, 60, 30].
       TestStorageSeeder.autoSyncDisabled();
       final notifications = _NoopNotificationService();
-      final brandNewStore = JournalTestHarness.createStore(
+      final brandNewStore = JournalTestHarness.createControllers(
         sessionStore: FakeSecureSessionStore(account: 'student'),
         notificationService: notifications,
         widgetSnapshotService: FakeWidgetSnapshotService(),
       );
       addTearDown(brandNewStore.dispose);
       await brandNewStore.restoreSession();
-      expect(brandNewStore.reminderOffsetsMinutes, [
+      expect(brandNewStore.reminders.reminderOffsetsMinutes, [
         1440,
         720,
         360,
@@ -1171,10 +1195,9 @@ void main() {
       ]);
 
       await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: ReminderSettingsScreen(assignmentStore: brandNewStore),
-          ),
+        JournalScope(
+          data: brandNewStore,
+          child: MaterialApp(home: Scaffold(body: ReminderSettingsScreen())),
         ),
       );
       await tester.pumpAndSettle();
@@ -1197,7 +1220,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(gentle);
       await tester.pumpAndSettle();
-      expect(brandNewStore.reminderOffsetsMinutes, [1440, 180]);
+      expect(brandNewStore.reminders.reminderOffsetsMinutes, [1440, 180]);
       expect(notifications.assignmentsScheduled, 1);
       expect(find.text('当前：温和'), findsOneWidget);
 
@@ -1208,7 +1231,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(checkTen);
       await tester.pumpAndSettle();
-      expect(brandNewStore.reminderOffsetsMinutes, [1440, 180, 10]);
+      expect(brandNewStore.reminders.reminderOffsetsMinutes, [1440, 180, 10]);
       expect(find.textContaining('当前：自定义'), findsOneWidget);
       final resetBtn = find.byKey(const ValueKey('reminder-preset-reset'));
       expect(resetBtn, findsOneWidget);
@@ -1216,7 +1239,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(resetBtn);
       await tester.pumpAndSettle();
-      expect(brandNewStore.reminderOffsetsMinutes, [
+      expect(brandNewStore.reminders.reminderOffsetsMinutes, [
         1440,
         720,
         360,
@@ -1227,25 +1250,26 @@ void main() {
       expect(find.text('当前：推荐冲刺'), findsOneWidget);
 
       // 2. Existing user [1440, 180, 30] is preserved without auto-rewrite.
-      TestStorageSeeder.seedRaw({
-        'auto_sync_interval_minutes': 0,
-        'reminder_offsets_minutes': ['1440', '180', '30'],
-      });
-      final existingStore = JournalTestHarness.createStore(
+      await TestStorageSeeder.seedThroughRepositories(
+        autoSyncIntervalMinutes: 0,
+        reminderOffsetsMinutes: const [1440, 180, 30],
+      );
+      final existingStore = JournalTestHarness.createControllers(
         sessionStore: FakeSecureSessionStore(account: 'student'),
         notificationService: _NoopNotificationService(),
         widgetSnapshotService: FakeWidgetSnapshotService(),
       );
       addTearDown(existingStore.dispose);
       await existingStore.restoreSession();
-      expect(existingStore.reminderOffsetsMinutes, [1440, 180, 30]);
+      expect(existingStore.reminders.reminderOffsetsMinutes, [1440, 180, 30]);
 
       // 3. Atomic preset save failure rolls back UI selection.
       final gated = await _gatedStore();
       addTearDown(gated.dispose);
       await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(body: ReminderSettingsScreen(assignmentStore: gated)),
+        JournalScope(
+          data: gated,
+          child: MaterialApp(home: Scaffold(body: ReminderSettingsScreen())),
         ),
       );
       await tester.pumpAndSettle();
@@ -1306,7 +1330,7 @@ void main() {
           lockscreenAllowPrivateNotifications: false,
         ),
       );
-      final store = JournalTestHarness.createStore(
+      final store = JournalTestHarness.createControllers(
         sessionStore: FakeSecureSessionStore(account: 'student'),
         notificationService: notif,
         widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -1314,16 +1338,16 @@ void main() {
       );
       addTearDown(store.dispose);
       await store.restoreSession();
-      await store.saveDeadlineChannelId(
+      await store.reminders.saveDeadlineChannelId(
         LocalNotificationService.assignmentChannel,
       );
 
       await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: ReminderSettingsScreen(
-              assignmentStore: store,
-              initialExpandHealth: true,
+        JournalScope(
+          data: store,
+          child: MaterialApp(
+            home: Scaffold(
+              body: ReminderSettingsScreen(initialExpandHealth: true),
             ),
           ),
         ),
@@ -1355,7 +1379,7 @@ void main() {
         ),
       );
       final permissions = _ScriptedPermissionSettingsService();
-      final store = JournalTestHarness.createStore(
+      final store = JournalTestHarness.createControllers(
         sessionStore: FakeSecureSessionStore(account: 'student'),
         notificationService: notif,
         widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -1363,17 +1387,19 @@ void main() {
       );
       addTearDown(store.dispose);
       await store.restoreSession();
-      await store.saveDeadlineChannelId(
+      await store.reminders.saveDeadlineChannelId(
         LocalNotificationService.assignmentV2Channel,
       );
 
       await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: ReminderSettingsScreen(
-              assignmentStore: store,
-              permissionSettingsService: permissions,
-              initialExpandHealth: true,
+        JournalScope(
+          data: store,
+          child: MaterialApp(
+            home: Scaffold(
+              body: ReminderSettingsScreen(
+                permissionSettingsService: permissions,
+                initialExpandHealth: true,
+              ),
             ),
           ),
         ),
@@ -1391,7 +1417,7 @@ void main() {
       await tester.tap(v3Button);
       await tester.pumpAndSettle();
 
-      expect(store.isUsingV3DeadlineChannel, isTrue);
+      expect(store.reminders.isUsingV3DeadlineChannel, isTrue);
       expect(v3Button, findsNothing);
       expect(
         find.textContaining('v3（assignment_deadlines_v3）'),
@@ -1436,7 +1462,7 @@ void main() {
               notificationStreamMuted: false,
               ringerMode: 'normal',
             );
-      final store = JournalTestHarness.createStore(
+      final store = JournalTestHarness.createControllers(
         sessionStore: FakeSecureSessionStore(account: 'student'),
         notificationService: notif,
         widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -1446,11 +1472,11 @@ void main() {
       await store.restoreSession();
 
       await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: ReminderSettingsScreen(
-              assignmentStore: store,
-              initialExpandHealth: true,
+        JournalScope(
+          data: store,
+          child: MaterialApp(
+            home: Scaffold(
+              body: ReminderSettingsScreen(initialExpandHealth: true),
             ),
           ),
         ),
@@ -1505,7 +1531,7 @@ void main() {
               notificationStreamMuted: true,
               ringerMode: 'vibrate',
             );
-      final store = JournalTestHarness.createStore(
+      final store = JournalTestHarness.createControllers(
         sessionStore: FakeSecureSessionStore(account: 'student'),
         notificationService: notif,
         widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -1515,11 +1541,11 @@ void main() {
       await store.restoreSession();
 
       await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: ReminderSettingsScreen(
-              assignmentStore: store,
-              initialExpandHealth: true,
+        JournalScope(
+          data: store,
+          child: MaterialApp(
+            home: Scaffold(
+              body: ReminderSettingsScreen(initialExpandHealth: true),
             ),
           ),
         ),
@@ -1581,7 +1607,7 @@ void main() {
             ringerMode: 'normal',
             interruptionFilter: 'priority',
           );
-    final store = JournalTestHarness.createStore(
+    final store = JournalTestHarness.createControllers(
       sessionStore: FakeSecureSessionStore(account: 'student'),
       notificationService: notif,
       widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -1591,11 +1617,11 @@ void main() {
     await store.restoreSession();
 
     await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(
-          body: ReminderSettingsScreen(
-            assignmentStore: store,
-            initialExpandHealth: true,
+      JournalScope(
+        data: store,
+        child: MaterialApp(
+          home: Scaffold(
+            body: ReminderSettingsScreen(initialExpandHealth: true),
           ),
         ),
       ),
@@ -1618,7 +1644,7 @@ void main() {
     (tester) async {
       TestStorageSeeder.autoSyncDisabled();
       final gateway = _TestAudibleGateway();
-      final dayStore = JournalTestHarness.createStore(
+      final dayStore = JournalTestHarness.createControllers(
         sessionStore: FakeSecureSessionStore(account: 'student'),
         notificationService: _DetailedHealthNotificationService(
           const ReminderHealth(notifications: true, exact: true),
@@ -1633,10 +1659,9 @@ void main() {
       await dayStore.restoreSession();
 
       await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: ReminderSettingsScreen(assignmentStore: dayStore),
-          ),
+        JournalScope(
+          data: dayStore,
+          child: MaterialApp(home: Scaffold(body: ReminderSettingsScreen())),
         ),
       );
       await tester.pumpAndSettle();
@@ -1651,7 +1676,7 @@ void main() {
       expect(gateway.sendCalls, 1);
       expect(find.textContaining('已安排测试有声提醒'), findsOneWidget);
 
-      final nightStore = JournalTestHarness.createStore(
+      final nightStore = JournalTestHarness.createControllers(
         sessionStore: FakeSecureSessionStore(account: 'student'),
         notificationService: _DetailedHealthNotificationService(
           const ReminderHealth(notifications: true, exact: true),
@@ -1666,11 +1691,11 @@ void main() {
       await nightStore.restoreSession();
 
       await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: ReminderSettingsScreen(
-              key: ValueKey(nightStore),
-              assignmentStore: nightStore,
+        JournalScope(
+          data: nightStore,
+          child: MaterialApp(
+            home: Scaffold(
+              body: ReminderSettingsScreen(key: ValueKey(nightStore)),
             ),
           ),
         ),
@@ -1687,11 +1712,11 @@ void main() {
   );
 }
 
-Future<AssignmentStore> _launchApp(WidgetTester tester, String location) async {
-  TestStorageSeeder.seedRaw({
-    'auto_sync_interval_minutes': 0,
-    'reminder_offsets_minutes': ['30'],
-  });
+Future<_LaunchStore> _launchApp(WidgetTester tester, String location) async {
+  await TestStorageSeeder.seedThroughRepositories(
+    autoSyncIntervalMinutes: 0,
+    reminderOffsetsMinutes: const [30],
+  );
   final store = _LaunchStore();
   addTearDown(store.dispose);
   await store.restoreSession();
@@ -1699,7 +1724,7 @@ Future<AssignmentStore> _launchApp(WidgetTester tester, String location) async {
   addTearDown(tester.binding.platformDispatcher.clearDefaultRouteNameTestValue);
   await tester.pumpWidget(
     StudyAssistantApp(
-      assignmentStore: store,
+      scope: store,
       notificationService: _NoopNotificationService(),
     ),
   );
@@ -1708,42 +1733,58 @@ Future<AssignmentStore> _launchApp(WidgetTester tester, String location) async {
 }
 
 Future<_GatedRuleStore> _gatedStore() async {
-  TestStorageSeeder.seedRaw({
-    'auto_sync_interval_minutes': 0,
-    'reminder_offsets_minutes': ['30'],
-  });
+  await TestStorageSeeder.seedThroughRepositories(
+    autoSyncIntervalMinutes: 0,
+    reminderOffsetsMinutes: const [30],
+  );
   final store = _GatedRuleStore();
   await store.restoreSession();
   return store;
 }
 
-class _LaunchStore extends AssignmentStore {
+class _LaunchStore extends TestJournalScope {
   _LaunchStore()
-    : super(
+    : super.create(
         sessionStore: FakeSecureSessionStore(account: 'student'),
         notificationService: _NoopNotificationService(),
         widgetSnapshotService: FakeWidgetSnapshotService(),
-      );
+      ) {
+    bindOverrides(
+      sync: _ReminderLaunchSyncView(controllers!.sync, pulse: pulse),
+    );
+  }
+}
 
+class _ReminderLaunchSyncView extends DelegatingSyncStatusFeed {
+  _ReminderLaunchSyncView(super.base, {super.pulse});
   @override
   Future<bool> runDueAutoSync({DateTime? now}) async => false;
 }
 
-class _GatedRuleStore extends AssignmentStore {
+class _GatedRuleStore extends TestJournalScope {
   _GatedRuleStore()
-    : super(
+    : super.create(
         sessionStore: FakeSecureSessionStore(account: 'student'),
         notificationService: _NoopNotificationService(),
         widgetSnapshotService: FakeWidgetSnapshotService(),
-      );
+      ) {
+    bindOverrides(
+      reminders: _GatedRuleRemindersView(controllers!.reminders, this),
+    );
+  }
 
   final calls = <List<int>>[];
   Completer<bool> gate = Completer<bool>();
+}
+
+class _GatedRuleRemindersView extends DelegatingReminderSettingsActions {
+  _GatedRuleRemindersView(super.base, this._owner) : super(pulse: _owner.pulse);
+  final _GatedRuleStore _owner;
 
   @override
   Future<bool> saveReminderRule(List<int> offsetsMinutes) {
-    calls.add(List<int>.of(offsetsMinutes));
-    return gate.future;
+    _owner.calls.add(List<int>.of(offsetsMinutes));
+    return _owner.gate.future;
   }
 }
 

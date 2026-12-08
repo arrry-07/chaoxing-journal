@@ -4,7 +4,7 @@ import 'package:flutter/material.dart';
 import '../../app/journal.dart';
 import '../../app/journal_motion.dart';
 import 'package:journal_core/journal_core.dart';
-import '../../services/clawd_companion_controller.dart';
+import '../../app/clawd_companion_controller.dart';
 import 'clawd_title_stage.dart';
 import 'home_action_bar.dart';
 import 'home_filter_sheet.dart';

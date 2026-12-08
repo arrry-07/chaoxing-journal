@@ -60,7 +60,6 @@ void main() {
       await adapter.saveBackgroundCheck(nextBg, account: 'adapter-student');
       final loadedBg = await adapter.loadAndMigrateBackgroundCheck(
         account: 'adapter-student',
-        reloadIfUnlocked: false,
       );
       expect(loadedBg.enabled, isTrue);
       expect(loadedBg.intervalMinutes, 60);
@@ -81,7 +80,7 @@ void main() {
     'thin class-B reminder adapter matches production negative-receipt and cache-read semantics',
     () async {
       final harness = await SharedPrefsContractHarness.create();
-      final store = JournalTestHarness.createStore(
+      final store = JournalTestHarness.createControllers(
         repository: harness.baselineRepository,
         sessionStore: fakes.Session(),
         notificationService: fakes.Notifications(),
@@ -97,13 +96,13 @@ void main() {
       harness.failNextDeadlineV3MarkerWrite();
       await store.restoreSession();
       expect(harness.deadlineV3MarkerNegativeReceipts, 1);
-      final account = store.account!;
+      final account = store.session.account!;
       final adapter = harness.createReminderDirectWritesAdapter();
 
       // 1) Same negative receipt on V3 migration marker: production save returns
       //    true and does not throw; adapter must complete normally without throwing.
       harness.failNextDeadlineV3MarkerWrite();
-      final productionSaved = await store.saveDeadlineChannelId(
+      final productionSaved = await store.reminders.saveDeadlineChannelId(
         DeadlineChannelIds.assignmentV2,
       );
       expect(productionSaved, isTrue);

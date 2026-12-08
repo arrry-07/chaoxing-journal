@@ -9,7 +9,6 @@ import 'package:study_assistant_mobile/src/features/widgets/home_manual_sections
 import 'package:study_assistant_mobile/src/features/widgets/home_timeline_list.dart';
 import 'package:study_assistant_mobile/src/local/local_assignment_repository.dart';
 import 'package:journal_core/journal_core.dart';
-import 'package:study_assistant_mobile/src/services/assignment_store.dart';
 
 import '../support/core_test_fakes.dart' as f;
 
@@ -52,25 +51,37 @@ class _SwitchClient extends f.Client {
       assignmentsByAccount[cookieOwner] ?? const [];
 }
 
-class _Store extends AssignmentStore {
+class _Store extends TestJournalScope {
   _Store({
     required super.sessionStore,
     required super.clock,
     super.repository,
     super.chaoxingClient,
-  }) : super(
+  }) : super.create(
          notificationService: f.Notifications(),
          widgetSnapshotService: f.WidgetService(),
          manageBackgroundSchedule: false,
-       );
+       ) {
+    bindOverrides(
+      sync: _OverdueNoAutoSyncView(controllers!.sync, pulse: pulse),
+      home: _OverdueHomeView(controllers!.home, this),
+    );
+  }
+}
 
+class _OverdueNoAutoSyncView extends DelegatingSyncStatusFeed {
+  _OverdueNoAutoSyncView(super.base, {super.pulse});
   @override
   Future<bool> runDueAutoSync({DateTime? now}) async => false;
+}
+
+class _OverdueHomeView extends DelegatingHomeCourseworkFeed {
+  _OverdueHomeView(super.base, this._owner) : super(pulse: _owner.pulse);
+  final _Store _owner;
 
   @override
   Future<bool> saveHomeFilters(HomeFilters next, int expectedEpoch) async {
-    homeFilters = next;
-    notifyListeners();
+    _owner.replaceHomeFiltersForTest(next);
     return true;
   }
 }
@@ -165,7 +176,7 @@ void main() {
     resetHomeOverdueGroupExpandedForTesting();
   });
 
-  Future<AssignmentStore> mountHome(
+  Future<_Store> mountHome(
     WidgetTester tester, {
     required List<Assignment> assignments,
     List<ManualEntry> manualEntries = const [],
@@ -176,27 +187,30 @@ void main() {
     addTearDown(store.dispose);
     await store.restoreSession();
     if (assignments.isNotEmpty) {
-      await store.repository.activateAccount('overdue-group-student');
-      await store.repository.mergeAndSave(assignments);
+      await (store.accountSessionRepository as LocalAssignmentRepository)
+          .activateAccount('overdue-group-student');
+      await (store.accountSessionRepository as LocalAssignmentRepository)
+          .mergeAndSave(assignments);
       await store.restoreSession();
     }
     if (manualEntries.isNotEmpty) {
-      await store.saveNotebook(
+      await store.notebook.saveNotebook(
         (_) => StudyNotebook(entries: manualEntries),
-        store.accountEpoch,
+        store.session.accountEpoch,
       );
     }
-    await store.saveHomeFilters(filters, store.accountEpoch);
+    await store.home.saveHomeFilters(filters, store.session.accountEpoch);
 
     tester.view.devicePixelRatio = 1;
     tester.view.physicalSize = const Size(390, 1400);
     addTearDown(tester.view.reset);
 
     await tester.pumpWidget(
-      MaterialApp(
-        theme: StudyAssistantTheme.light,
-        home: Scaffold(
-          body: AssignmentListScreen(store: store, clock: () => now),
+      JournalScope(
+        data: store,
+        child: MaterialApp(
+          theme: StudyAssistantTheme.light,
+          home: Scaffold(body: AssignmentListScreen(clock: () => now)),
         ),
       ),
     );
@@ -441,23 +455,26 @@ void main() {
       expect(find.text('昨天逾期作业'), findsOneWidget);
 
       // Change the sort: the list rebuilds, the group stays expanded.
-      await store.saveHomeFilters(
+      await store.home.saveHomeFilters(
         const HomeFilters(sortOrder: HomeSortOrder.deadlineDesc),
-        store.accountEpoch,
+        store.session.accountEpoch,
       );
       await tester.pumpAndSettle();
       expect(find.bySemanticsLabel('已逾期 1 项，收起'), findsOneWidget);
       expect(find.text('昨天逾期作业'), findsOneWidget);
 
       // Switch to a filter without overdue rows, then back: still expanded.
-      await store.saveHomeFilters(
+      await store.home.saveHomeFilters(
         const HomeFilters(deadline: AssignmentDeadlineFilter.notExpired),
-        store.accountEpoch,
+        store.session.accountEpoch,
       );
       await tester.pumpAndSettle();
       expect(find.byKey(_groupHeaderKey), findsNothing);
       expect(find.text('昨天逾期作业'), findsNothing);
-      await store.saveHomeFilters(const HomeFilters(), store.accountEpoch);
+      await store.home.saveHomeFilters(
+        const HomeFilters(),
+        store.session.accountEpoch,
+      );
       await tester.pumpAndSettle();
       expect(find.bySemanticsLabel('已逾期 1 项，收起'), findsOneWidget);
       expect(find.text('昨天逾期作业'), findsOneWidget);
@@ -576,17 +593,18 @@ void main() {
       addTearDown(store.dispose);
 
       await store.restoreSession();
-      final epochA = store.accountEpoch;
+      final epochA = store.session.accountEpoch;
 
       tester.view.devicePixelRatio = 1;
       tester.view.physicalSize = const Size(390, 1400);
       addTearDown(tester.view.reset);
 
       await tester.pumpWidget(
-        MaterialApp(
-          theme: StudyAssistantTheme.light,
-          home: Scaffold(
-            body: AssignmentListScreen(store: store, clock: () => now),
+        JournalScope(
+          data: store,
+          child: MaterialApp(
+            theme: StudyAssistantTheme.light,
+            home: Scaffold(body: AssignmentListScreen(clock: () => now)),
           ),
         ),
       );
@@ -598,14 +616,14 @@ void main() {
       expect(find.text('A逾期作业'), findsOneWidget);
       expect(find.bySemanticsLabel('已逾期 1 项，收起'), findsOneWidget);
 
-      await store.loginChaoxing(
+      await store.session.loginChaoxing(
         account: 'account-b',
         password: 'pw',
         agreementAccepted: true,
       );
       await tester.pumpAndSettle();
 
-      expect(store.accountEpoch, greaterThan(epochA));
+      expect(store.session.accountEpoch, greaterThan(epochA));
       expect(find.byKey(_groupHeaderKey), findsOneWidget);
       expect(find.bySemanticsLabel('已逾期 1 项，展开'), findsOneWidget);
       expect(find.text('B逾期作业'), findsNothing);
@@ -634,24 +652,22 @@ void main() {
       );
 
       await store.restoreSession();
-      await store.repository.activateAccount('account-same');
-      await store.repository.mergeAndSave([...futureItems, overdueItem]);
+      await (store.accountSessionRepository as LocalAssignmentRepository)
+          .activateAccount('account-same');
+      await (store.accountSessionRepository as LocalAssignmentRepository)
+          .mergeAndSave([...futureItems, overdueItem]);
       await store.restoreSession();
 
       final router = GoRouter(
         initialLocation: '/assignments',
         routes: [
           ShellRoute(
-            builder: (_, __, child) => AppShell(
-              assignmentStore: store,
-              clock: () => now,
-              child: child,
-            ),
+            builder: (_, __, child) =>
+                AppShell(scope: store, clock: () => now, child: child),
             routes: [
               GoRoute(
                 path: '/assignments',
-                builder: (_, __) =>
-                    AssignmentListScreen(store: store, clock: () => now),
+                builder: (_, __) => AssignmentListScreen(clock: () => now),
               ),
               GoRoute(path: '/calendar', builder: (_, __) => const SizedBox()),
             ],
@@ -665,9 +681,12 @@ void main() {
       addTearDown(tester.view.reset);
 
       await tester.pumpWidget(
-        MaterialApp.router(
-          theme: StudyAssistantTheme.light,
-          routerConfig: router,
+        JournalScope(
+          data: store,
+          child: MaterialApp.router(
+            theme: StudyAssistantTheme.light,
+            routerConfig: router,
+          ),
         ),
       );
       await tester.pumpAndSettle();

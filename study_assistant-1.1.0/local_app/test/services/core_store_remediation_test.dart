@@ -36,84 +36,94 @@ void main() {
       ]);
       await repo.updateCompletion('cx:work:1:2:A-only', true);
       final session = Session();
-      final store = makeStore(session);
+      final store = makeControllers(session);
       addTearDown(store.dispose);
       await store.restoreSession();
-      await store.followCourse('1:2', false);
-      await store.loginChaoxing(
+      await store.courses.followCourse('1:2', false);
+      await store.session.loginChaoxing(
         account: 'B',
         password: 'dummy',
         agreementAccepted: true,
       );
-      await store.syncAssignments();
-      expect(store.account, 'B');
+      await store.sync.syncAssignments();
+      expect(store.session.account, 'B');
       expect(
-        store.visibleAssignments.map((a) => a.title),
+        store.home.visibleAssignments.map((a) => a.title),
         containsAll(['shared', 'B-only']),
       );
-      expect(store.assignments.map((a) => a.title), isNot(contains('A-only')));
-      expect(store.hiddenAssignments, isEmpty);
-      expect(store.follows('1:2'), isTrue);
-      await store.loginChaoxing(
+      expect(
+        store.home.assignments.map((a) => a.title),
+        isNot(contains('A-only')),
+      );
+      expect(store.home.hiddenAssignments, isEmpty);
+      expect(store.courses.follows('1:2'), isTrue);
+      await store.session.loginChaoxing(
         account: 'A',
         password: 'dummy',
         agreementAccepted: true,
       );
-      await store.syncAssignments();
-      expect(store.hiddenAssignments.map((a) => a.title), contains('A-only'));
-      expect(store.follows('1:2'), isFalse);
+      await store.sync.syncAssignments();
+      expect(
+        store.home.hiddenAssignments.map((a) => a.title),
+        contains('A-only'),
+      );
+      expect(store.courses.follows('1:2'), isFalse);
     },
   );
   test('failed switch preserves the previous identity and records', () async {
     final session = Session(), client = Client()..failLogin = true;
-    final store = makeStore(session, client: client);
+    final store = makeControllers(session, client: client);
     addTearDown(store.dispose);
     await LocalAssignmentRepository().mergeAndSave([sample('A-only')]);
     await store.restoreSession();
-    await store.loginChaoxing(
+    await store.session.loginChaoxing(
       account: 'B',
       password: 'bad',
       agreementAccepted: true,
     );
-    expect(store.account, 'A');
+    expect(store.session.account, 'A');
     expect(session.account, 'A');
-    expect(store.assignments.map((a) => a.title), ['A-only']);
-    expect(store.error, contains('登录失败'));
+    expect(store.home.assignments.map((a) => a.title), ['A-only']);
+    expect(store.session.error, contains('登录失败'));
   });
   test('credential write failure rolls the active scope back', () async {
     final repo = LocalAssignmentRepository();
     await repo.mergeAndSave([sample('A-only')]);
     final session = Session();
-    final store = makeStore(session);
+    final client = Client();
+    final store = makeControllers(session, client: client);
     addTearDown(store.dispose);
     await store.restoreSession();
     session.failNextSave = true;
-    await store.loginChaoxing(
+    await store.session.loginChaoxing(
       account: 'B',
       password: 'dummy',
       agreementAccepted: true,
     );
-    expect(store.account, 'A');
+    expect(store.session.account, 'A');
     expect(session.account, 'A');
     expect((await repo.loadJournal()).single.title, 'A-only');
-    expect(store.error, contains('凭据写入失败'));
-    expect(store.chaoxingClient.needsSessionInitialization, isTrue);
-    await store.syncAssignments();
-    expect((store.chaoxingClient as Client).cookieOwner, 'A');
-    expect(store.assignments.map((a) => a.title), isNot(contains('B-only')));
+    expect(store.session.error, contains('凭据写入失败'));
+    expect(client.needsSessionInitialization, isTrue);
+    await store.sync.syncAssignments();
+    expect(client.cookieOwner, 'A');
+    expect(
+      store.home.assignments.map((a) => a.title),
+      isNot(contains('B-only')),
+    );
   });
   test(
     'a restored cache without credentials cannot publish private reminders',
     () async {
       await LocalAssignmentRepository().mergeAndSave([sample('private')]);
       final notifications = Notifications();
-      final store = makeStore(
+      final store = makeControllers(
         Session()..account = null,
         notifications: notifications,
       );
       addTearDown(store.dispose);
       await store.restoreSession();
-      expect(store.isAuthenticated, isFalse);
+      expect(store.session.isAuthenticated, isFalse);
       expect(
         notifications.starts.single.where((s) => s.startsWith('cx:')),
         isEmpty,
@@ -130,15 +140,15 @@ void main() {
     () async {
       final notifications = LogoutNotifications();
       final session = Session();
-      final store = makeStore(session, notifications: notifications);
+      final store = makeControllers(session, notifications: notifications);
       addTearDown(store.dispose);
       await store.restoreSession();
       notifications.fail = true;
-      await store.logout();
-      expect(store.isAuthenticated, isFalse);
+      await store.session.logout();
+      expect(store.session.isAuthenticated, isFalse);
       expect(session.account, isNull);
-      expect(store.error, contains('账号已退出'));
-      expect(store.error, contains('系统'));
+      expect(store.session.error, contains('账号已退出'));
+      expect(store.session.error, contains('系统'));
     },
   );
   test(
@@ -150,16 +160,16 @@ void main() {
       await repo.activateAccount('A');
       await repo.mergeAndSave([sample('A-only')]);
       final notifications = BoundaryNotifications();
-      final store = makeStore(Session(), notifications: notifications);
+      final store = makeControllers(Session(), notifications: notifications);
       addTearDown(store.dispose);
       await store.restoreSession();
       expect(notifications.pending, contains('A-only'));
-      await store.loginChaoxing(
+      await store.session.loginChaoxing(
         account: 'B',
         password: 'dummy',
         agreementAccepted: true,
       );
-      await store.syncAssignments();
+      await store.sync.syncAssignments();
       expect(notifications.pending, isNot(contains('A-only')));
     },
   );
@@ -180,31 +190,31 @@ void main() {
       'course_refs',
       '{broken',
     );
-    final store = makeStore(Session());
+    final store = makeControllers(Session());
     addTearDown(store.dispose);
     await store.restoreSession();
-    expect(store.assignments.single.title, 'intact');
-    expect(store.error, contains('课程'));
+    expect(store.home.assignments.single.title, 'intact');
+    expect(store.session.error, contains('课程'));
   });
   test('partial synchronization and its action survive restart', () async {
     final session = Session();
-    final store = makeStore(session, client: Client()..partial = true);
+    final store = makeControllers(session, client: Client()..partial = true);
     addTearDown(store.dispose);
     await store.restoreSession();
-    await store.syncAssignments();
-    expect(store.syncReport.phase, SyncPhase.partial);
-    final restored = makeStore(session);
+    await store.sync.syncAssignments();
+    expect(store.sync.syncReport.phase, SyncPhase.partial);
+    final restored = makeControllers(session);
     addTearDown(restored.dispose);
     await restored.restoreSession();
-    expect(restored.syncReport.phase, SyncPhase.partial);
+    expect(restored.sync.syncReport.phase, SyncPhase.partial);
     expect(
-      restored.syncReport.issues.single.kind,
+      restored.sync.syncReport.issues.single.kind,
       SyncIssueKind.verificationRequired,
     );
   });
   test('rule save waits for an older notification reschedule', () async {
     final notifications = Notifications();
-    final store = makeStore(Session(), notifications: notifications);
+    final store = makeControllers(Session(), notifications: notifications);
     addTearDown(store.dispose);
     await store.restoreSession();
     final gate = Completer<void>();
@@ -213,7 +223,9 @@ void main() {
     final refreshing = store.refreshAssignments();
     await notifications.started!.future;
     var finished = false;
-    final saving = store.saveReminderRule([7]).then((_) => finished = true);
+    final saving = store.reminders
+        .saveReminderRule([7])
+        .then((_) => finished = true);
     await Future<void>.delayed(Duration.zero);
     expect(finished, isFalse);
     gate.complete();

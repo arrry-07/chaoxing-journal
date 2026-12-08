@@ -4,11 +4,13 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:dio/dio.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:chaoxing_client/chaoxing_client.dart';
+import 'package:study_assistant_mobile/src/platform/generated/permissions_and_links.g.dart';
 import 'package:study_assistant_mobile/src/services/external_link_service.dart';
 import 'package:journal_core/journal_core.dart';
+
+import '../support/pigeon_test_helper.dart';
 
 const _deadlineBody = '作答时间：2026-12-30 09:00 至 2027-01-02 12:00';
 const _allowedCategories = {'课程列表', '课程入口', '课程导航', '作业列表', '作业详情', '其他'};
@@ -594,17 +596,14 @@ void main() {
           );
         }
 
-        const channel = MethodChannel('study_assistant/external_links');
-        final messenger =
-            TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
-        messenger.setMockMethodCallHandler(channel, (call) async {
-          expect(call.method, 'verifySession');
-          final probe = Uri.parse((call.arguments as Map)['url'] as String);
+        PigeonMockRegistry.mockExternalLinks((method, args) {
+          expect(method, 'verifySession');
+          final probe = Uri.parse(args[0]! as String);
           expect(probe.path, '/visit/stucoursemiddle');
           expect(probe.queryParameters['courseid'], courseId);
           return null;
         });
-        addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+        addTearDown(() => PigeonMockRegistry.mockExternalLinks(null));
         expect(await client.verifyInBrowser(), isFalse);
         final evidence = client.evidenceProbes.toJson();
         expect(evidence['catalog'], containsPair('container', 'courses'));
@@ -654,12 +653,19 @@ void main() {
         ]) {
           expect(encoded, isNot(contains(secret)));
         }
-        messenger.setMockMethodCallHandler(
-          channel,
-          (_) async => [
-            {'url': 'https://chaoxing.com/'},
-            {'url': 'https://mooc1.chaoxing.com/'},
-          ],
+        PigeonMockRegistry.mockExternalLinks(
+          (_, _) => VerificationSessionResultDto(
+            origins: [
+              VerificationOriginCookiesDto(
+                url: 'https://chaoxing.com/',
+                cookies: '',
+              ),
+              VerificationOriginCookiesDto(
+                url: 'https://mooc1.chaoxing.com/',
+                cookies: '',
+              ),
+            ],
+          ),
         );
         expect(await client.verifyInBrowser(), isTrue);
         final retry = client.fetchAssignmentsWithOptions(

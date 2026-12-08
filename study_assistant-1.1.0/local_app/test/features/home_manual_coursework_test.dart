@@ -1,8 +1,8 @@
 import 'dart:async';
+import 'package:study_assistant_mobile/src/local/local_assignment_repository.dart';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:study_assistant_mobile/src/app/app_shell.dart';
@@ -12,8 +12,8 @@ import 'package:study_assistant_mobile/src/features/manual_agenda_screen.dart';
 import 'package:study_assistant_mobile/src/features/widgets/manual_home_card.dart';
 import 'package:study_assistant_mobile/src/features/widgets/home_timeline_list.dart';
 import 'package:journal_core/journal_core.dart';
-import 'package:study_assistant_mobile/src/services/assignment_store.dart';
 import 'package:study_assistant_mobile/src/services/interaction_feedback_service.dart';
+import '../support/pigeon_test_helper.dart';
 import '../support/test_assembler.dart';
 
 Assignment _work(
@@ -50,14 +50,14 @@ ManualEntry _manual(
   done: done,
 );
 
-Future<AssignmentStore> _store(
+Future<JournalControllers> _store(
   List<Assignment> items, {
   List<ManualEntry> entries = const [],
   DateTime Function()? clock,
 }) async {
   TestStorageSeeder.autoSyncDisabled();
   TestStorageSeeder.seedSecureStorage();
-  final store = JournalTestHarness.createStore(
+  final store = JournalTestHarness.createControllers(
     sessionStore: FakeSecureSessionStore(
       account: 'student-1',
       password: 'secret',
@@ -68,12 +68,13 @@ Future<AssignmentStore> _store(
     clock: clock,
   );
   await store.restoreSession();
-  await store.repository.mergeAndSave(items);
+  await (store.accountSessionRepository as LocalAssignmentRepository)
+      .mergeAndSave(items);
   await store.restoreSession();
   if (entries.isNotEmpty) {
-    await store.saveNotebook(
+    await store.notebook.saveNotebook(
       (_) => StudyNotebook(entries: entries),
-      store.accountEpoch,
+      store.session.accountEpoch,
     );
   }
   return store;
@@ -81,22 +82,23 @@ Future<AssignmentStore> _store(
 
 Future<void> _pumpHome(
   WidgetTester tester,
-  AssignmentStore store,
+  JournalControllers store,
   DateTime now, {
   TextScaler? textScaler,
 }) async {
   await tester.pumpWidget(
-    MaterialApp(
-      theme: StudyAssistantTheme.light,
-      builder: (context, child) {
-        if (textScaler == null) return child!;
-        return MediaQuery(
-          data: MediaQuery.of(context).copyWith(textScaler: textScaler),
-          child: child!,
-        );
-      },
-      home: Scaffold(
-        body: AssignmentListScreen(store: store, clock: () => now),
+    JournalScope(
+      data: store,
+      child: MaterialApp(
+        theme: StudyAssistantTheme.light,
+        builder: (context, child) {
+          if (textScaler == null) return child!;
+          return MediaQuery(
+            data: MediaQuery.of(context).copyWith(textScaler: textScaler),
+            child: child!,
+          );
+        },
+        home: Scaffold(body: AssignmentListScreen(clock: () => now)),
       ),
     ),
   );
@@ -138,11 +140,11 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('保存个人安排'), findsNothing);
-    expect(store.notebook.entries, hasLength(1));
+    expect(store.notebook.notebook.entries, hasLength(1));
     expect(find.text('新手动待办'), findsOneWidget);
     expect(find.text('无截止日期'), findsWidgets);
-    expect(store.notebook.entries.single.title, '新手动待办');
-    expect(store.notebook.entries.single.course, '高等数学');
+    expect(store.notebook.notebook.entries.single.title, '新手动待办');
+    expect(store.notebook.notebook.entries.single.course, '高等数学');
   });
 
   testWidgets('manual todo joins the same day group and sorts by time', (
@@ -192,12 +194,12 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('需要完成的手动待办'), findsNothing);
     expect(find.text('撤销'), findsOneWidget);
-    expect(store.notebook.entries.single.done, isTrue);
+    expect(store.notebook.notebook.entries.single.done, isTrue);
 
     await tester.tap(find.text('撤销'));
     await tester.pumpAndSettle();
     expect(find.text('需要完成的手动待办'), findsOneWidget);
-    expect(store.notebook.entries.single.done, isFalse);
+    expect(store.notebook.notebook.entries.single.done, isFalse);
   });
 
   testWidgets('manual pin shares the pinned section and completion unpins it', (
@@ -217,13 +219,13 @@ void main() {
     await tester.tap(find.text('置顶'));
     await tester.pumpAndSettle();
     expect(find.text('置顶'), findsOneWidget);
-    expect(store.isManualPinned(manual), isTrue);
+    expect(store.home.isManualPinned(manual), isTrue);
 
     await tester.tap(find.byKey(const ValueKey('complete-manual-m1')));
     await tester.pumpAndSettle();
     expect(find.text('可置顶手动待办'), findsNothing);
     expect(find.text('置顶'), findsNothing);
-    expect(store.pinnedKeys, isEmpty);
+    expect(store.home.pinnedKeys, isEmpty);
   });
 
   testWidgets('automatic pin order uses only trusted exam start times', (
@@ -257,8 +259,8 @@ void main() {
 
     final store = await _store([notice], entries: [manual], clock: () => now);
     addTearDown(store.dispose);
-    expect(await store.togglePin(notice), isTrue);
-    expect(await store.toggleManualPin(manual), isTrue);
+    expect(await store.home.togglePin(notice), isTrue);
+    expect(await store.home.toggleManualPin(manual), isTrue);
     await _pumpHome(tester, store, now);
 
     expect(find.text('置顶'), findsOneWidget);
@@ -302,7 +304,7 @@ void main() {
       await _pumpHome(tester, store, now);
 
       Future<void> setFilters(HomeFilters filters) async {
-        await store.saveHomeFilters(filters, store.accountEpoch);
+        await store.home.saveHomeFilters(filters, store.session.accountEpoch);
         await tester.pumpAndSettle();
       }
 
@@ -399,27 +401,27 @@ void main() {
         HomeSortOrder.deadlineAsc,
         HomeSortOrder.deadlineDesc,
       ]) {
-        await store.saveHomeFilters(
+        await store.home.saveHomeFilters(
           HomeFilters(sortOrder: order),
-          store.accountEpoch,
+          store.session.accountEpoch,
         );
         await tester.pumpAndSettle();
         expectOverdueAtBottom();
 
-        expect(store.canTogglePin(overdueWork), isTrue);
-        expect(store.canToggleManualPin(overdueManual), isTrue);
-        expect(await store.togglePin(overdueWork), isTrue);
-        expect(await store.toggleManualPin(overdueManual), isTrue);
+        expect(store.home.canTogglePin(overdueWork), isTrue);
+        expect(store.home.canToggleManualPin(overdueManual), isTrue);
+        expect(await store.home.togglePin(overdueWork), isTrue);
+        expect(await store.home.toggleManualPin(overdueManual), isTrue);
         await tester.pumpAndSettle();
-        expect(store.isPinned(overdueWork), isTrue);
-        expect(store.isManualPinned(overdueManual), isTrue);
+        expect(store.home.isPinned(overdueWork), isTrue);
+        expect(store.home.isManualPinned(overdueManual), isTrue);
         expectOverdueOnTop();
 
-        expect(await store.togglePin(overdueWork), isTrue);
-        expect(await store.toggleManualPin(overdueManual), isTrue);
+        expect(await store.home.togglePin(overdueWork), isTrue);
+        expect(await store.home.toggleManualPin(overdueManual), isTrue);
         await tester.pumpAndSettle();
-        expect(store.isPinned(overdueWork), isFalse);
-        expect(store.isManualPinned(overdueManual), isFalse);
+        expect(store.home.isPinned(overdueWork), isFalse);
+        expect(store.home.isManualPinned(overdueManual), isFalse);
         expectOverdueAtBottom();
       }
     },
@@ -620,13 +622,13 @@ void main() {
     'Option X local completion does not show 今日已交完 and emits only complete feedback without double tap/cheer',
     (tester) async {
       debugDefaultTargetPlatformOverride = TargetPlatform.android;
-      final calls = <MethodCall>[];
-      const channel = MethodChannel(PlatformChannels.interactionSound);
-      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-          .setMockMethodCallHandler(channel, (call) async {
-            calls.add(call);
-            return null;
-          });
+      final calls = <Map<String, Object?>>[];
+      PigeonMockRegistry.mockInteractionSound((method, args) {
+        if (method == 'feedback') {
+          calls.add({'kind': args[0], 'sound': args[1], 'haptics': args[2]});
+        }
+        return null;
+      });
       InteractionFeedback.debugReset();
       try {
         final dueToday = Assignment(
@@ -640,7 +642,7 @@ void main() {
           lastSyncedAt: now,
         );
         final store = await _store([dueToday], clock: () => now);
-        await store.saveDisplay(
+        await store.display.saveDisplay(
           const DisplayPreferences(soundEnabled: true, hapticsEnabled: true),
         );
         addTearDown(store.dispose);
@@ -658,17 +660,13 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(find.textContaining('今日已交完'), findsNothing);
-        final kinds = calls
-            .where((c) => c.method == 'feedback')
-            .map((c) => (c.arguments as Map)['kind'])
-            .toList();
+        final kinds = calls.map((c) => c['kind']).toList();
         expect(kinds, [InteractionSoundKind.complete.name]);
         await tester.pumpWidget(const SizedBox.shrink());
       } finally {
         debugDefaultTargetPlatformOverride = null;
         InteractionFeedback.debugReset();
-        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-            .setMockMethodCallHandler(channel, null);
+        PigeonMockRegistry.mockInteractionSound(null);
       }
     },
   );
@@ -679,8 +677,16 @@ void main() {
     final store = await _store([], clock: () => now);
     addTearDown(store.dispose);
     await tester.pumpWidget(
-      MaterialApp(
-        home: ManualEntryEditor(store: store, entryId: 'gone'),
+      JournalScope(
+        data: store,
+        child: MaterialApp(
+          home: ManualEntryEditor(
+            notebook: store.notebook,
+            reminders: store.reminders,
+            display: store.display,
+            entryId: 'gone',
+          ),
+        ),
       ),
     );
     await tester.pumpAndSettle();
@@ -690,11 +696,23 @@ void main() {
   testWidgets('editor course picker fills the course field', (tester) async {
     final store = await _store([], clock: () => now);
     addTearDown(store.dispose);
-    await store.repository.saveCourses(const [
-      CourseRef(courseId: '1', clazzId: '2', name: '高等数学'),
-    ], account: store.account);
+    await (store.accountSessionRepository as LocalAssignmentRepository)
+        .saveCourses(const [
+          CourseRef(courseId: '1', clazzId: '2', name: '高等数学'),
+        ], account: store.session.account);
     await store.restoreSession();
-    await tester.pumpWidget(MaterialApp(home: ManualEntryEditor(store: store)));
+    await tester.pumpWidget(
+      JournalScope(
+        data: store,
+        child: MaterialApp(
+          home: ManualEntryEditor(
+            notebook: store.notebook,
+            reminders: store.reminders,
+            display: store.display,
+          ),
+        ),
+      ),
+    );
     await tester.pumpAndSettle();
 
     await tester.tap(find.byTooltip('从我的课程选择'));
@@ -729,7 +747,9 @@ void main() {
           path: '/assignments/manual/:id',
           onExit: (_, __) => guard.confirmLeave(routeScope: '/assignments'),
           builder: (_, state) => ManualEntryEditor(
-            store: store,
+            notebook: store.notebook,
+            reminders: store.reminders,
+            display: store.display,
             entryId: state.pathParameters['id'],
             routeScope: '/assignments',
           ),
@@ -740,7 +760,10 @@ void main() {
     await tester.pumpWidget(
       UnsavedEditGuardScope(
         guard: guard,
-        child: MaterialApp.router(routerConfig: router),
+        child: JournalScope(
+          data: store,
+          child: MaterialApp.router(routerConfig: router),
+        ),
       ),
     );
     await tester.pumpAndSettle();
@@ -756,6 +779,6 @@ void main() {
 
     expect(find.text('放弃未保存的修改？'), findsNothing);
     expect(find.text('home'), findsOneWidget);
-    expect(store.notebook.entries, isEmpty);
+    expect(store.notebook.notebook.entries, isEmpty);
   });
 }

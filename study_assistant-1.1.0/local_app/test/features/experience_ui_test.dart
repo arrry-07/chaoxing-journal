@@ -18,7 +18,7 @@ void main() {
     (t) async {
       final semantics = t.ensureSemantics();
       await initializeDateFormatting('zh_CN');
-      final s = JournalTestHarness.createStore(
+      final s = JournalTestHarness.createControllers(
         sessionStore: SecureSessionStore(),
         notificationService: LocalNotificationService(),
         widgetSnapshotService: WidgetSnapshotService(),
@@ -41,8 +41,9 @@ void main() {
         a('cx:activity:1:2:4', '课堂题', 1, 'pending'),
       ]);
       await t.pumpWidget(
-        MaterialApp(
-          home: Scaffold(body: AssignmentListScreen(store: s)),
+        JournalScope(
+          data: s,
+          child: MaterialApp(home: Scaffold(body: AssignmentListScreen())),
         ),
       );
       expect(
@@ -55,7 +56,7 @@ void main() {
       expect(find.textContaining('近期截止'), findsNothing);
       expect(
         AssignmentQuery.nextActionable(
-          s.courseAssignments,
+          s.home.courseAssignments,
           now: DateTime.now(),
         )?.title,
         '近期待交题',
@@ -70,8 +71,9 @@ void main() {
       expect(find.text('三月旧题'), findsNothing);
       expect(find.text('课堂题'), findsNothing);
       await t.pumpWidget(
-        MaterialApp(
-          home: Scaffold(body: CalendarScreen(store: s)),
+        JournalScope(
+          data: s,
+          child: MaterialApp(home: Scaffold(body: CalendarScreen())),
         ),
       );
       expect(find.text('回今天'), findsNothing);

@@ -1,6 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
+import '../support/test_assembler.dart';
 import 'package:flutter/material.dart';
-import 'package:study_assistant_mobile/src/services/assignment_store.dart';
 import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
 import 'package:study_assistant_mobile/src/services/local_notification_service.dart';
 import 'package:study_assistant_mobile/src/services/widget_snapshot_service.dart';
@@ -46,26 +46,43 @@ Assignment exam({
   ),
 );
 
-class _PreviewArchiveStore extends AssignmentStore {
+class _PreviewArchiveStore extends TestJournalScope {
   _PreviewArchiveStore(this.preview)
-    : super(
+    : super.create(
         sessionStore: SecureSessionStore(),
         notificationService: LocalNotificationService(),
         widgetSnapshotService: WidgetSnapshotService(),
-      );
+      ) {
+    bindOverrides(
+      home: _PreviewArchiveHomeView(controllers!.home, this),
+      courses: _EmptyCoursesView(controllers!.courses, pulse: pulse),
+    );
+  }
   final Assignment preview;
   int hiddenCalls = 0;
+}
+
+class _PreviewArchiveHomeView extends DelegatingHomeCourseworkFeed {
+  _PreviewArchiveHomeView(super.base, this._owner) : super(pulse: _owner.pulse);
+  final _PreviewArchiveStore _owner;
+
   @override
-  List<Assignment> get homeDisplayAssignments => [preview];
+  List<Assignment> get homeDisplayAssignments => <Assignment>[_owner.preview];
   @override
-  List<Assignment> get homeCatalogAssignments => [preview];
+  List<Assignment> get homeCatalogAssignments => <Assignment>[_owner.preview];
   @override
-  List<Assignment> get courseAssignments => [];
+  List<Assignment> get courseAssignments => const <Assignment>[];
   @override
-  Future<bool> hideAssignment(String id) async {
-    hiddenCalls++;
+  Future<bool> hideAssignment(String assignmentId) async {
+    _owner.hiddenCalls++;
     return true;
   }
+}
+
+class _EmptyCoursesView extends DelegatingCourseCatalogActions {
+  _EmptyCoursesView(super.base, {super.pulse});
+  @override
+  List<Assignment> get courseAssignments => const <Assignment>[];
 }
 
 void main() {
@@ -75,8 +92,9 @@ void main() {
       final store = _PreviewArchiveStore(exam());
       addTearDown(store.dispose);
       await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(body: AssignmentListScreen(store: store)),
+        JournalScope(
+          data: store,
+          child: MaterialApp(home: Scaffold(body: AssignmentListScreen())),
         ),
       );
       await tester.pumpAndSettle();

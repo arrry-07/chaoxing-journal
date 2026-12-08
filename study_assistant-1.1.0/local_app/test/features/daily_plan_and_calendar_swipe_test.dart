@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:study_assistant_mobile/src/local/local_assignment_repository.dart';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -10,7 +11,6 @@ import 'package:study_assistant_mobile/src/features/daily_plan_screen.dart';
 import 'package:study_assistant_mobile/src/features/widgets/home_timeline_list.dart';
 import 'package:chaoxing_client/chaoxing_client.dart';
 import 'package:journal_core/journal_core.dart';
-import 'package:study_assistant_mobile/src/services/assignment_store.dart';
 import '../support/test_assembler.dart';
 
 class _PreviewSyncClient extends ChaoxingLocalClient {
@@ -35,9 +35,9 @@ class _PreviewSyncClient extends ChaoxingLocalClient {
   }
 }
 
-class _SpySaveStore extends AssignmentStore {
+class _SpySaveStore extends TestJournalScope {
   _SpySaveStore({super.chaoxingClient, super.clock})
-    : super(
+    : super.create(
         sessionStore: FakeSecureSessionStore(
           account: 'student-1933',
           password: 'pw',
@@ -47,18 +47,56 @@ class _SpySaveStore extends AssignmentStore {
           legacyAssignmentMigrationComplete: true,
         ),
         widgetSnapshotService: FakeWidgetSnapshotService(),
-      );
+      ) {
+    bindOverrides(
+      home: _SpyHomeView(controllers!.home, this),
+      notebook: _SpyNotebookView(controllers!.notebook, this),
+      reminders: _SpyRemindersView(controllers!.reminders, this),
+    );
+  }
 
   int savePersonalCalls = 0;
+
+  Future<bool> _recordSavePersonal(
+    PersonalWorkspace Function(PersonalWorkspace) update,
+    int expectedEpoch,
+  ) {
+    savePersonalCalls++;
+    return controllers!.personalController.savePersonal(update, expectedEpoch);
+  }
+}
+
+class _SpyHomeView extends DelegatingHomeCourseworkFeed {
+  _SpyHomeView(super.base, this._owner) : super(pulse: _owner.pulse);
+  final _SpySaveStore _owner;
 
   @override
   Future<bool> savePersonal(
     PersonalWorkspace Function(PersonalWorkspace) update,
     int expectedEpoch,
-  ) {
-    savePersonalCalls++;
-    return super.savePersonal(update, expectedEpoch);
-  }
+  ) => _owner._recordSavePersonal(update, expectedEpoch);
+}
+
+class _SpyNotebookView extends DelegatingManualNotebookActions {
+  _SpyNotebookView(super.base, this._owner) : super(pulse: _owner.pulse);
+  final _SpySaveStore _owner;
+
+  @override
+  Future<bool> savePersonal(
+    PersonalWorkspace Function(PersonalWorkspace) update,
+    int expectedEpoch,
+  ) => _owner._recordSavePersonal(update, expectedEpoch);
+}
+
+class _SpyRemindersView extends DelegatingReminderSettingsActions {
+  _SpyRemindersView(super.base, this._owner) : super(pulse: _owner.pulse);
+  final _SpySaveStore _owner;
+
+  @override
+  Future<bool> savePersonal(
+    PersonalWorkspace Function(PersonalWorkspace) update,
+    int expectedEpoch,
+  ) => _owner._recordSavePersonal(update, expectedEpoch);
 }
 
 Assignment _work(
@@ -89,13 +127,14 @@ Future<_SpySaveStore> _setupStore(
   final store = _SpySaveStore(chaoxingClient: chaoxingClient, clock: clock);
   await store.restoreSession();
   if (items.isNotEmpty) {
-    await store.repository.mergeAndSave(items);
+    await (store.accountSessionRepository as LocalAssignmentRepository)
+        .mergeAndSave(items);
     await store.restoreSession();
   }
   if (manualEntries.isNotEmpty) {
-    await store.saveNotebook(
+    await store.notebook.saveNotebook(
       (n) => n.withEntries(manualEntries),
-      store.accountEpoch,
+      store.session.accountEpoch,
     );
   }
   store.savePersonalCalls = 0;
@@ -151,22 +190,25 @@ void main() {
         ]);
         addTearDown(store.dispose);
 
-        await store.setLocallyCompleted(localDone, true);
-        await store.setLocallyCompleted(extraLocalDone, true);
-        await store.savePersonal(
+        await store.home.setLocallyCompleted(localDone, true);
+        await store.home.setLocallyCompleted(extraLocalDone, true);
+        await store.notebook.savePersonal(
           (w) => w.withPlans([
             DailyPlanItem(cloudDone.id, today, 25, done: false),
             DailyPlanItem(localDone.id, today, 35, done: false),
             DailyPlanItem(pending.id, today, 40, done: false),
           ]),
-          store.accountEpoch,
+          store.session.accountEpoch,
         );
         store.savePersonalCalls = 0;
 
         await tester.pumpWidget(
-          MaterialApp(
-            theme: StudyAssistantTheme.light,
-            home: DailyPlanScreen(store: store),
+          JournalScope(
+            data: store,
+            child: MaterialApp(
+              theme: StudyAssistantTheme.light,
+              home: DailyPlanScreen(),
+            ),
           ),
         );
         await tester.pumpAndSettle();
@@ -187,7 +229,7 @@ void main() {
         expect(find.text('该作业在学习通已提交，计划已自动计入完成'), findsOneWidget);
         expect(store.savePersonalCalls, 0);
         expect(
-          store.personal.plans
+          store.notebook.personal.plans
               .firstWhere((p) => p.assignmentId == cloudDone.id)
               .done,
           isFalse,
@@ -198,15 +240,15 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.text('已在作业详情标记本机完成，如需取消请前往作业详情操作'), findsOneWidget);
         expect(store.savePersonalCalls, 0);
-        expect(store.isLocallyCompleted(localDone), isTrue);
+        expect(store.home.isLocallyCompleted(localDone), isTrue);
 
         // Checking and unchecking pending item updates plan.done without touching locallyCompleted.
         await tester.tap(find.text('待办未完成作业'));
         await tester.pumpAndSettle();
         expect(find.text('3/3 项已完成 · 预计剩余 0 分钟'), findsOneWidget);
-        expect(store.isLocallyCompleted(pending), isFalse);
+        expect(store.home.isLocallyCompleted(pending), isFalse);
         expect(
-          store.personal.plans
+          store.notebook.personal.plans
               .firstWhere((p) => p.assignmentId == pending.id)
               .done,
           isTrue,
@@ -216,7 +258,7 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.text('2/3 项已完成 · 预计剩余 40 分钟'), findsOneWidget);
         expect(
-          store.personal.plans
+          store.notebook.personal.plans
               .firstWhere((p) => p.assignmentId == pending.id)
               .done,
           isFalse,
@@ -261,19 +303,20 @@ void main() {
         final store = await _setupStore([cloudDone, localToggle]);
         addTearDown(store.dispose);
 
-        await store.savePersonal(
+        await store.notebook.savePersonal(
           (w) => w.withPlans([
             DailyPlanItem(cloudDone.id, today, 20, done: false),
             DailyPlanItem(localToggle.id, today, 30, done: false),
           ]),
-          store.accountEpoch,
+          store.session.accountEpoch,
         );
 
         await tester.pumpWidget(
-          MaterialApp(
-            theme: StudyAssistantTheme.light,
-            home: Scaffold(
-              body: AssignmentListScreen(store: store, clock: () => now),
+          JournalScope(
+            data: store,
+            child: MaterialApp(
+              theme: StudyAssistantTheme.light,
+              home: Scaffold(body: AssignmentListScreen(clock: () => now)),
             ),
           ),
         );
@@ -281,12 +324,12 @@ void main() {
 
         expect(find.text('今日计划 · 已完成1/2'), findsOneWidget);
 
-        await store.setLocallyCompleted(localToggle, true);
+        await store.home.setLocallyCompleted(localToggle, true);
         await tester.pumpAndSettle();
 
         expect(find.text('今日计划 · 已完成2/2'), findsOneWidget);
 
-        await store.setLocallyCompleted(localToggle, false);
+        await store.home.setLocallyCompleted(localToggle, false);
         await tester.pumpAndSettle();
 
         expect(find.text('今日计划 · 已完成1/2'), findsOneWidget);
@@ -342,26 +385,27 @@ void main() {
           store.dispose();
         });
 
-        await store.savePersonal(
+        await store.notebook.savePersonal(
           (w) => w.withPlans([
             DailyPlanItem(persistedPending.id, today, 30, done: false),
           ]),
-          store.accountEpoch,
+          store.session.accountEpoch,
         );
 
-        final syncFuture = store.syncAssignments();
+        final syncFuture = store.sync.syncAssignments();
         await previewPublished.future;
 
         expect(
-          store.assignmentForDailyPlan(persistedPending.id)?.isCompleted,
+          store.home.assignmentForDailyPlan(persistedPending.id)?.isCompleted,
           isTrue,
         );
 
         await tester.pumpWidget(
-          MaterialApp(
-            theme: StudyAssistantTheme.light,
-            home: Scaffold(
-              body: AssignmentListScreen(store: store, clock: () => now),
+          JournalScope(
+            data: store,
+            child: MaterialApp(
+              theme: StudyAssistantTheme.light,
+              home: Scaffold(body: AssignmentListScreen(clock: () => now)),
             ),
           ),
         );
@@ -369,9 +413,12 @@ void main() {
         expect(find.text('今日计划 · 已完成1/1'), findsOneWidget);
 
         await tester.pumpWidget(
-          MaterialApp(
-            theme: StudyAssistantTheme.light,
-            home: DailyPlanScreen(store: store),
+          JournalScope(
+            data: store,
+            child: MaterialApp(
+              theme: StudyAssistantTheme.light,
+              home: DailyPlanScreen(),
+            ),
           ),
         );
         await tester.pump();
@@ -424,32 +471,33 @@ void main() {
         ], clock: () => now);
         addTearDown(store.dispose);
 
-        await store.setLocallyCompleted(localHidden, true);
-        await store.savePersonal(
+        await store.home.setLocallyCompleted(localHidden, true);
+        await store.notebook.savePersonal(
           (w) => w.withPlans([
             DailyPlanItem(cloudHidden.id, today, 20, done: false),
             DailyPlanItem(localHidden.id, today, 25, done: false),
             DailyPlanItem(stillPending.id, today, 40, done: false),
           ]),
-          store.accountEpoch,
+          store.session.accountEpoch,
         );
         expect(
-          await store.setAssignmentsHidden([
+          await store.home.setAssignmentsHidden([
             cloudHidden.id,
             localHidden.id,
           ], true),
           isTrue,
         );
-        expect(store.findAssignment(cloudHidden.id), isNull);
-        expect(store.findAssignment(localHidden.id), isNull);
-        expect(store.assignmentForDailyPlan(cloudHidden.id), isNotNull);
-        expect(store.assignmentForDailyPlan(localHidden.id), isNotNull);
+        expect(store.home.findAssignment(cloudHidden.id), isNull);
+        expect(store.home.findAssignment(localHidden.id), isNull);
+        expect(store.home.assignmentForDailyPlan(cloudHidden.id), isNotNull);
+        expect(store.home.assignmentForDailyPlan(localHidden.id), isNotNull);
 
         await tester.pumpWidget(
-          MaterialApp(
-            theme: StudyAssistantTheme.light,
-            home: Scaffold(
-              body: AssignmentListScreen(store: store, clock: () => now),
+          JournalScope(
+            data: store,
+            child: MaterialApp(
+              theme: StudyAssistantTheme.light,
+              home: Scaffold(body: AssignmentListScreen(clock: () => now)),
             ),
           ),
         );
@@ -457,9 +505,12 @@ void main() {
         expect(find.text('今日计划 · 已完成2/3'), findsOneWidget);
 
         await tester.pumpWidget(
-          MaterialApp(
-            theme: StudyAssistantTheme.light,
-            home: DailyPlanScreen(store: store),
+          JournalScope(
+            data: store,
+            child: MaterialApp(
+              theme: StudyAssistantTheme.light,
+              home: DailyPlanScreen(),
+            ),
           ),
         );
         await tester.pumpAndSettle();
@@ -524,10 +575,11 @@ void main() {
         addTearDown(store.dispose);
 
         await tester.pumpWidget(
-          MaterialApp(
-            theme: StudyAssistantTheme.light,
-            home: Scaffold(
-              body: CalendarScreen(store: store, clock: () => now),
+          JournalScope(
+            data: store,
+            child: MaterialApp(
+              theme: StudyAssistantTheme.light,
+              home: Scaffold(body: CalendarScreen(clock: () => now)),
             ),
           ),
         );
@@ -544,7 +596,7 @@ void main() {
         await tester.pumpAndSettle();
         final day = PersonalWorkspace.dayKey(now);
         expect(
-          store.personal.plans
+          store.notebook.personal.plans
               .where((p) => p.day == day && p.assignmentId == pending.id)
               .single
               .minutes,
@@ -557,7 +609,7 @@ void main() {
         await tester.drag(pendingSwipe, const Offset(140, 0));
         await tester.pumpAndSettle();
         expect(
-          store.personal.plans.where(
+          store.notebook.personal.plans.where(
             (p) => p.day == day && p.assignmentId == pending.id,
           ),
           isEmpty,
@@ -567,12 +619,12 @@ void main() {
         // Left swipe toggles pin on and off.
         await tester.drag(pendingSwipe, const Offset(-140, 0));
         await tester.pumpAndSettle();
-        expect(store.isPinned(pending), isTrue);
+        expect(store.home.isPinned(pending), isTrue);
         expect(find.text('已置顶'), findsOneWidget);
 
         await tester.drag(pendingSwipe, const Offset(-140, 0));
         await tester.pumpAndSettle();
-        expect(store.isPinned(pending), isFalse);
+        expect(store.home.isPinned(pending), isFalse);
         expect(find.text('已取消置顶'), findsOneWidget);
 
         // Switch to yesterday where completed past exam appears in agenda, and verify right swipe is disabled.
@@ -590,7 +642,7 @@ void main() {
         await tester.drag(completedSwipe, const Offset(140, 0));
         await tester.pumpAndSettle();
         expect(
-          store.personal.plans.where(
+          store.notebook.personal.plans.where(
             (p) => p.day == day && p.assignmentId == completedExam.id,
           ),
           isEmpty,
@@ -620,10 +672,11 @@ void main() {
         addTearDown(store.dispose);
 
         await tester.pumpWidget(
-          MaterialApp(
-            theme: StudyAssistantTheme.light,
-            home: Scaffold(
-              body: CalendarScreen(store: store, clock: () => now),
+          JournalScope(
+            data: store,
+            child: MaterialApp(
+              theme: StudyAssistantTheme.light,
+              home: Scaffold(body: CalendarScreen(clock: () => now)),
             ),
           ),
         );
@@ -637,7 +690,7 @@ void main() {
         await tester.drag(m1Tile, const Offset(180, 0));
         await tester.pumpAndSettle();
         expect(
-          store.notebook.entries.firstWhere((e) => e.id == m1.id).done,
+          store.notebook.notebook.entries.firstWhere((e) => e.id == m1.id).done,
           isTrue,
         );
         expect(find.text('日历手动待办'), findsNothing);
@@ -647,7 +700,7 @@ void main() {
         await tester.tap(find.text('撤销'));
         await tester.pumpAndSettle();
         expect(
-          store.notebook.entries.firstWhere((e) => e.id == m1.id).done,
+          store.notebook.notebook.entries.firstWhere((e) => e.id == m1.id).done,
           isFalse,
         );
         expect(find.text('日历手动待办'), findsOneWidget);
@@ -658,11 +711,11 @@ void main() {
         await tester.pumpAndSettle();
         await tester.drag(m2Tile, const Offset(-180, 0));
         await tester.pumpAndSettle();
-        expect(store.isManualPinned(m2), isTrue);
+        expect(store.home.isManualPinned(m2), isTrue);
         expect(find.text('已置顶'), findsOneWidget);
         await tester.tap(find.text('撤销'));
         await tester.pumpAndSettle();
-        expect(store.isManualPinned(m2), isFalse);
+        expect(store.home.isManualPinned(m2), isFalse);
 
         // Long-press menu opens delete confirmation dialog and deletes on confirm.
         await tester.longPress(find.text('日历待删除考试'));
@@ -679,7 +732,10 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        expect(store.notebook.entries.any((e) => e.id == m2.id), isFalse);
+        expect(
+          store.notebook.notebook.entries.any((e) => e.id == m2.id),
+          isFalse,
+        );
         expect(find.text('已删除个人安排'), findsOneWidget);
       },
     );
@@ -706,10 +762,11 @@ void main() {
         addTearDown(store.dispose);
 
         await tester.pumpWidget(
-          MaterialApp(
-            theme: StudyAssistantTheme.light,
-            home: Scaffold(
-              body: CalendarScreen(store: store, clock: () => now),
+          JournalScope(
+            data: store,
+            child: MaterialApp(
+              theme: StudyAssistantTheme.light,
+              home: Scaffold(body: CalendarScreen(clock: () => now)),
             ),
           ),
         );
@@ -768,13 +825,14 @@ void main() {
           manualEntries: [manual],
         );
         addTearDown(store.dispose);
-        await store.togglePin(pinned);
+        await store.home.togglePin(pinned);
 
         await tester.pumpWidget(
-          MaterialApp(
-            theme: StudyAssistantTheme.light,
-            home: Scaffold(
-              body: AssignmentListScreen(store: store, clock: () => now),
+          JournalScope(
+            data: store,
+            child: MaterialApp(
+              theme: StudyAssistantTheme.light,
+              home: Scaffold(body: AssignmentListScreen(clock: () => now)),
             ),
           ),
         );
@@ -795,7 +853,9 @@ void main() {
         );
         await tester.pumpAndSettle();
         expect(
-          store.personal.plans.where((p) => p.assignmentId == pinned.id),
+          store.notebook.personal.plans.where(
+            (p) => p.assignmentId == pinned.id,
+          ),
           hasLength(1),
         );
 
@@ -806,7 +866,9 @@ void main() {
         );
         await tester.pumpAndSettle();
         expect(
-          store.notebook.entries.firstWhere((e) => e.id == manual.id).done,
+          store.notebook.notebook.entries
+              .firstWhere((e) => e.id == manual.id)
+              .done,
           isTrue,
         );
       },

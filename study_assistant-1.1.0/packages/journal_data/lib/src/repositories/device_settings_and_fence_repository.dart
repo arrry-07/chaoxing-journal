@@ -1,12 +1,11 @@
 import 'package:journal_core/journal_core.dart';
 
-/// Device-global notification privacy and legacy cleanup fence state.
+/// Device-global notification privacy fence state.
 typedef NotificationPrivacyFenceState = ({
   bool showDetails,
   bool verifiedHidden,
   bool privacyCleanupPending,
   Set<String> pendingNativeCleanupAccounts,
-  bool legacyScheduleCleanupDone,
 });
 
 /// Device-global launch version state used by post-upgrade quick refresh.
@@ -16,9 +15,12 @@ typedef NotificationPrivacyFenceState = ({
 /// upgrade-from-older-build semantics remain identical.
 typedef LaunchVersionState = ({int? versionCode, bool hasPersistedSyncReport});
 
+/// Result comparing newly persisted display preferences against the previous
+/// durable value inside the serialized display-write queue.
+typedef DisplayPreferencesSaveResult = ({bool rangeChanged, bool themeChanged});
+
 /// Device-global preferences, update-ignore state, and notification privacy /
-/// history-purge fences (independent class-B domain interface; consolidated
-/// production implementation lands in P2 part 2).
+/// history-purge fences (independent class-B domain interface).
 ///
 /// Invariants:
 /// 1. Device scope: keys persist across account switches and are excluded from
@@ -29,7 +31,9 @@ typedef LaunchVersionState = ({int? versionCode, bool hasPersistedSyncReport});
 abstract interface class DeviceSettingsAndFenceRepository {
   Future<DisplayPreferences> loadDisplayPreferences();
 
-  Future<void> saveDisplayPreferences(DisplayPreferences preferences);
+  Future<DisplayPreferencesSaveResult> saveDisplayPreferences(
+    DisplayPreferences preferences,
+  );
 
   Future<LaunchVersionState> loadLaunchVersionState();
 
@@ -40,19 +44,22 @@ abstract interface class DeviceSettingsAndFenceRepository {
   Future<void> saveNotificationDetailsSetting({
     required bool showDetails,
     required bool verifiedHidden,
+    String? account,
+    Future<bool> Function()? canCommit,
   });
+
+  Future<void> markPrivacyVerifiedHiddenIfDetailsDisabled();
 
   Future<void> setPrivacyCleanupPending(bool pending);
 
   Future<void> savePendingNativeCleanupAccounts(Set<String> accountHashes);
 
-  Future<void> markLegacyScheduleCleanupDone();
+  Future<bool> markLegacyScheduleCleanupDone();
 
-  Future<({String? requestAccountHash, int? generation})>
-  loadHistoryPurgeIntent();
+  Future<({String? requestId, int? generation})> loadHistoryPurgeIntent();
 
   Future<void> saveHistoryPurgeIntent({
-    required String accountHash,
+    required String requestId,
     required int generation,
   });
 

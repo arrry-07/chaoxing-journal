@@ -24,9 +24,9 @@ void main() {
       'MaterialIcons',
     )..addFont(rootBundle.load('fonts/MaterialIcons-Regular.otf'))).load();
     TestStorageSeeder.empty();
-    final store = f.makeStore(f.Session());
+    final store = f.makeControllers(f.Session());
     await store.restoreSession();
-    store.changes = [
+    store.syncController.changes = [
       AssignmentChange(
         assignmentId: 'cx:work:1:2:3',
         title: '合成实验报告',
@@ -50,19 +50,22 @@ void main() {
       await t.pumpWidget(
         RepaintBoundary(
           key: key,
-          child: MaterialApp(
-            theme: StudyAssistantTheme.light,
-            debugShowCheckedModeBanner: false,
-            builder: (context, child) => MediaQuery(
-              data: MediaQuery.of(
-                context,
-              ).copyWith(textScaler: TextScaler.linear(scale)),
-              child: child!,
-            ),
-            home: Scaffold(
-              body: page == 'backup'
-                  ? BackupScreen(store: store)
-                  : AssignmentChangesScreen(store: store),
+          child: JournalScope(
+            data: store,
+            child: MaterialApp(
+              theme: StudyAssistantTheme.light,
+              debugShowCheckedModeBanner: false,
+              builder: (context, child) => MediaQuery(
+                data: MediaQuery.of(
+                  context,
+                ).copyWith(textScaler: TextScaler.linear(scale)),
+                child: child!,
+              ),
+              home: Scaffold(
+                body: page == 'backup'
+                    ? BackupScreen()
+                    : AssignmentChangesScreen(),
+              ),
             ),
           ),
         ),

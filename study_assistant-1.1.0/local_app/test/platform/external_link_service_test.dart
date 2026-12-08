@@ -2,19 +2,16 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:study_assistant_mobile/src/services/external_link_service.dart';
 
+import '../support/pigeon_test_helper.dart';
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
-  const channel = MethodChannel('study_assistant/external_links');
-  tearDown(
-    () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(channel, null),
-  );
+  tearDown(() => PigeonMockRegistry.mockExternalLinks(null));
 
   test('external platform errors produce a recoverable false result', () async {
-    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(channel, (_) async {
-          throw PlatformException(code: 'no_handler');
-        });
+    PigeonMockRegistry.mockExternalLinks((_, _) {
+      throw PlatformException(code: 'no_handler');
+    });
     expect(
       await ExternalLinkService().openUrl('https://chaoxing.com/'),
       isFalse,
@@ -23,12 +20,11 @@ void main() {
   test(
     'feedback email uses the external-link bridge and returns launch status',
     () async {
-      final calls = <MethodCall>[];
-      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-          .setMockMethodCallHandler(channel, (call) async {
-            calls.add(call);
-            return true;
-          });
+      final calls = <(String, List<Object?>)>[];
+      PigeonMockRegistry.mockExternalLinks((method, args) {
+        calls.add((method, args));
+        return true;
+      });
 
       final opened = await ExternalLinkService().composeFeedbackEmail(
         '主题 & 版本',
@@ -36,11 +32,8 @@ void main() {
       );
 
       expect(opened, isTrue);
-      expect(calls.single.method, 'composeFeedbackEmail');
-      expect(calls.single.arguments, {
-        'subject': '主题 & 版本',
-        'body': '问题：中文换行\n特殊字符 &?%+#',
-      });
+      expect(calls.single.$1, 'composeFeedbackEmail');
+      expect(calls.single.$2, ['主题 & 版本', '问题：中文换行\n特殊字符 &?%+#']);
     },
   );
   test('feedback email platform failures return false', () async {
@@ -48,10 +41,9 @@ void main() {
       PlatformException(code: 'no_handler'),
       MissingPluginException('missing'),
     ]) {
-      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-          .setMockMethodCallHandler(channel, (_) async {
-            throw error;
-          });
+      PigeonMockRegistry.mockExternalLinks((_, _) {
+        throw error;
+      });
       expect(
         await ExternalLinkService().composeFeedbackEmail('主题', '正文'),
         isFalse,
@@ -64,14 +56,11 @@ void main() {
     test(
       'homework only opens Chaoxing and never silently launches browser: $appSupported',
       () async {
-        final calls = <MethodCall>[];
-        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-            .setMockMethodCallHandler(channel, (call) async {
-              calls.add(call);
-              return call.method == 'openChaoxingAssignment'
-                  ? appSupported
-                  : true;
-            });
+        final calls = <(String, List<Object?>)>[];
+        PigeonMockRegistry.mockExternalLinks((method, args) {
+          calls.add((method, args));
+          return method == 'openChaoxingAssignment' ? appSupported : true;
+        });
         final result = await ExternalLinkService().openAssignment(homework);
         expect(
           result,
@@ -79,13 +68,8 @@ void main() {
               ? AssignmentLaunchTarget.chaoxing
               : AssignmentLaunchTarget.unavailable,
         );
-        expect(
-          calls.map((c) => c.method),
-          appSupported
-              ? ['openChaoxingAssignment']
-              : ['openChaoxingAssignment'],
-        );
-        expect(calls.every((c) => c.arguments['url'] == homework), isTrue);
+        expect(calls.map((c) => c.$1), ['openChaoxingAssignment']);
+        expect(calls.every((c) => c.$2.single == homework), isTrue);
       },
     );
   }

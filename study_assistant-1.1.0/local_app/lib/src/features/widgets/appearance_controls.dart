@@ -4,31 +4,33 @@ import '../../app/journal.dart';
 import '../../app/journal_motion.dart';
 import '../../app/transient_feedback.dart';
 import 'package:journal_core/journal_core.dart';
-import '../../services/assignment_store.dart';
-import '../../services/interaction_feedback_service.dart';
+import '../../domain/scope/journal_scope.dart';
 import 'journal_grouped_card.dart';
 
 Future<void> saveDisplaySetting(
   BuildContext context,
-  AssignmentStore store,
+  DisplayPreferencesActions displayActions,
   DisplayPreferences next,
 ) async {
-  final error = await store.saveDisplay(next);
-  if (error != null && context.mounted && identical(store.display, next)) {
+  final error = await displayActions.saveDisplay(next);
+  if (error != null &&
+      context.mounted &&
+      identical(displayActions.display, next)) {
     showJournalMessage(context, error);
   }
 }
 
 class AppearanceControls extends StatelessWidget {
-  const AppearanceControls({super.key, required this.store, this.onMore});
+  const AppearanceControls({super.key, this.display, this.onMore});
 
-  final AssignmentStore store;
+  final DisplayPreferencesActions? display;
   final VoidCallback? onMore;
 
   @override
   Widget build(BuildContext context) {
     final journal = Journal.of(context);
-    final display = store.display;
+    final displayActions = this.display ?? JournalScope.displayOf(context);
+    final display = displayActions.display;
     final largeText = JournalLayout.isLargeText(context);
     final systemDark =
         MediaQuery.platformBrightnessOf(context) == Brightness.dark;
@@ -73,11 +75,13 @@ class AppearanceControls extends StatelessWidget {
                               largeText: true,
                               journal: journal,
                               onTap: () {
-                                JournalMotion.selectionTick(store.display);
+                                JournalMotion.selectionTick(
+                                  displayActions.display,
+                                );
                                 saveDisplaySetting(
                                   context,
-                                  store,
-                                  store.display.copyWith(
+                                  displayActions,
+                                  displayActions.display.copyWith(
                                     themeMode: JournalThemeMode.values[i],
                                   ),
                                 );
@@ -104,11 +108,13 @@ class AppearanceControls extends StatelessWidget {
                                 largeText: false,
                                 journal: journal,
                                 onTap: () {
-                                  JournalMotion.selectionTick(store.display);
+                                  JournalMotion.selectionTick(
+                                    displayActions.display,
+                                  );
                                   saveDisplaySetting(
                                     context,
-                                    store,
-                                    store.display.copyWith(
+                                    displayActions,
+                                    displayActions.display.copyWith(
                                       themeMode: JournalThemeMode.values[i],
                                     ),
                                   );
@@ -134,14 +140,14 @@ class AppearanceControls extends StatelessWidget {
           value: display.soundEnabled,
           enableFeedback: false,
           onChanged: (value) {
-            final next = store.display.copyWith(soundEnabled: value);
+            final next = displayActions.display.copyWith(soundEnabled: value);
             if (value) {
               InteractionFeedback.trigger(
                 next.copyWith(hapticsEnabled: false),
                 preview: true,
               );
             }
-            saveDisplaySetting(context, store, next);
+            saveDisplaySetting(context, displayActions, next);
           },
         ),
         SwitchListTile(
@@ -156,14 +162,14 @@ class AppearanceControls extends StatelessWidget {
           value: display.hapticsEnabled,
           enableFeedback: false,
           onChanged: (value) {
-            final next = store.display.copyWith(hapticsEnabled: value);
+            final next = displayActions.display.copyWith(hapticsEnabled: value);
             if (value) {
               InteractionFeedback.trigger(
                 next.copyWith(soundEnabled: false),
                 preview: true,
               );
             }
-            saveDisplaySetting(context, store, next);
+            saveDisplaySetting(context, displayActions, next);
           },
         ),
         if (onMore != null)

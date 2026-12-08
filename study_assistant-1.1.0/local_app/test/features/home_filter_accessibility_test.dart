@@ -1,31 +1,39 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:journal_core/journal_core.dart';
 import 'package:study_assistant_mobile/src/app/app_shell.dart';
 import 'package:study_assistant_mobile/src/features/assignment_list_screen.dart';
-import 'package:journal_core/journal_core.dart';
-import 'package:study_assistant_mobile/src/services/assignment_store.dart';
-import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
 import '../support/test_assembler.dart';
 
-class _Store extends AssignmentStore {
-  _Store({this.failSaves = false})
-    : super(
-        sessionStore: SecureSessionStore(),
-        notificationService: FakeNotificationService(),
-        widgetSnapshotService: FakeWidgetSnapshotService(),
-      );
+/// Pure lightweight [StubJournalScope] fixture exercising [AssignmentListScreen]
+/// filter chips without constructing [JournalControllers] or
+/// `LocalAssignmentRepository` (`C3.5`).
+class _Store extends StubJournalScope {
+  factory _Store({bool failSaves = false}) {
+    late final _Store instance;
+    instance = _Store._internal(
+      failSaves: failSaves,
+      onSave: (next, _) async {
+        instance.saveCalls++;
+        if (instance.failSaves) return false;
+        instance.setHomeFilters(next);
+        return true;
+      },
+    );
+    return instance;
+  }
+
+  _Store._internal({
+    required this.failSaves,
+    required Future<bool> Function(HomeFilters, int) onSave,
+  }) : super(onSaveHomeFilters: onSave);
 
   final bool failSaves;
   int saveCalls = 0;
 
-  @override
-  Future<bool> saveHomeFilters(HomeFilters next, int expectedEpoch) async {
-    saveCalls++;
-    if (failSaves) return false;
-    homeFilters = next;
-    notifyListeners();
-    return true;
-  }
+  void replaceHomeFiltersForTest(HomeFilters next) => setHomeFilters(next);
+
+  void replaceAssignmentsForTest(List<Assignment> next) => setAssignments(next);
 }
 
 Assignment _work({
@@ -55,11 +63,14 @@ Future<void> _pump(
   addTearDown(tester.view.resetPhysicalSize);
   addTearDown(tester.view.resetDevicePixelRatio);
   await tester.pumpWidget(
-    MaterialApp(
-      theme: StudyAssistantTheme.light,
-      home: MediaQuery(
-        data: MediaQueryData(textScaler: TextScaler.linear(scale)),
-        child: Scaffold(body: AssignmentListScreen(store: store)),
+    JournalScope(
+      data: store,
+      child: MaterialApp(
+        theme: StudyAssistantTheme.light,
+        home: MediaQuery(
+          data: MediaQueryData(textScaler: TextScaler.linear(scale)),
+          child: Scaffold(body: AssignmentListScreen()),
+        ),
       ),
     ),
   );
@@ -71,7 +82,6 @@ Finder _tagInk(String text) =>
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
-  setUp(() => TestStorageSeeder.empty());
 
   testWidgets('active filter tags are 48dp targets and remove one condition', (
     tester,
@@ -79,12 +89,14 @@ void main() {
     final semantics = tester.ensureSemantics();
     try {
       final store = _Store()
-        ..homeFilters = const HomeFilters(
-          query: '数学',
-          courseKey: 'c:k',
-          type: AssignmentTypeFilter.homework,
-          deadline: AssignmentDeadlineFilter.overdue,
-          sortOrder: HomeSortOrder.deadlineDesc,
+        ..replaceHomeFiltersForTest(
+          const HomeFilters(
+            query: '数学',
+            courseKey: 'c:k',
+            type: AssignmentTypeFilter.homework,
+            deadline: AssignmentDeadlineFilter.overdue,
+            sortOrder: HomeSortOrder.deadlineDesc,
+          ),
         )
         ..replaceAssignmentsForTest([_work()]);
       addTearDown(store.dispose);
@@ -100,11 +112,11 @@ void main() {
       final rect = tester.getRect(queryTag);
       await tester.tapAt(rect.topLeft + const Offset(3, 3));
       await tester.pumpAndSettle();
-      expect(store.homeFilters.query, '');
-      expect(store.homeFilters.courseKey, 'c:k');
-      expect(store.homeFilters.type, AssignmentTypeFilter.homework);
-      expect(store.homeFilters.deadline, AssignmentDeadlineFilter.overdue);
-      expect(store.homeFilters.sortOrder, HomeSortOrder.deadlineDesc);
+      expect(store.home.homeFilters.query, '');
+      expect(store.home.homeFilters.courseKey, 'c:k');
+      expect(store.home.homeFilters.type, AssignmentTypeFilter.homework);
+      expect(store.home.homeFilters.deadline, AssignmentDeadlineFilter.overdue);
+      expect(store.home.homeFilters.sortOrder, HomeSortOrder.deadlineDesc);
       expect(find.text('关键词：数学'), findsNothing);
     } finally {
       semantics.dispose();
@@ -117,14 +129,14 @@ void main() {
     final semantics = tester.ensureSemantics();
     try {
       final store = _Store()
-        ..homeFilters = const HomeFilters(query: '数学')
+        ..replaceHomeFiltersForTest(const HomeFilters(query: '数学'))
         ..replaceAssignmentsForTest([_work()]);
       addTearDown(store.dispose);
       await _pump(tester, store);
 
       tester.semantics.tap(find.semantics.byLabel('移除筛选：关键词：数学'));
       await tester.pumpAndSettle();
-      expect(store.homeFilters.query, '');
+      expect(store.home.homeFilters.query, '');
       expect(store.saveCalls, 1);
     } finally {
       semantics.dispose();
@@ -135,11 +147,13 @@ void main() {
     tester,
   ) async {
     final store = _Store(failSaves: true)
-      ..homeFilters = const HomeFilters(
-        query: '数学',
-        courseKey: 'c:k',
-        deadline: AssignmentDeadlineFilter.overdue,
-        sortOrder: HomeSortOrder.deadlineDesc,
+      ..replaceHomeFiltersForTest(
+        const HomeFilters(
+          query: '数学',
+          courseKey: 'c:k',
+          deadline: AssignmentDeadlineFilter.overdue,
+          sortOrder: HomeSortOrder.deadlineDesc,
+        ),
       )
       ..replaceAssignmentsForTest([_work()]);
     addTearDown(store.dispose);
@@ -152,38 +166,42 @@ void main() {
 
     await tester.tap(reset);
     await tester.pumpAndSettle();
-    expect(store.homeFilters.query, '数学');
-    expect(store.homeFilters.courseKey, 'c:k');
-    expect(store.homeFilters.deadline, AssignmentDeadlineFilter.overdue);
-    expect(store.homeFilters.sortOrder, HomeSortOrder.deadlineDesc);
+    expect(store.home.homeFilters.query, '数学');
+    expect(store.home.homeFilters.courseKey, 'c:k');
+    expect(store.home.homeFilters.deadline, AssignmentDeadlineFilter.overdue);
+    expect(store.home.homeFilters.sortOrder, HomeSortOrder.deadlineDesc);
     expect(find.text('搜索、筛选与排序未能保存，请重试；原偏好已保留'), findsOneWidget);
 
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pumpAndSettle();
     final success = _Store()
-      ..homeFilters = const HomeFilters(
-        query: '数学',
-        deadline: AssignmentDeadlineFilter.overdue,
-        sortOrder: HomeSortOrder.deadlineDesc,
+      ..replaceHomeFiltersForTest(
+        const HomeFilters(
+          query: '数学',
+          deadline: AssignmentDeadlineFilter.overdue,
+          sortOrder: HomeSortOrder.deadlineDesc,
+        ),
       )
       ..replaceAssignmentsForTest([_work()]);
     addTearDown(success.dispose);
     await _pump(tester, success);
     await tester.tap(find.widgetWithText(TextButton, '重置条件'));
     await tester.pumpAndSettle();
-    expect(success.homeFilters.query, '');
-    expect(success.homeFilters.deadline, AssignmentDeadlineFilter.all);
-    expect(success.homeFilters.sortOrder, HomeSortOrder.deadlineDesc);
+    expect(success.home.homeFilters.query, '');
+    expect(success.home.homeFilters.deadline, AssignmentDeadlineFilter.all);
+    expect(success.home.homeFilters.sortOrder, HomeSortOrder.deadlineDesc);
   });
 
   testWidgets('long filter labels wrap at 320dp and 2x without overflow', (
     tester,
   ) async {
     final store = _Store()
-      ..homeFilters = const HomeFilters(
-        query: '非常长的关键词用于检查换行与触控区域是否仍然完整',
-        courseKey: 'c:k',
-        sortOrder: HomeSortOrder.deadlineDesc,
+      ..replaceHomeFiltersForTest(
+        const HomeFilters(
+          query: '非常长的关键词用于检查换行与触控区域是否仍然完整',
+          courseKey: 'c:k',
+          sortOrder: HomeSortOrder.deadlineDesc,
+        ),
       )
       ..replaceAssignmentsForTest([_work(courseName: '计算方法与实践专题研讨课程（同名班级示例）')]);
     addTearDown(store.dispose);

@@ -1,60 +1,49 @@
 package com.example.studyassistant
 
-import io.flutter.plugin.common.MethodChannel
+import com.example.studyassistant.pigeon.FlutterError
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class NativeReminderTasksTest {
     @Test
-    fun executePreservesReminderHistoryExceptionErrorCode() {
+    fun executePigeonPreservesReminderHistoryExceptionErrorCode() {
         val tasks = NativeReminderTasks(
             worker = { runnable -> runnable.run() },
             dispatch = { action -> action() },
         )
-        var capturedCode: String? = null
-        var capturedMessage: String? = null
-        tasks.execute(
-            object : MethodChannel.Result {
-                override fun success(result: Any?) {}
-                override fun error(errorCode: String, errorMessage: String?, errorDetails: Any?) {
-                    capturedCode = errorCode
-                    capturedMessage = errorMessage
-                }
-
-                override fun notImplemented() {}
-            },
-        ) {
+        var capturedError: Throwable? = null
+        tasks.executePigeon<Unit>({ result ->
+            capturedError = result.exceptionOrNull()
+        }) {
             throw ReminderHistoryException("stale_history_generation", "提醒历史代数已变更")
         }
 
-        assertEquals("stale_history_generation", capturedCode)
-        assertEquals("提醒历史代数已变更", capturedMessage)
+        assertTrue(capturedError is FlutterError)
+        val flutterError = capturedError as FlutterError
+        assertEquals("stale_history_generation", flutterError.code)
+        assertEquals("提醒历史代数已变更", flutterError.message)
+        assertNull(flutterError.details)
     }
 
     @Test
-    fun executeMapsGenericExceptionToBackgroundReminderError() {
+    fun executePigeonMapsGenericExceptionToBackgroundReminderError() {
         val tasks = NativeReminderTasks(
             worker = { runnable -> runnable.run() },
             dispatch = { action -> action() },
         )
-        var capturedCode: String? = null
-        var capturedDetails: Any? = "unexpected"
-        tasks.execute(
-            object : MethodChannel.Result {
-                override fun success(result: Any?) {}
-                override fun error(errorCode: String, errorMessage: String?, errorDetails: Any?) {
-                    capturedCode = errorCode
-                    capturedDetails = errorDetails
-                }
-
-                override fun notImplemented() {}
-            },
-        ) {
+        var capturedError: Throwable? = null
+        tasks.executePigeon<Unit>({ result ->
+            capturedError = result.exceptionOrNull()
+        }) {
             throw IllegalStateException("boom")
         }
 
-        assertEquals("background_reminder_error", capturedCode)
-        assertNull(capturedDetails)
+        assertTrue(capturedError is FlutterError)
+        val flutterError = capturedError as FlutterError
+        assertEquals("background_reminder_error", flutterError.code)
+        assertEquals("boom", flutterError.message)
+        assertNull(flutterError.details)
     }
 }

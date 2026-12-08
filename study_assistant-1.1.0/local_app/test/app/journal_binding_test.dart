@@ -68,48 +68,45 @@ void main() {
     },
   );
 
-  test(
-    'TapSoundRedirectMessenger forwards other methods and channels',
-    () async {
-      final inner = _RecordingMessenger();
-      var clicks = 0;
-      final messenger = TapSoundRedirectMessenger(
-        inner,
-        onClick: () {
-          clicks++;
-          return true;
-        },
-      );
+  test('TapSoundRedirectMessenger forwards other methods and channels', () async {
+    final inner = _RecordingMessenger();
+    var clicks = 0;
+    final messenger = TapSoundRedirectMessenger(
+      inner,
+      onClick: () {
+        clicks++;
+        return true;
+      },
+    );
 
-      final hapticPayload = const JSONMethodCodec().encodeMethodCall(
-        const MethodCall(
-          'HapticFeedback.vibrate',
-          'HapticFeedbackType.vibrate',
-        ),
-      );
-      final alertPayload = const JSONMethodCodec().encodeMethodCall(
-        const MethodCall('SystemSound.play', 'SystemSoundType.alert'),
-      );
-      final otherChannelPayload = const StandardMethodCodec().encodeMethodCall(
-        const MethodCall('feedback', {'kind': 'tap'}),
-      );
-      final invalidPlatformPayload = ByteData(2);
+    final hapticPayload = const JSONMethodCodec().encodeMethodCall(
+      const MethodCall('HapticFeedback.vibrate', 'HapticFeedbackType.vibrate'),
+    );
+    final alertPayload = const JSONMethodCodec().encodeMethodCall(
+      const MethodCall('SystemSound.play', 'SystemSoundType.alert'),
+    );
+    final otherChannelPayload = const StandardMethodCodec().encodeMethodCall(
+      const MethodCall('feedback', {'kind': 'tap'}),
+    );
+    final invalidPlatformPayload = ByteData(2);
 
-      await messenger.send('flutter/platform', hapticPayload);
-      await messenger.send('flutter/platform', alertPayload);
-      await messenger.send(
-        'study_assistant/interaction_sound',
+    await messenger.send('flutter/platform', hapticPayload);
+    await messenger.send('flutter/platform', alertPayload);
+    await messenger.send(
+      'dev.flutter.pigeon.study_assistant_mobile.InteractionSoundHostApi.feedback',
+      otherChannelPayload,
+    );
+    await messenger.send('flutter/platform', invalidPlatformPayload);
+
+    expect(clicks, 0);
+    expect(inner.sent, [
+      ('flutter/platform', hapticPayload),
+      ('flutter/platform', alertPayload),
+      (
+        'dev.flutter.pigeon.study_assistant_mobile.InteractionSoundHostApi.feedback',
         otherChannelPayload,
-      );
-      await messenger.send('flutter/platform', invalidPlatformPayload);
-
-      expect(clicks, 0);
-      expect(inner.sent, [
-        ('flutter/platform', hapticPayload),
-        ('flutter/platform', alertPayload),
-        ('study_assistant/interaction_sound', otherChannelPayload),
-        ('flutter/platform', invalidPlatformPayload),
-      ]);
-    },
-  );
+      ),
+      ('flutter/platform', invalidPlatformPayload),
+    ]);
+  });
 }

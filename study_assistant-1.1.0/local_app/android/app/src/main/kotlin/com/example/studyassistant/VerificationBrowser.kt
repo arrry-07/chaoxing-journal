@@ -12,7 +12,10 @@ import android.webkit.WebSettings
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
-import io.flutter.plugin.common.MethodChannel
+import com.example.studyassistant.pigeon.FlutterError
+import com.example.studyassistant.pigeon.VerificationCookieSeedDto
+import com.example.studyassistant.pigeon.VerificationOriginCookiesDto
+import com.example.studyassistant.pigeon.VerificationSessionResultDto
 import java.io.ByteArrayInputStream
 
 /** Transient first-party browser. No JS bridge, credential logging, or external navigation. */
@@ -25,8 +28,16 @@ class VerificationBrowser(private val activity: MainActivity) {
         else { closedCallbacks.add(onCleared); action() }
     }
     private fun trusted(url: String): Boolean = BrowserPolicy.isTrustedChaoxingUrl(url)
-    fun open(url: String?, cookies: List<Map<String, String>>, userAgent: String?, result: MethodChannel.Result) {
-        if (url == null || !trusted(url)) { result.error("invalid_origin", "验证地址不可用", null); return }
+    fun open(
+        url: String?,
+        cookies: List<VerificationCookieSeedDto>,
+        userAgent: String?,
+        callback: (Result<VerificationSessionResultDto?>) -> Unit,
+    ) {
+        if (url == null || !trusted(url)) {
+            callback(Result.failure(FlutterError("invalid_origin", "验证地址不可用", null)))
+            return
+        }
         val manager = CookieManager.getInstance()
         val dialog = Dialog(activity, android.R.style.Theme_Material_Light_NoActionBar)
         val layout = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(Color.rgb(247,245,236)) }
@@ -50,7 +61,7 @@ class VerificationBrowser(private val activity: MainActivity) {
             "https://i.chaoxing.com/",
         )
         BrowserPolicy.trustedChaoxingPageOrigin(url)?.let { origins.add(it) }
-        cookies.mapNotNull { it["url"] }.forEach { raw ->
+        cookies.map { it.url }.forEach { raw ->
             BrowserPolicy.trustedChaoxingOrigin(raw)?.let { origins.add(it) }
             BrowserPolicy.trustedChaoxingPageOrigin(raw)?.let { origins.add(it) }
         }
@@ -88,15 +99,38 @@ class VerificationBrowser(private val activity: MainActivity) {
             finished = true
             closeAction = null
             if (collect) runCatching { manager.flush() }
-            val exported = if (collect) origins.mapNotNull { origin -> manager.getCookie(origin)?.let { mapOf("url" to origin, "cookies" to it) } } else emptyList()
+            val exported = if (collect) {
+                origins.mapNotNull { origin ->
+                    manager.getCookie(origin)?.let { cookieHeader ->
+                        VerificationOriginCookiesDto(url = origin, cookies = cookieHeader)
+                    }
+                }
+            } else {
+                emptyList()
+            }
             val agent = browser.settings.userAgentString
             browser.stopLoading()
             layout.removeView(browser)
             dialog.dismiss()
             WebSessionCleaner.clear(activity, browser) { cleaned ->
                 // Export only after ending the persistent WebView session.
-                if (cleaned) result.success(if (collect) exported + mapOf("userAgent" to agent) else null)
-                else result.error("web_cleanup_failed", "验证网站数据清理失败，请重试", null)
+                if (cleaned) {
+                    callback(
+                        Result.success(
+                            if (collect) {
+                                VerificationSessionResultDto(origins = exported, userAgent = agent)
+                            } else {
+                                null
+                            },
+                        ),
+                    )
+                } else {
+                    callback(
+                        Result.failure(
+                            FlutterError("web_cleanup_failed", "验证网站数据清理失败，请重试", null),
+                        ),
+                    )
+                }
                 val callbacks = closedCallbacks.toList()
                 closedCallbacks.clear()
                 callbacks.forEach { it(cleaned) }
@@ -124,9 +158,11 @@ class VerificationBrowser(private val activity: MainActivity) {
                     browser.loadUrl(url)
                     return
                 }
-                val entry=cookies[index]; val origin=entry["url"]; val value=entry["value"]
-                if (origin == null || value == null || !trusted(origin)) seed(index+1)
-                else manager.setCookie(origin,value) { seed(index+1) }
+                val entry = cookies[index]
+                val origin = entry.url
+                val value = entry.value
+                if (!trusted(origin)) seed(index + 1)
+                else manager.setCookie(origin, value) { seed(index + 1) }
             }
             seed(0)
         }

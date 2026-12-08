@@ -2,7 +2,6 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:study_assistant_mobile/src/services/interaction_feedback_service.dart';
 import 'package:go_router/go_router.dart';
@@ -12,7 +11,7 @@ import 'package:study_assistant_mobile/src/app/journal.dart';
 import 'package:study_assistant_mobile/src/features/sync_status_screen.dart';
 import 'package:study_assistant_mobile/src/local/local_assignment_repository.dart';
 import 'package:journal_core/journal_core.dart';
-import 'package:study_assistant_mobile/src/services/assignment_store.dart';
+import '../support/pigeon_test_helper.dart';
 import '../support/test_assembler.dart';
 
 void main() {
@@ -43,7 +42,12 @@ void main() {
         skippedCourses: 39,
       ),
     );
-    await tester.pumpWidget(MaterialApp(home: SyncStatusScreen(store: store)));
+    await tester.pumpWidget(
+      JournalScope(
+        data: store,
+        child: MaterialApp(home: SyncStatusScreen()),
+      ),
+    );
 
     expect(find.textContaining('定向课程 · 已扫描 1 门，其余 39 门未纳入本次'), findsOneWidget);
   });
@@ -73,7 +77,12 @@ void main() {
       ],
     );
     final store = await _storeWithCachedRecords(report);
-    await tester.pumpWidget(MaterialApp(home: SyncStatusScreen(store: store)));
+    await tester.pumpWidget(
+      JournalScope(
+        data: store,
+        child: MaterialApp(home: SyncStatusScreen()),
+      ),
+    );
     await tester.scrollUntilVisible(find.text('读取来源'), 250);
     await tester.scrollUntilVisible(find.text('读取来源'), 200);
     await tester.ensureVisible(find.text('读取来源'));
@@ -241,7 +250,7 @@ void main() {
     tester,
   ) async {
     TestStorageSeeder.empty();
-    final store = JournalTestHarness.createStore(
+    final store = JournalTestHarness.createControllers(
       sessionStore: FakeSecureSessionStore(account: 'student'),
       notificationService: FakeNotificationService(),
       widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -250,8 +259,9 @@ void main() {
     await store.restoreSession();
 
     await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(body: SyncStatusScreen(store: store)),
+      JournalScope(
+        data: store,
+        child: MaterialApp(home: Scaffold(body: SyncStatusScreen())),
       ),
     );
 
@@ -269,7 +279,7 @@ void main() {
     tester,
   ) async {
     TestStorageSeeder.autoSyncDisabled();
-    final store = JournalTestHarness.createStore(
+    final store = JournalTestHarness.createControllers(
       sessionStore: FakeSecureSessionStore(account: 'student'),
       notificationService: FakeNotificationService(),
       widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -278,12 +288,13 @@ void main() {
     await store.restoreSession();
 
     await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(body: SyncStatusScreen(store: store)),
+      JournalScope(
+        data: store,
+        child: MaterialApp(home: Scaffold(body: SyncStatusScreen())),
       ),
     );
 
-    expect(store.backgroundCheckEnabled, isFalse);
+    expect(store.reminders.backgroundCheckEnabled, isFalse);
     expect(
       tester
           .widget<SwitchListTile>(
@@ -298,7 +309,7 @@ void main() {
     tester,
   ) async {
     TestStorageSeeder.empty();
-    final store = JournalTestHarness.createStore(
+    final store = JournalTestHarness.createControllers(
       sessionStore: FakeSecureSessionStore(account: 'student'),
       notificationService: FakeNotificationService(),
       widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -306,12 +317,19 @@ void main() {
     addTearDown(store.dispose);
     await store.restoreSession();
     final now = DateTime.now();
-    store.syncReport = SyncReport(
-      phase: SyncPhase.failed,
-      attemptedAt: now,
-      lastCurrentSuccessAt: now.subtract(const Duration(hours: 1)),
+    store.replaceSyncReportForTest(
+      SyncReport(
+        phase: SyncPhase.failed,
+        attemptedAt: now,
+        lastCurrentSuccessAt: now.subtract(const Duration(hours: 1)),
+      ),
     );
-    await tester.pumpWidget(MaterialApp(home: SyncStatusScreen(store: store)));
+    await tester.pumpWidget(
+      JournalScope(
+        data: store,
+        child: MaterialApp(home: SyncStatusScreen()),
+      ),
+    );
     await tester.pumpAndSettle();
 
     final icon = tester.widget<Icon>(
@@ -324,23 +342,25 @@ void main() {
 
   testWidgets('issue query opens grouped details immediately', (tester) async {
     TestStorageSeeder.empty();
-    final store = JournalTestHarness.createStore(
+    final store = JournalTestHarness.createControllers(
       sessionStore: FakeSecureSessionStore(account: 'student'),
       notificationService: FakeNotificationService(),
       widgetSnapshotService: FakeWidgetSnapshotService(),
     );
     addTearDown(store.dispose);
     await store.restoreSession();
-    store.syncReport = const SyncReport(
-      phase: SyncPhase.partial,
-      issues: [
-        SyncIssue(
-          SyncIssueKind.schemaChanged,
-          '作业详情未识别',
-          stage: 'detail',
-          courseKey: '1:2',
-        ),
-      ],
+    store.replaceSyncReportForTest(
+      const SyncReport(
+        phase: SyncPhase.partial,
+        issues: [
+          SyncIssue(
+            SyncIssueKind.schemaChanged,
+            '作业详情未识别',
+            stage: 'detail',
+            courseKey: '1:2',
+          ),
+        ],
+      ),
     );
     final router = GoRouter(
       initialLocation: '/sync?expand=issues',
@@ -348,14 +368,18 @@ void main() {
         GoRoute(
           path: '/sync',
           builder: (_, state) => SyncStatusScreen(
-            store: store,
             expandIssues: state.uri.queryParameters['expand'] == 'issues',
           ),
         ),
       ],
     );
     addTearDown(router.dispose);
-    await tester.pumpWidget(MaterialApp.router(routerConfig: router));
+    await tester.pumpWidget(
+      JournalScope(
+        data: store,
+        child: MaterialApp.router(routerConfig: router),
+      ),
+    );
     await tester.pumpAndSettle();
 
     await tester.scrollUntilVisible(find.text('问题明细（1 组，共 1 条）'), 200);
@@ -364,14 +388,17 @@ void main() {
     expect(find.textContaining('作业详情未识别'), findsOneWidget);
     expect(find.textContaining('涉及：课程信息待刷新'), findsOneWidget);
 
-    store.chaoxingClient.courses = const [
+    store.syncController.chaoxingClient.courses = const [
       ChaoxingCourseRef(courseId: '1', clazzId: '2', courseName: '无作业课程'),
     ];
-    expect(store.courseAssignments, isEmpty);
+    expect(store.home.courseAssignments, isEmpty);
     await tester.pumpWidget(
-      MaterialApp.router(
-        key: const ValueKey('with-fetched-courses'),
-        routerConfig: router,
+      JournalScope(
+        data: store,
+        child: MaterialApp.router(
+          key: const ValueKey('with-fetched-courses'),
+          routerConfig: router,
+        ),
       ),
     );
     await tester.pumpAndSettle();
@@ -428,15 +455,18 @@ void main() {
         expect(report.summary, '作业记录已更新，部分考试信息未更新');
 
         final store = await _storeWithCachedRecords(report);
-        expect(store.lastSyncAt, isNotNull);
-        expect(store.hadCacheBeforeLastSync, isTrue);
+        expect(store.sync.lastSyncAt, isNotNull);
+        expect(store.sync.hadCacheBeforeLastSync, isTrue);
         expect(
-          store.assignments.map((item) => item.title),
+          store.home.assignments.map((item) => item.title),
           containsAll(['本次新作业', '上次考试']),
         );
 
         await tester.pumpWidget(
-          MaterialApp(home: SyncStatusScreen(store: store)),
+          JournalScope(
+            data: store,
+            child: MaterialApp(home: SyncStatusScreen()),
+          ),
         );
         expect(
           find.byKey(const ValueKey('sync-cached-record-status')),
@@ -461,7 +491,12 @@ void main() {
       ],
     );
     final store = await _storeWithCachedRecords(report, includeNewWork: false);
-    await tester.pumpWidget(MaterialApp(home: SyncStatusScreen(store: store)));
+    await tester.pumpWidget(
+      JournalScope(
+        data: store,
+        child: MaterialApp(home: SyncStatusScreen()),
+      ),
+    );
     expect(
       find.byKey(const ValueKey('sync-cached-record-status')),
       findsNothing,
@@ -485,7 +520,12 @@ void main() {
       ],
     );
     final store = await _storeWithCachedRecords(report, includeNewWork: false);
-    await tester.pumpWidget(MaterialApp(home: SyncStatusScreen(store: store)));
+    await tester.pumpWidget(
+      JournalScope(
+        data: store,
+        child: MaterialApp(home: SyncStatusScreen()),
+      ),
+    );
     expect(
       find.byKey(const ValueKey('sync-cached-record-status')),
       findsNothing,
@@ -514,7 +554,7 @@ void main() {
     await repo.mergeAndSave(const []);
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString('sync_report_v1', jsonEncode(report.toJson()));
-    final store = JournalTestHarness.createStore(
+    final store = JournalTestHarness.createControllers(
       repository: repo,
       sessionStore: FakeSecureSessionStore(account: 'student'),
       notificationService: FakeNotificationService(),
@@ -522,9 +562,14 @@ void main() {
     );
     addTearDown(store.dispose);
     await store.restoreSession();
-    expect(store.lastSyncAt, isNotNull);
-    expect(store.hadCacheBeforeLastSync, isFalse);
-    await tester.pumpWidget(MaterialApp(home: SyncStatusScreen(store: store)));
+    expect(store.sync.lastSyncAt, isNotNull);
+    expect(store.sync.hadCacheBeforeLastSync, isFalse);
+    await tester.pumpWidget(
+      JournalScope(
+        data: store,
+        child: MaterialApp(home: SyncStatusScreen()),
+      ),
+    );
     expect(
       find.byKey(const ValueKey('sync-cached-record-status')),
       findsNothing,
@@ -595,21 +640,24 @@ void main() {
       TestStorageSeeder.seedRaw({
         'sync_report_v1': jsonEncode(legacyPartialPayload),
       });
-      final store = JournalTestHarness.createStore(
+      final store = JournalTestHarness.createControllers(
         sessionStore: FakeSecureSessionStore(account: 'student'),
         notificationService: FakeNotificationService(),
         widgetSnapshotService: FakeWidgetSnapshotService(),
       );
       addTearDown(store.dispose);
       await store.restoreSession();
-      expect(store.syncReport.phase, SyncPhase.success);
-      expect(store.syncReport.summary, '作业记录已更新');
-      expect(store.lastSyncAt, isNotNull);
+      expect(store.sync.syncReport.phase, SyncPhase.success);
+      expect(store.sync.syncReport.summary, '作业记录已更新');
+      expect(store.sync.lastSyncAt, isNotNull);
 
       await tester.pumpWidget(
-        MaterialApp(home: SyncStatusScreen(store: store)),
+        JournalScope(
+          data: store,
+          child: MaterialApp(home: SyncStatusScreen()),
+        ),
       );
-      expect(find.text(store.syncSummary), findsOneWidget);
+      expect(find.text(store.sync.syncSummary), findsOneWidget);
       expect(find.text('尚无完整同步记录'), findsNothing);
       expect(find.text('最近完整同步'), findsOneWidget);
       expect(
@@ -635,23 +683,14 @@ void main() {
       addTearDown(InteractionFeedback.debugReset);
       debugDefaultTargetPlatformOverride = TargetPlatform.android;
       try {
-        const channel = MethodChannel('study_assistant/interaction_sound');
         final kinds = <String>[];
-        tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
-          channel,
-          (call) async {
-            if (call.method == 'feedback') {
-              kinds.add((call.arguments as Map)['kind'] as String);
-            }
-            return null;
-          },
-        );
-        addTearDown(
-          () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
-            channel,
-            null,
-          ),
-        );
+        PigeonMockRegistry.mockInteractionSound((method, args) {
+          if (method == 'feedback' && args[0] is String) {
+            kinds.add(args[0]! as String);
+          }
+          return null;
+        });
+        addTearDown(() => PigeonMockRegistry.mockInteractionSound(null));
 
         late _SyncRefreshStore store;
         var mode = 0;
@@ -687,7 +726,10 @@ void main() {
         addTearDown(store.dispose);
 
         await tester.pumpWidget(
-          MaterialApp(home: SyncStatusScreen(store: store)),
+          JournalScope(
+            data: store,
+            child: MaterialApp(home: SyncStatusScreen()),
+          ),
         );
         await tester.pumpAndSettle();
 
@@ -735,7 +777,10 @@ void main() {
       addTearDown(store.dispose);
 
       await tester.pumpWidget(
-        MaterialApp(home: SyncStatusScreen(store: store)),
+        JournalScope(
+          data: store,
+          child: MaterialApp(home: SyncStatusScreen()),
+        ),
       );
       await tester.pumpAndSettle();
 
@@ -763,8 +808,10 @@ void main() {
   testWidgets('inline background check switch and interval chips persist', (
     tester,
   ) async {
-    TestStorageSeeder.seedRaw({'auto_sync_interval_minutes': 240});
-    final store = JournalTestHarness.createStore(
+    await TestStorageSeeder.seedThroughRepositories(
+      autoSyncIntervalMinutes: 240,
+    );
+    final store = JournalTestHarness.createControllers(
       sessionStore: FakeSecureSessionStore(account: 'student'),
       notificationService: FakeNotificationService(),
       widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -772,7 +819,12 @@ void main() {
     addTearDown(store.dispose);
     await store.restoreSession();
 
-    await tester.pumpWidget(MaterialApp(home: SyncStatusScreen(store: store)));
+    await tester.pumpWidget(
+      JournalScope(
+        data: store,
+        child: MaterialApp(home: SyncStatusScreen()),
+      ),
+    );
     await tester.pumpAndSettle();
 
     final toggle = find.byKey(const ValueKey('sync-background-check-switch'));
@@ -787,55 +839,88 @@ void main() {
     await tester.ensureVisible(medium);
     await tester.tap(medium);
     await tester.pumpAndSettle();
-    expect(store.backgroundCheckIntervalMinutes, 60);
+    expect(store.reminders.backgroundCheckIntervalMinutes, 60);
 
     await Scrollable.ensureVisible(tester.element(toggle), alignment: 0.5);
     await tester.pumpAndSettle();
     await tester.tap(toggle);
     await tester.pumpAndSettle();
-    expect(store.backgroundCheckEnabled, isFalse);
+    expect(store.reminders.backgroundCheckEnabled, isFalse);
     expect(tester.widget<InkWell>(medium).onTap, isNull);
   });
 }
 
-class _SyncRefreshStore extends AssignmentStore {
+class _SyncRefreshStore extends TestJournalScope {
   _SyncRefreshStore(this._onSync)
-    : super(
+    : super.create(
         sessionStore: FakeSecureSessionStore(account: 'student'),
         notificationService: FakeNotificationService(),
         widgetSnapshotService: FakeWidgetSnapshotService(),
         manageBackgroundSchedule: false,
-      );
+      ) {
+    bindOverrides(
+      sync: _StatusRefreshSyncView(controllers!.sync, this),
+      session: _StatusRefreshSessionView(controllers!.session, this),
+      home: _StatusRefreshHomeView(controllers!.home, this),
+    );
+  }
 
   final Future<void> Function() _onSync;
   Future<void> Function()? onSyncAllTerms;
   SyncReport nextReport = const SyncReport(phase: SyncPhase.idle);
   String? nextError;
   int nextEpoch = 0;
+}
+
+class _StatusRefreshSyncView extends DelegatingSyncStatusFeed {
+  _StatusRefreshSyncView(super.base, this._owner) : super(pulse: _owner.pulse);
+  final _SyncRefreshStore _owner;
 
   @override
   bool get isAuthenticated => true;
+  @override
+  int get accountEpoch => _owner.nextEpoch;
+  @override
+  SyncReport get syncReport => _owner.nextReport;
+  @override
+  DateTime? get lastSyncAt => _owner.nextReport.lastFullSuccessAt;
+  @override
+  String? get operationError => _owner.nextError;
+  @override
+  String? get error => _owner.nextError;
+  @override
+  Future<void> syncAssignments() => _owner._onSync();
+  @override
+  Future<void> syncAllTerms() => (_owner.onSyncAllTerms ?? _owner._onSync)();
+}
+
+class _StatusRefreshSessionView extends DelegatingSessionAuthActions {
+  _StatusRefreshSessionView(super.base, this._owner)
+    : super(pulse: _owner.pulse);
+  final _SyncRefreshStore _owner;
 
   @override
-  int get accountEpoch => nextEpoch;
+  bool get isAuthenticated => true;
+  @override
+  int get accountEpoch => _owner.nextEpoch;
+  @override
+  String? get operationError => _owner.nextError;
+  @override
+  String? get error => _owner.nextError;
+}
+
+class _StatusRefreshHomeView extends DelegatingHomeCourseworkFeed {
+  _StatusRefreshHomeView(super.base, this._owner) : super(pulse: _owner.pulse);
+  final _SyncRefreshStore _owner;
 
   @override
-  SyncReport get syncReport => nextReport;
-
+  bool get isAuthenticated => true;
   @override
-  DateTime? get lastSyncAt => nextReport.lastFullSuccessAt;
-
+  int get accountEpoch => _owner.nextEpoch;
   @override
-  String? get operationError => nextError;
-
+  String? get operationError => _owner.nextError;
   @override
-  String? get error => nextError;
-
-  @override
-  Future<void> syncAssignments({bool complete = false}) => _onSync();
-
-  @override
-  Future<void> syncAllTerms() => (onSyncAllTerms ?? _onSync)();
+  String? get error => _owner.nextError;
 }
 
 Future<void> _pumpRestoredReport(
@@ -843,18 +928,23 @@ Future<void> _pumpRestoredReport(
   List<SyncIssue> issues,
 ) async {
   final report = SyncReport(phase: SyncPhase.partial, issues: issues);
-  TestStorageSeeder.seedRaw({'sync_report_v1': jsonEncode(report.toJson())});
-  final store = JournalTestHarness.createStore(
+  await TestStorageSeeder.seedThroughRepositories(syncReport: report);
+  final store = JournalTestHarness.createControllers(
     sessionStore: FakeSecureSessionStore(account: 'student'),
     notificationService: FakeNotificationService(),
     widgetSnapshotService: FakeWidgetSnapshotService(),
   );
   addTearDown(store.dispose);
   await store.restoreSession();
-  await tester.pumpWidget(MaterialApp(home: SyncStatusScreen(store: store)));
+  await tester.pumpWidget(
+    JournalScope(
+      data: store,
+      child: MaterialApp(home: SyncStatusScreen()),
+    ),
+  );
 }
 
-Future<AssignmentStore> _storeWithCachedRecords(
+Future<JournalControllers> _storeWithCachedRecords(
   SyncReport report, {
   bool includeNewWork = true,
 }) async {
@@ -893,7 +983,7 @@ Future<AssignmentStore> _storeWithCachedRecords(
   await repo.mergeAndSave([oldExam, if (includeNewWork) newWork]);
   final prefs = await SharedPreferences.getInstance();
   await prefs.setString('sync_report_v1', jsonEncode(report.toJson()));
-  final store = JournalTestHarness.createStore(
+  final store = JournalTestHarness.createControllers(
     repository: repo,
     sessionStore: FakeSecureSessionStore(account: 'student'),
     notificationService: FakeNotificationService(),

@@ -6,8 +6,8 @@ import 'package:study_assistant_mobile/main.dart';
 import 'package:study_assistant_mobile/src/services/local_notification_service.dart';
 import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
 import 'package:study_assistant_mobile/src/services/widget_snapshot_service.dart';
-import 'package:study_assistant_mobile/src/services/app_update_controller.dart';
-import 'package:study_assistant_mobile/src/services/app_update_service.dart';
+import 'package:study_assistant_mobile/src/local/local_assignment_repository.dart';
+import 'package:study_assistant_mobile/src/local/shared_prefs_device_settings_repository.dart';
 import 'package:study_assistant_mobile/src/features/widgets/update_dialog.dart';
 
 import '../support/test_assembler.dart';
@@ -52,7 +52,13 @@ class DelayedRelease extends Releases {
 }
 
 class DelayedIgnore extends AppUpdateController {
-  DelayedIgnore() : super(service: Releases());
+  DelayedIgnore()
+    : super(
+        service: Releases(),
+        deviceSettingsRepository: SharedPrefsDeviceSettingsRepository(
+          repository: LocalAssignmentRepository(),
+        ),
+      );
   final pending = Completer<bool>();
   @override
   Future<bool> ignoreCurrentVersion() => pending.future;
@@ -63,7 +69,7 @@ void main() {
   setUp(() => TestStorageSeeder.empty());
   test('startup network failure stays silent', () async {
     final source = DelayedRelease();
-    final task = AppUpdateController(service: source);
+    final task = createLocalAppUpdateController(service: source);
     final check = task.checkOnStartup();
     source.pending.complete(
       const UpdateCheckResult(UpdateCheckStatus.networkError),
@@ -75,15 +81,15 @@ void main() {
     t,
   ) async {
     final source = DelayedRelease();
-    final task = AppUpdateController(service: source);
-    final store = JournalTestHarness.createStore(
+    final task = createLocalAppUpdateController(service: source);
+    final store = JournalTestHarness.createControllers(
       sessionStore: SecureSessionStore(),
       notificationService: LocalNotificationService(),
       widgetSnapshotService: WidgetSnapshotService(),
     );
     await t.pumpWidget(
       StudyAssistantApp(
-        assignmentStore: store,
+        scope: store,
         notificationService: LocalNotificationService(),
         updateController: task,
       ),
@@ -109,7 +115,7 @@ void main() {
     'manual dialog refreshes an available candidate cached at startup',
     (t) async {
       final source = Releases();
-      final task = AppUpdateController(service: source);
+      final task = createLocalAppUpdateController(service: source);
       addTearDown(task.dispose);
       expect(await t.runAsync(task.checkOnStartup), isTrue);
       expect(task.update, next);
@@ -144,7 +150,7 @@ void main() {
     'manual dismissal during startup checking suppresses later auto prompt',
     (t) async {
       final source = DelayedRelease();
-      final task = AppUpdateController(service: source);
+      final task = createLocalAppUpdateController(service: source);
       final startup = task.checkOnStartup();
       await t.pumpWidget(
         MaterialApp(
@@ -216,7 +222,7 @@ void main() {
     'startup checks GitHub once per process even without custom manifest',
     () async {
       final source = Releases();
-      final task = AppUpdateController(service: source);
+      final task = createLocalAppUpdateController(service: source);
       addTearDown(task.dispose);
       expect(await task.checkOnStartup(), isTrue);
       expect(await task.checkOnStartup(), isFalse);
@@ -227,15 +233,15 @@ void main() {
     'real app shows available release on startup and ignore closes it',
     (t) async {
       final source = Releases();
-      final task = AppUpdateController(service: source);
-      final store = JournalTestHarness.createStore(
+      final task = createLocalAppUpdateController(service: source);
+      final store = JournalTestHarness.createControllers(
         sessionStore: SecureSessionStore(),
         notificationService: LocalNotificationService(),
         widgetSnapshotService: WidgetSnapshotService(),
       );
       await t.pumpWidget(
         StudyAssistantApp(
-          assignmentStore: store,
+          scope: store,
           notificationService: LocalNotificationService(),
           updateController: task,
         ),
@@ -250,7 +256,7 @@ void main() {
       await t.pumpWidget(const SizedBox.shrink());
       task.dispose();
       store.dispose();
-      final restarted = AppUpdateController(service: source);
+      final restarted = createLocalAppUpdateController(service: source);
       expect(await restarted.checkOnStartup(), isFalse);
       restarted.dispose();
     },
@@ -259,11 +265,11 @@ void main() {
     'ignore survives controller restart but manual check and newer version work',
     () async {
       final source = Releases();
-      final first = AppUpdateController(service: source);
+      final first = createLocalAppUpdateController(service: source);
       await first.check();
       expect(await first.ignoreCurrentVersion(), isTrue);
       first.dispose();
-      final second = AppUpdateController(service: source);
+      final second = createLocalAppUpdateController(service: source);
       expect(await second.checkOnStartup(), isFalse);
       await second.check();
       expect(second.update, next);
@@ -276,7 +282,7 @@ void main() {
         apkDownloadUrl: 'https://example.org/new.apk',
         releaseNotes: '',
       );
-      final third = AppUpdateController(service: source);
+      final third = createLocalAppUpdateController(service: source);
       addTearDown(third.dispose);
       expect(await third.checkOnStartup(), isTrue);
     },

@@ -9,31 +9,27 @@ import 'package:study_assistant_mobile/src/features/assignment_detail_screen.dar
 import 'package:study_assistant_mobile/src/features/widgets/journal_grouped_card.dart';
 import 'package:study_assistant_mobile/src/features/course_study_hub_screen.dart';
 import 'package:journal_core/journal_core.dart';
-import 'package:study_assistant_mobile/src/services/assignment_store.dart';
 import 'package:study_assistant_mobile/src/services/local_notification_service.dart';
 import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
 import 'package:study_assistant_mobile/src/services/widget_snapshot_service.dart';
 
+import '../support/pigeon_test_helper.dart';
 import '../support/test_assembler.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUpAll(() => initializeDateFormatting('zh_CN'));
-  const channel = MethodChannel('study_assistant/external_links');
-  tearDown(
-    () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(channel, null),
-  );
+  tearDown(() => PigeonMockRegistry.mockExternalLinks(null));
 
   Future<_DetailStore> launch(WidgetTester tester, {String? url = _url}) async {
     final store = _DetailStore(url);
     addTearDown(store.dispose);
     await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(
-          body: AssignmentDetailScreen(
-            store: store,
-            assignmentId: store.item.id,
+      JournalScope(
+        data: store,
+        child: MaterialApp(
+          home: Scaffold(
+            body: AssignmentDetailScreen(assignmentId: store.item.id),
           ),
         ),
       ),
@@ -63,19 +59,18 @@ void main() {
   testWidgets(
     'go to Chaoxing failure stays in assistant without browser or completing work',
     (tester) async {
-      final requests = <MethodCall>[];
-      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-          .setMockMethodCallHandler(channel, (call) async {
-            requests.add(call);
-            return call.method == 'openBrowser';
-          });
+      final requests = <(String, List<Object?>)>[];
+      PigeonMockRegistry.mockExternalLinks((method, args) {
+        requests.add((method, args));
+        return method == 'openBrowser';
+      });
       final store = await launch(tester);
       final button = find.text('在学习通内打开作业');
       await tester.ensureVisible(button);
       await tester.tap(button);
       await tester.pumpAndSettle();
-      expect(requests.map((c) => c.method), ['openChaoxingAssignment']);
-      expect(requests.every((c) => c.arguments['url'] == _url), isTrue);
+      expect(requests.map((c) => c.$1), ['openChaoxingAssignment']);
+      expect(requests.every((c) => c.$2.single == _url), isTrue);
       expect(store.item.isCompleted, isFalse);
       expect(find.textContaining('未能打开学习通'), findsOneWidget);
       expect(
@@ -94,7 +89,7 @@ void main() {
     (tester) async {
       final store = await launch(tester);
       store.missing = true;
-      store.notifyListeners();
+      store.publishForTest();
       await tester.pump();
       expect(find.textContaining('当前账号'), findsOneWidget);
       expect(find.text('合成作业'), findsNothing);
@@ -127,12 +122,11 @@ void main() {
     'browser launch preserves signed URL and blocks rapid duplicate taps',
     (tester) async {
       final gate = Completer<bool>();
-      final requests = <MethodCall>[];
-      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-          .setMockMethodCallHandler(channel, (call) async {
-            requests.add(call);
-            return gate.future;
-          });
+      final requests = <(String, List<Object?>)>[];
+      PigeonMockRegistry.mockExternalLinks((method, args) {
+        requests.add((method, args));
+        return gate.future;
+      });
       final store = await launch(tester);
       final open = find.text('打开作业网页');
       await tester.ensureVisible(open);
@@ -140,8 +134,8 @@ void main() {
       await tester.tap(open);
       await tester.pump();
       expect(requests, hasLength(1));
-      expect(requests.single.method, 'openBrowser');
-      expect(requests.single.arguments, {'url': _url});
+      expect(requests.single.$1, 'openBrowser');
+      expect(requests.single.$2, [_url]);
       gate.complete(true);
       await tester.pumpAndSettle();
       expect(store.item.isCompleted, isFalse);
@@ -153,10 +147,9 @@ void main() {
   testWidgets(
     'platform launch failure stays on detail with refresh and copy fallback',
     (tester) async {
-      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-          .setMockMethodCallHandler(channel, (_) async {
-            throw PlatformException(code: 'no_browser');
-          });
+      PigeonMockRegistry.mockExternalLinks((_, _) {
+        throw PlatformException(code: 'no_browser');
+      });
       await launch(tester);
       await tester.ensureVisible(find.text('打开作业网页'));
       await tester.tap(find.text('打开作业网页'));
@@ -180,11 +173,10 @@ void main() {
     tester,
   ) async {
     var calls = 0;
-    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(channel, (_) async {
-          calls++;
-          return true;
-        });
+    PigeonMockRegistry.mockExternalLinks((_, _) {
+      calls++;
+      return true;
+    });
     await launch(tester, url: 'https://evil.example/work/task?workId=3');
     final openPrimary = find.byKey(const ValueKey('assignment-detail-open'));
     await reveal(tester, openPrimary);
@@ -258,14 +250,12 @@ void main() {
           GoRoute(
             path: '/assignments/:id',
             builder: (_, state) => AssignmentDetailScreen(
-              store: store,
               assignmentId: state.pathParameters['id']!,
             ),
           ),
           GoRoute(
             path: '/course-hub',
             builder: (_, state) => CourseStudyHubScreen(
-              store: store,
               initialTab: state.uri.queryParameters['tab'],
               initialCourseKey: state.uri.queryParameters['courseKey'],
             ),
@@ -274,7 +264,12 @@ void main() {
       );
       addTearDown(router.dispose);
 
-      await tester.pumpWidget(MaterialApp.router(routerConfig: router));
+      await tester.pumpWidget(
+        JournalScope(
+          data: store,
+          child: MaterialApp.router(routerConfig: router),
+        ),
+      );
       await tester.pumpAndSettle();
       expect(
         find.byKey(const ValueKey('assignment-detail-course-link')),
@@ -317,11 +312,11 @@ void main() {
       final noCourseStore = _DetailStore(null, overrideItem: unverified);
       addTearDown(noCourseStore.dispose);
       await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: AssignmentDetailScreen(
-              store: noCourseStore,
-              assignmentId: unverified.id,
+        JournalScope(
+          data: noCourseStore,
+          child: MaterialApp(
+            home: Scaffold(
+              body: AssignmentDetailScreen(assignmentId: unverified.id),
             ),
           ),
         ),
@@ -342,7 +337,7 @@ void main() {
 const _url =
     'https://mooc1.chaoxing.com/mooc-ans/work/task?courseId=1&classId=2&workId=3&enc=a%2Bb%3D&x=1&x=2';
 
-class _DetailStore extends AssignmentStore {
+class _DetailStore extends TestJournalScope {
   _DetailStore(String? url, {Assignment? overrideItem})
     : item =
           overrideItem ??
@@ -356,32 +351,75 @@ class _DetailStore extends AssignmentStore {
             submitUrl: url,
             lastSyncedAt: DateTime.utc(2026),
           ),
-      super(
+      super.create(
         sessionStore: SecureSessionStore(),
         notificationService: LocalNotificationService(),
         widgetSnapshotService: WidgetSnapshotService(),
-      );
+      ) {
+    bindOverrides(
+      home: _DetailHomeView(controllers!.home, this),
+      courses: _DetailCoursesView(controllers!.courses),
+      notebook: _DetailNotebookView(controllers!.notebook, this),
+      sync: _DetailSyncView(controllers!.sync, this),
+    );
+  }
+
   final Assignment item;
   bool missing = false;
   int refreshes = 0;
-  @override
-  List<CourseRef> get courses => const [
+
+  static const List<CourseRef> _syntheticCourses = [
     CourseRef(courseId: '1', clazzId: '2', name: '合成课程'),
   ];
+
+  Assignment? lookup(String id) => !missing && id == item.id ? item : null;
+}
+
+class _DetailHomeView extends DelegatingHomeCourseworkFeed {
+  _DetailHomeView(super.base, this._owner) : super(pulse: _owner.pulse);
+  final _DetailStore _owner;
+
   @override
-  Assignment? findAssignment(String id) =>
-      !missing && id == item.id ? item : null;
+  List<CourseRef> get courses => _DetailStore._syntheticCourses;
   @override
-  Future<void> updateCompletion(String id, bool completed) async {
+  Assignment? findAssignment(String assignmentId) =>
+      _owner.lookup(assignmentId);
+  @override
+  Future<void> updateCompletion(String assignmentId, bool completed) async {
     throw StateError('disk full');
   }
 
-  // Implemented by the owning store task; explicit result replaces navigation
-  // after an ignored persistence failure.
   @override
-  Future<bool> hideAssignment(String id) async => false;
+  Future<bool> hideAssignment(String assignmentId) async => false;
+}
+
+class _DetailCoursesView extends DelegatingCourseCatalogActions {
+  _DetailCoursesView(super.base);
+
+  @override
+  List<CourseRef> get courses => _DetailStore._syntheticCourses;
+}
+
+class _DetailNotebookView extends DelegatingManualNotebookActions {
+  _DetailNotebookView(super.base, this._owner) : super(pulse: _owner.pulse);
+  final _DetailStore _owner;
+
+  @override
+  List<CourseRef> get courses => _DetailStore._syntheticCourses;
+  @override
+  Assignment? findAssignment(String assignmentId) =>
+      _owner.lookup(assignmentId);
+}
+
+class _DetailSyncView extends DelegatingSyncStatusFeed {
+  _DetailSyncView(super.base, this._owner) : super(pulse: _owner.pulse);
+  final _DetailStore _owner;
+
+  @override
+  Assignment? findAssignment(String assignmentId) =>
+      _owner.lookup(assignmentId);
   @override
   Future<void> syncAssignments() async {
-    refreshes++;
+    _owner.refreshes++;
   }
 }

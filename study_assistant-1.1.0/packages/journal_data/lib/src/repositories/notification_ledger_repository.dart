@@ -30,9 +30,17 @@ typedef SummaryScheduleEvidence = ({
   int? notificationId,
 });
 
+/// Tolerantly extracted evidence from a raw notification journal snapshot in
+/// memory (used when primary journal validation fails so cross-category orphan
+/// cleanup stays blocked without adding an extra reload).
+typedef ContaminatedJournalEvidence = ({
+  String? ownerCategory,
+  int? version,
+  Set<int> legacyIds,
+});
+
 /// Notification two-phase compensation ledger and daily-summary evidence
-/// repository contract (independent class-B domain interface; consolidated
-/// production implementation lands in P2 part 2).
+/// repository contract (independent class-B domain interface).
 ///
 /// Invariants:
 /// 1. Compensating two-phase transaction (master plan #4): schedules follow
@@ -42,11 +50,13 @@ typedef SummaryScheduleEvidence = ({
 ///    callers reload and compare the exact persisted record before cancelling
 ///    the new batch.
 /// 3. Orphan category protection without reload (ruling P2-6, Astra B5):
-///    [inspectContaminatedJournalOwnerWithoutReload] inspects raw cross-category
+///    [inspectJournalEvidenceWithoutReload] inspects raw cross-category
 ///    contamination without triggering an extra reload.
 /// 4. Daily summary evidence ordering (Astra B5): prior evidence is read before
 ///    rescheduling and replaced/removed only after scheduling succeeds.
 abstract interface class NotificationLedgerRepository {
+  Future<bool> hasJournal(String category);
+
   Future<NotificationScheduleJournal?> readJournal(String category);
 
   Future<void> writeJournal(
@@ -56,7 +66,9 @@ abstract interface class NotificationLedgerRepository {
 
   Future<String?> reloadAndReadJournalRaw(String category);
 
-  Future<String?> inspectContaminatedJournalOwnerWithoutReload(String category);
+  Future<ContaminatedJournalEvidence?> inspectJournalEvidenceWithoutReload(
+    String category,
+  );
 
   Future<void> removeJournal(String category);
 

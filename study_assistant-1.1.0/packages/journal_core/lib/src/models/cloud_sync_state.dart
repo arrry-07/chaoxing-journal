@@ -38,6 +38,19 @@ class CloudSyncResult {
 
   /// Local deletions superseded by a newer active cloud record.
   final int deleteConflictCount;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is CloudSyncResult &&
+          other.status == status &&
+          other.pendingCount == pendingCount &&
+          other.conflictCount == conflictCount &&
+          other.deleteConflictCount == deleteConflictCount;
+
+  @override
+  int get hashCode =>
+      Object.hash(status, pendingCount, conflictCount, deleteConflictCount);
 }
 
 class CloudSyncItemState {

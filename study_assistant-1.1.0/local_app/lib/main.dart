@@ -7,23 +7,17 @@ import 'package:intl/date_symbol_data_local.dart';
 import 'package:journal_core/journal_core.dart';
 
 import 'src/app/journal_binding.dart';
+import 'src/bootstrap/journal_bootstrap.dart';
 import 'src/demo/demo_data_catalog.dart';
 import 'src/demo/demo_fakes.dart';
 import 'src/demo/demo_memory_storage.dart';
+import 'src/domain/domain_warning_logger.dart';
+import 'src/domain/scope/journal_scope.dart';
 import 'src/navigation/app_router.dart';
-import 'src/services/app_log_recorder.dart';
-import 'src/services/app_update_controller.dart';
-import 'src/services/app_update_service.dart';
-import 'src/services/assignment_store.dart';
+import 'src/platform/generated/background_worker.g.dart';
 import 'src/services/background_reminder_gateway.dart';
-import 'src/services/backup_service.dart';
-import 'src/services/campus_store.dart';
-import 'src/services/external_link_service.dart';
-import 'src/services/feedback_submission_service.dart';
 import 'src/services/interaction_feedback_service.dart';
 import 'src/services/local_notification_service.dart';
-import 'src/services/permission_settings_service.dart';
-import 'src/services/reminder_rule_store.dart';
 import 'src/services/secure_session_store.dart';
 import 'src/services/widget_snapshot_service.dart';
 
@@ -34,9 +28,9 @@ export 'src/navigation/app_router.dart' show StudyAssistantApp;
 class DemoAppContext {
   const DemoAppContext({
     required this.scenario,
-    required this.assignmentStore,
+    required this.controllers,
     required this.notificationService,
-    required this.campusStore,
+    required this.campusController,
     required this.updateController,
     required this.permissionSettingsService,
     required this.backupService,
@@ -47,9 +41,10 @@ class DemoAppContext {
   });
 
   final DemoScenarioData scenario;
-  final AssignmentStore assignmentStore;
+  final JournalControllers controllers;
+  JournalScopeData get scope => controllers;
   final DemoNotificationService notificationService;
-  final CampusStore campusStore;
+  final CampusController campusController;
   final AppUpdateController updateController;
   final PermissionSettingsService permissionSettingsService;
   final BackupService backupService;
@@ -61,8 +56,8 @@ class DemoAppContext {
   void dispose() {
     feedbackSubmissionService.dispose();
     updateController.dispose();
-    campusStore.dispose();
-    assignmentStore.dispose();
+    campusController.dispose();
+    controllers.dispose();
   }
 }
 
@@ -108,7 +103,7 @@ Future<DemoAppContext> assembleDemoAppContext(
     isConfigured: data.cloudSyncEnabled,
   );
   final logRecorder = DemoAppLogRecorder(clock: clock);
-  final assignmentStore = AssignmentStore(
+  final (:controllers, :repository) = assembleLocalJournalControllers(
     sessionStore: sessionStore,
     notificationService: notificationService,
     cancelCampusDetails: notificationService.cancelCampusDetails,
@@ -116,7 +111,6 @@ Future<DemoAppContext> assembleDemoAppContext(
     personalFileService: const DemoPersonalFileService(),
     manualAttachmentService: DemoManualAttachmentService(),
     chaoxingClient: chaoxingClient,
-    reminderRuleStore: ReminderRuleStore(),
     backgroundReminderGateway: backgroundGateway,
     manageBackgroundSchedule: false,
     reminderHistoryEnabled: false,
@@ -126,7 +120,7 @@ Future<DemoAppContext> assembleDemoAppContext(
     cloudSyncTransport: cloudTransport,
     cloudSettingsTransport: cloudTransport,
   );
-  final campusStore = CampusStore(
+  final campusController = createLocalCampusController(
     credentials: DemoCampusCredentialStore(credentials: data.campusCredentials),
     createHttp: () => DemoCampusHttp(clock: clock),
     writeNotifications: (_, {required clearVisible}) async {},
@@ -134,40 +128,28 @@ Future<DemoAppContext> assembleDemoAppContext(
   );
 
   await initializeDateFormatting('zh_CN');
-  await assignmentStore.restoreSession();
+  await controllers.restoreSession();
   if (data.authenticated && data.account != null) {
     if (data.courses.isNotEmpty) {
-      await assignmentStore.repository.saveCourses(
-        data.courses,
-        account: data.account,
-      );
+      await repository.saveCourses(data.courses, account: data.account);
     }
     if (data.assignments.isNotEmpty) {
-      await assignmentStore.repository.mergeAndSave(data.assignments);
+      await repository.mergeAndSave(data.assignments);
     }
     if (data.pinnedIds.isNotEmpty) {
-      await assignmentStore.repository.savePinnedIds(
-        data.pinnedIds,
-        data.account!,
-      );
+      await repository.savePinnedIds(data.pinnedIds, data.account!);
     }
     if (data.notices != null) {
-      await assignmentStore.repository.saveCourseNotices(
-        data.notices!,
-        data.account!,
-      );
+      await repository.saveCourseNotices(data.notices!, data.account!);
     }
     if (data.chapters != null) {
-      await assignmentStore.repository.saveCourseChapters(
-        data.chapters!,
-        data.account!,
-      );
+      await repository.saveCourseChapters(data.chapters!, data.account!);
     }
     activeNow = data.clockNow;
-    await assignmentStore.restoreSession();
+    await controllers.restoreSession();
   }
   activeNow = data.clockNow;
-  await campusStore.restore();
+  await campusController.restore();
 
   final updateService = DemoAppUpdateService(now: clock);
   final externalLinkService = DemoExternalLinkService();
@@ -175,12 +157,13 @@ Future<DemoAppContext> assembleDemoAppContext(
   final updateController = DemoAppUpdateController(
     service: updateService,
     links: externalLinkService,
+    ignoredVersionStore: controllers.display,
   );
   return DemoAppContext(
     scenario: data,
-    assignmentStore: assignmentStore,
+    controllers: controllers,
     notificationService: notificationService,
-    campusStore: campusStore,
+    campusController: campusController,
     updateController: updateController,
     permissionSettingsService: const DemoPermissionSettingsService(),
     backupService: DemoBackupService(),
@@ -213,12 +196,12 @@ void _registerBundledLicenses() {
 Future<void> _runDemoApp() async {
   _registerBundledLicenses();
   final demo = await assembleDemoAppContext(DemoScenario.fullMixedTimeline);
-  InteractionFeedback.systemClickPrefs = () => demo.assignmentStore.display;
+  InteractionFeedback.systemClickPrefs = () => demo.controllers.display.display;
   runApp(
     StudyAssistantApp(
-      assignmentStore: demo.assignmentStore,
+      scope: demo.scope,
       notificationService: demo.notificationService,
-      campusStore: demo.campusStore,
+      campusController: demo.campusController,
       updateController: demo.updateController,
       clock: () => demo.scenario.clockNow,
       permissionSettingsService: demo.permissionSettingsService,
@@ -242,50 +225,48 @@ Future<void> main() async {
   final sessionStore = SecureSessionStore();
   final notificationService = LocalNotificationService();
   final widgetSnapshotService = WidgetSnapshotService();
-  final reminderRuleStore = ReminderRuleStore();
 
-  final assignmentStore = AssignmentStore(
+  final controllers = createLocalJournalControllers(
     sessionStore: sessionStore,
     notificationService: notificationService,
     cancelCampusDetails: notificationService.cancelCampusDetails,
     widgetSnapshotService: widgetSnapshotService,
-    reminderRuleStore: reminderRuleStore,
     reminderHistoryEnabled: true,
     nativeReminderDeliveryEnabled: true,
   );
-  InteractionFeedback.systemClickPrefs = () => assignmentStore.display;
-  final campusStore = CampusStore(
+  InteractionFeedback.systemClickPrefs = () => controllers.display.display;
+  final campusController = createLocalCampusController(
     writeNotifications: (events, {required clearVisible}) =>
         notificationService.rescheduleCampus(
           events,
           clearVisible: clearVisible,
-          courseworkOffsets: assignmentStore.isAuthenticated
-              ? assignmentStore.reminderOffsetsMinutes
+          courseworkOffsets: controllers.session.isAuthenticated
+              ? controllers.reminders.reminderOffsetsMinutes
               : null,
         ),
   );
 
   await launchRestoredApp(
-    assignmentStore,
+    controllers,
     () {
       runApp(
         StudyAssistantApp(
-          assignmentStore: assignmentStore,
+          scope: controllers,
           notificationService: notificationService,
-          campusStore: campusStore,
+          campusController: campusController,
         ),
       );
     },
     startupTasks: [
       () => initializeDateFormatting('zh_CN'),
       notificationService.initializeSafely,
-      campusStore.restore,
+      campusController.restore,
     ],
   );
 }
 
 void _installAppLogHandlers(AppLogRecorder recorder) {
-  assignmentStoreLogWarning = (tag, code, message, stackTrace) {
+  journalDomainLogWarning = (tag, code, message, stackTrace) {
     unawaited(
       recorder.recordWarning(
         tag: tag,
@@ -328,19 +309,32 @@ void _installAppLogHandlers(AppLogRecorder recorder) {
 /// Independent startup tasks run in parallel with session restore, and all
 /// complete before [launch] mounts the app.
 Future<void> launchRestoredApp(
-  AssignmentStore store,
+  JournalControllers controllers,
   VoidCallback launch, {
   List<Future<void> Function()> startupTasks = const [],
 }) async {
   if (startupTasks.isEmpty) {
-    await store.restoreSession();
+    await controllers.restoreSession();
   } else {
     await Future.wait<void>([
       for (final task in startupTasks) task(),
-      store.restoreSession(),
+      controllers.restoreSession(),
     ]);
   }
   launch();
+}
+
+class _BackgroundWorkerHandler implements BackgroundWorkerFlutterApi {
+  const _BackgroundWorkerHandler({required this.onRun, required this.onCancel});
+
+  final void Function(BackgroundWorkPayloadDto payload) onRun;
+  final VoidCallback onCancel;
+
+  @override
+  void run(BackgroundWorkPayloadDto payload) => onRun(payload);
+
+  @override
+  void cancel() => onCancel();
 }
 
 @pragma('vm:entry-point')
@@ -351,30 +345,29 @@ Future<void> backgroundMain() async {
   WidgetsFlutterBinding.ensureInitialized();
   final recorder = AppLogRecorder(background: true);
   _installAppLogHandlers(recorder);
-  const channel = MethodChannel(PlatformChannels.backgroundWorker);
-  AssignmentStore? activeStore;
+  final hostApi = BackgroundWorkerHostApi();
+  JournalControllers? activeControllers;
   var cancelled = false;
 
-  Future<void> finish(Map<String, Object?> result) async {
+  Future<void> finish(BackgroundWorkResultDto result) async {
     // The native worker can destroy this engine immediately after completion.
     // Bound the wait so local diagnostic IO cannot hold up the result.
     await recorder.flush().timeout(
       const Duration(milliseconds: 250),
       onTimeout: () {},
     );
-    if (!cancelled) await channel.invokeMethod<void>('finished', result);
+    if (!cancelled) await hostApi.finished(result);
   }
 
-  Future<void> run(Map<Object?, Object?> arguments) async {
+  Future<void> run(BackgroundWorkPayloadDto payload) async {
     await initializeDateFormatting('zh_CN');
     final notificationService = LocalNotificationService();
-    final expectedAccount = arguments['accountHash'] as String?;
-    final expectedEpoch = (arguments['sessionEpoch'] as num?)?.toInt();
-    final claimToken = arguments['claimToken'] as String?;
-    final workerId = arguments['workerId'] as String?;
+    final expectedAccount = payload.accountHash;
+    final expectedEpoch = payload.sessionEpoch;
+    final claimToken = payload.claimToken;
+    final workerId = payload.workerId;
     final remoteStart =
-        expectedAccount != null &&
-            expectedEpoch != null &&
+        expectedAccount.isNotEmpty &&
             expectedEpoch > 0 &&
             claimToken != null &&
             claimToken.isNotEmpty &&
@@ -387,48 +380,52 @@ Future<void> backgroundMain() async {
             workerId: workerId,
           )
         : null;
-    final store = AssignmentStore(
+    final controllers = createLocalJournalControllers(
       sessionStore: SecureSessionStore(),
       notificationService: notificationService,
       widgetSnapshotService: WidgetSnapshotService(),
-      reminderRuleStore: ReminderRuleStore(),
       manageBackgroundSchedule: false,
-      nativeLeaseOwner: arguments['leaseOwner'] as String?,
+      nativeLeaseOwner: payload.leaseOwner,
       notificationRemoteStart: remoteStart,
-      backgroundSignalVersion: (arguments['signalVersion'] as num?)?.toInt(),
+      backgroundSignalVersion: payload.signalVersion,
       reminderHistoryEnabled: true,
       nativeReminderDeliveryEnabled: true,
       logRecorder: recorder,
     );
-    activeStore = store;
+    activeControllers = controllers;
     try {
-      await store.restoreSession();
+      await controllers.restoreSession();
       if (cancelled) return;
-      if (expectedAccount != null && expectedAccount != store.accountHash) {
-        await finish({
-          'success': false,
-          'skipped': true,
-          'nextTargetAt': null,
-          'message': '后台任务所属账号已变化，已拒绝旧账号结果',
-        });
+      if (expectedAccount.isNotEmpty &&
+          expectedAccount != controllers.session.accountHash) {
+        await finish(
+          BackgroundWorkResultDto(
+            success: false,
+            skipped: true,
+            nextTargetAt: null,
+            message: '后台任务所属账号已变化，已拒绝旧账号结果',
+            remoteReadInvoked: false,
+          ),
+        );
         return;
       }
-      final reason = arguments['reason'] as String?;
-      final trigger = switch (reason) {
+      final trigger = switch (payload.reason) {
         'daytime' => BackgroundSyncTrigger.daytime,
         'notification_signal' => BackgroundSyncTrigger.notificationSignal,
         _ => BackgroundSyncTrigger.daytime,
       };
-      final result = await store.runBackgroundAutomaticCheck(trigger);
+      final result = await controllers.runBackgroundAutomaticCheck(trigger);
       if (cancelled) return;
-      await finish({
-        'success': result.success,
-        'skipped': result.skipped,
-        'nextTargetAt': result.nextTargetAt?.millisecondsSinceEpoch,
-        'message': result.message,
-        'skipReason': result.skipReason,
-        'remoteReadInvoked': result.remoteReadInvoked,
-      });
+      await finish(
+        BackgroundWorkResultDto(
+          success: result.success,
+          skipped: result.skipped,
+          nextTargetAt: result.nextTargetAt?.millisecondsSinceEpoch,
+          message: result.message,
+          skipReason: result.skipReason,
+          remoteReadInvoked: result.remoteReadInvoked,
+        ),
+      );
     } catch (error, stack) {
       unawaited(
         recorder.recordError(
@@ -439,33 +436,30 @@ Future<void> backgroundMain() async {
         ),
       );
       if (!cancelled) {
-        await finish({
-          'success': false,
-          'skipped': false,
-          'nextTargetAt': null,
-          'message': error.toString(),
-        });
+        await finish(
+          BackgroundWorkResultDto(
+            success: false,
+            skipped: false,
+            nextTargetAt: null,
+            message: error.toString(),
+            remoteReadInvoked: false,
+          ),
+        );
       }
     } finally {
-      activeStore = null;
-      store.dispose();
+      activeControllers = null;
+      controllers.dispose();
     }
   }
 
-  channel.setMethodCallHandler((call) async {
-    switch (call.method) {
-      case 'run':
-        final arguments =
-            (call.arguments as Map<Object?, Object?>?) ?? const {};
-        unawaited(run(arguments));
-        return null;
-      case 'cancel':
+  BackgroundWorkerFlutterApi.setUp(
+    _BackgroundWorkerHandler(
+      onRun: (payload) => unawaited(run(payload)),
+      onCancel: () {
         cancelled = true;
-        activeStore?.cancelSynchronization();
-        return null;
-      default:
-        throw MissingPluginException('未知后台任务 ${call.method}');
-    }
-  });
-  await channel.invokeMethod<void>('ready');
+        activeControllers?.cancelSynchronization();
+      },
+    ),
+  );
+  await hostApi.ready();
 }

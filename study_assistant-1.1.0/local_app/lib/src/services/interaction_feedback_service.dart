@@ -5,6 +5,8 @@ import 'package:flutter/services.dart';
 
 import 'package:journal_core/journal_core.dart';
 
+import '../platform/generated/interaction_and_migration.g.dart';
+
 enum InteractionSoundKind {
   tap,
   swipeThreshold,
@@ -25,7 +27,7 @@ enum InteractionSoundKind {
 class InteractionFeedback {
   InteractionFeedback._();
 
-  static const _channel = MethodChannel(PlatformChannels.interactionSound);
+  static final _api = InteractionSoundHostApi();
   static const _defaultThrottle = Duration(milliseconds: 80);
   static const _syncTickThrottle = Duration(milliseconds: 320);
 
@@ -87,15 +89,7 @@ class InteractionFeedback {
     if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
       if (!allowSound && !allowHaptics) return;
       if (!_shouldEmit(kind, preview)) return;
-      unawaited(
-        _optional(
-          _channel.invokeMethod<void>('feedback', {
-            'kind': kind.name,
-            'sound': allowSound,
-            'haptics': allowHaptics,
-          }),
-        ),
-      );
+      unawaited(_optional(_api.feedback(kind.name, allowSound, allowHaptics)));
       return;
     }
     if (!allowHaptics) return;

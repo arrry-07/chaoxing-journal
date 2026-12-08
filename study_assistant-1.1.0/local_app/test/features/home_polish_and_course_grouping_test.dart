@@ -30,7 +30,6 @@ import 'package:study_assistant_mobile/src/features/widgets/journal_sliver_group
 import 'package:chaoxing_client/chaoxing_client.dart';
 import 'package:study_assistant_mobile/src/local/local_assignment_repository.dart';
 import 'package:journal_core/journal_core.dart';
-import 'package:study_assistant_mobile/src/services/assignment_store.dart';
 import 'package:study_assistant_mobile/src/services/local_notification_service.dart';
 import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
 import '../support/test_assembler.dart';
@@ -118,29 +117,39 @@ class _NoopNotif extends LocalNotificationService {
   );
 }
 
-class _FakeStore extends AssignmentStore {
+class _FakeStore extends TestJournalScope {
   _FakeStore({
     _Session? session,
     super.repository,
     this.explanationOverride,
     ChaoxingLocalClient? chaoxingClient,
     super.clock,
-  }) : super(
+  }) : super.create(
          sessionStore: session ?? _Session(),
          notificationService: _NoopNotif(),
          widgetSnapshotService: FakeWidgetSnapshotService(),
          chaoxingClient: chaoxingClient ?? ChaoxingLocalClient(),
          manageBackgroundSchedule: true,
-       );
+       ) {
+    bindOverrides(
+      reminders: _PolishRemindersView(controllers!.reminders, this),
+    );
+  }
 
   final ReminderExplanation? explanationOverride;
+}
+
+class _PolishRemindersView extends DelegatingReminderSettingsActions {
+  _PolishRemindersView(super.base, this._owner) : super(pulse: _owner.pulse);
+  final _FakeStore _owner;
 
   @override
   Future<ReminderExplanation> explainReminder({
     required String kind,
     required String id,
   }) async =>
-      explanationOverride ?? await super.explainReminder(kind: kind, id: id);
+      _owner.explanationOverride ??
+      await base.explainReminder(kind: kind, id: id);
 }
 
 class _FailingFollowStore extends _FakeStore {
@@ -149,22 +158,69 @@ class _FailingFollowStore extends _FakeStore {
     super.repository,
     super.chaoxingClient,
     super.clock,
-  });
+  }) {
+    bindOverrides(
+      courses: _FailingCoursesView(controllers!.courses, this),
+      home: _FailingHomeView(controllers!.home, this),
+      sync: _FailingSyncView(controllers!.sync, this),
+      session: _FailingSessionView(controllers!.session, this),
+      notebook: _FailingNotebookView(controllers!.notebook, this),
+      reminders: _FailingRemindersView(controllers!.reminders, this),
+    );
+  }
 
   bool failFollowCourse = false;
   String? persistentWarning;
+}
 
+class _FailingCoursesView extends DelegatingCourseCatalogActions {
+  _FailingCoursesView(super.base, this._owner) : super(pulse: _owner.pulse);
+  final _FailingFollowStore _owner;
   @override
-  String? get error => super.error ?? persistentWarning;
-
+  String? get error => base.error ?? _owner.persistentWarning;
   @override
-  Future<void> followCourse(String key, bool followed) async {
-    if (failFollowCourse) return;
-    await super.followCourse(key, followed);
+  Future<void> followCourse(String courseKey, bool followed) async {
+    if (_owner.failFollowCourse) return;
+    await base.followCourse(courseKey, followed);
   }
 }
 
-Future<AssignmentStore> _createStore({
+class _FailingHomeView extends DelegatingHomeCourseworkFeed {
+  _FailingHomeView(super.base, this._owner) : super(pulse: _owner.pulse);
+  final _FailingFollowStore _owner;
+  @override
+  String? get error => base.error ?? _owner.persistentWarning;
+}
+
+class _FailingSyncView extends DelegatingSyncStatusFeed {
+  _FailingSyncView(super.base, this._owner) : super(pulse: _owner.pulse);
+  final _FailingFollowStore _owner;
+  @override
+  String? get error => base.error ?? _owner.persistentWarning;
+}
+
+class _FailingSessionView extends DelegatingSessionAuthActions {
+  _FailingSessionView(super.base, this._owner) : super(pulse: _owner.pulse);
+  final _FailingFollowStore _owner;
+  @override
+  String? get error => base.error ?? _owner.persistentWarning;
+}
+
+class _FailingNotebookView extends DelegatingManualNotebookActions {
+  _FailingNotebookView(super.base, this._owner) : super(pulse: _owner.pulse);
+  final _FailingFollowStore _owner;
+  @override
+  String? get error => base.error ?? _owner.persistentWarning;
+}
+
+class _FailingRemindersView extends _PolishRemindersView {
+  _FailingRemindersView(super.base, _FailingFollowStore super.owner);
+  @override
+  String? get error =>
+      base.error ?? (_owner as _FailingFollowStore).persistentWarning;
+}
+
+Future<_FakeStore> _createStore({
   String account = '13800000001',
   DateTime Function()? clock,
   ReminderExplanation? explanationOverride,
@@ -280,7 +336,7 @@ void main() {
 
         final store = await _createStore(clock: () => now);
         addTearDown(store.dispose);
-        await store.saveNotebook(
+        await store.notebook.saveNotebook(
           (n) => n.withEntries([
             ManualEntry(
               id: 'm-overdue',
@@ -297,13 +353,16 @@ void main() {
               at: now.subtract(const Duration(hours: 6)),
             ),
           ]),
-          store.accountEpoch,
+          store.session.accountEpoch,
         );
 
         await tester.pumpWidget(
-          MaterialApp(
-            theme: StudyAssistantTheme.light,
-            home: ManualAgendaScreen(store: store, clock: () => now),
+          JournalScope(
+            data: store,
+            child: MaterialApp(
+              theme: StudyAssistantTheme.light,
+              home: ManualAgendaScreen(clock: () => now),
+            ),
           ),
         );
         await tester.pumpAndSettle();
@@ -404,9 +463,12 @@ void main() {
 
         // 1) LocalRecordsScreen expired pill == overdueSky / overdueSkyBg.
         await tester.pumpWidget(
-          MaterialApp(
-            theme: StudyAssistantTheme.light,
-            home: LocalRecordsScreen(store: store, clock: () => now),
+          JournalScope(
+            data: store,
+            child: MaterialApp(
+              theme: StudyAssistantTheme.light,
+              home: LocalRecordsScreen(clock: () => now),
+            ),
           ),
         );
         await tester.pumpAndSettle();
@@ -428,12 +490,14 @@ void main() {
 
         // 2) AssignmentDetailScreen overdue deadline icon == overdueSky.
         await tester.pumpWidget(
-          MaterialApp(
-            theme: StudyAssistantTheme.light,
-            home: AssignmentDetailScreen(
-              store: store,
-              assignmentId: overdueWork.id,
-              clock: () => now,
+          JournalScope(
+            data: store,
+            child: MaterialApp(
+              theme: StudyAssistantTheme.light,
+              home: AssignmentDetailScreen(
+                assignmentId: overdueWork.id,
+                clock: () => now,
+              ),
             ),
           ),
         );
@@ -448,12 +512,14 @@ void main() {
 
         // 3) ReminderStatusScreen: unconfirmed == ochre/ochreBg, queryFailed == berry/berryBg.
         await tester.pumpWidget(
-          MaterialApp(
-            theme: StudyAssistantTheme.light,
-            home: ReminderStatusScreen(
-              store: store,
-              kind: 'assignment',
-              id: overdueWork.id,
+          JournalScope(
+            data: store,
+            child: MaterialApp(
+              theme: StudyAssistantTheme.light,
+              home: ReminderStatusScreen(
+                kind: 'assignment',
+                id: overdueWork.id,
+              ),
             ),
           ),
         );
@@ -469,9 +535,12 @@ void main() {
 
         // 4) CourseStudyHubScreen: notice '未读' == slateBg/accent, pending chapter == accent.
         await tester.pumpWidget(
-          MaterialApp(
-            theme: StudyAssistantTheme.light,
-            home: CourseStudyHubScreen(store: store, initialTab: 'notices'),
+          JournalScope(
+            data: store,
+            child: MaterialApp(
+              theme: StudyAssistantTheme.light,
+              home: CourseStudyHubScreen(initialTab: 'notices'),
+            ),
           ),
         );
         await tester.pumpAndSettle();
@@ -481,9 +550,12 @@ void main() {
         );
 
         await tester.pumpWidget(
-          MaterialApp(
-            theme: StudyAssistantTheme.light,
-            home: CourseStudyHubScreen(store: store, initialTab: 'chapters'),
+          JournalScope(
+            data: store,
+            child: MaterialApp(
+              theme: StudyAssistantTheme.light,
+              home: CourseStudyHubScreen(initialTab: 'chapters'),
+            ),
           ),
         );
         await tester.pumpAndSettle();
@@ -507,7 +579,7 @@ void main() {
 
         await tester.pumpWidget(
           StudyAssistantApp(
-            assignmentStore: store,
+            scope: store,
             notificationService: _NoopNotif(),
             clock: () => now,
           ),
@@ -983,7 +1055,7 @@ void main() {
         addTearDown(storeA.dispose);
         await storeA.restoreSession();
         expect(
-          storeA.activeDeadlineChannelId,
+          storeA.reminders.activeDeadlineChannelId,
           LocalNotificationService.assignmentV3Channel,
         );
         expect(
@@ -1001,7 +1073,7 @@ void main() {
         addTearDown(storeB.dispose);
         await storeB.restoreSession();
         expect(
-          storeB.activeDeadlineChannelId,
+          storeB.reminders.activeDeadlineChannelId,
           LocalNotificationService.assignmentV3Channel,
         );
         expect(
@@ -1023,17 +1095,20 @@ void main() {
 
         for (final reduced in [false, true]) {
           await tester.pumpWidget(
-            MaterialApp(
-              key: ValueKey('nav-transition-$reduced'),
-              theme: StudyAssistantTheme.light,
-              builder: (context, child) => MediaQuery(
-                data: MediaQuery.of(context).copyWith(
-                  textScaler: const TextScaler.linear(2.0),
-                  disableAnimations: reduced,
+            JournalScope(
+              data: store,
+              child: MaterialApp(
+                key: ValueKey('nav-transition-$reduced'),
+                theme: StudyAssistantTheme.light,
+                builder: (context, child) => MediaQuery(
+                  data: MediaQuery.of(context).copyWith(
+                    textScaler: const TextScaler.linear(2.0),
+                    disableAnimations: reduced,
+                  ),
+                  child: child!,
                 ),
-                child: child!,
+                home: StatsScreen(clock: () => now),
               ),
-              home: StatsScreen(store: store, clock: () => now),
             ),
           );
           await tester.pumpAndSettle();
@@ -1155,18 +1230,20 @@ void main() {
           store.replaceAssignmentsForTest([assignment]);
 
           await tester.pumpWidget(
-            MaterialApp(
-              theme: theme,
-              builder: (context, child) => MediaQuery(
-                data: MediaQuery.of(
-                  context,
-                ).copyWith(textScaler: const TextScaler.linear(2.0)),
-                child: child!,
-              ),
-              home: AssignmentDetailScreen(
-                store: store,
-                assignmentId: assignment.id,
-                clock: () => now,
+            JournalScope(
+              data: store,
+              child: MaterialApp(
+                theme: theme,
+                builder: (context, child) => MediaQuery(
+                  data: MediaQuery.of(
+                    context,
+                  ).copyWith(textScaler: const TextScaler.linear(2.0)),
+                  child: child!,
+                ),
+                home: AssignmentDetailScreen(
+                  assignmentId: assignment.id,
+                  clock: () => now,
+                ),
               ),
             ),
           );
@@ -1216,14 +1293,16 @@ void main() {
         final hiddenStore = await _createStore(clock: () => now);
         addTearDown(hiddenStore.dispose);
         hiddenStore.replaceAssignmentsForTest([assignment]);
-        await hiddenStore.setAssignmentsHidden([assignment.id], true);
+        await hiddenStore.home.setAssignmentsHidden([assignment.id], true);
         await tester.pumpWidget(
-          MaterialApp(
-            theme: StudyAssistantTheme.light,
-            home: AssignmentDetailScreen(
-              store: hiddenStore,
-              assignmentId: assignment.id,
-              clock: () => now,
+          JournalScope(
+            data: hiddenStore,
+            child: MaterialApp(
+              theme: StudyAssistantTheme.light,
+              home: AssignmentDetailScreen(
+                assignmentId: assignment.id,
+                clock: () => now,
+              ),
             ),
           ),
         );
@@ -1252,7 +1331,7 @@ void main() {
         ]) {
           final store = await _createStore(clock: () => now);
           addTearDown(store.dispose);
-          await store.saveNotebook(
+          await store.notebook.saveNotebook(
             (n) => n.withEntries([
               ManualEntry(
                 id: 'm1',
@@ -1262,22 +1341,21 @@ void main() {
                 note: List.filled(18, '重点核对特征值与二次型真题。').join('\n'),
               ),
             ]),
-            store.accountEpoch,
+            store.session.accountEpoch,
           );
 
           await tester.pumpWidget(
-            MaterialApp(
-              theme: theme,
-              builder: (context, child) => MediaQuery(
-                data: MediaQuery.of(
-                  context,
-                ).copyWith(textScaler: const TextScaler.linear(2.0)),
-                child: child!,
-              ),
-              home: ManualEntryDetailScreen(
-                store: store,
-                entryId: 'm1',
-                clock: () => now,
+            JournalScope(
+              data: store,
+              child: MaterialApp(
+                theme: theme,
+                builder: (context, child) => MediaQuery(
+                  data: MediaQuery.of(
+                    context,
+                  ).copyWith(textScaler: const TextScaler.linear(2.0)),
+                  child: child!,
+                ),
+                home: ManualEntryDetailScreen(entryId: 'm1', clock: () => now),
               ),
             ),
           );
@@ -1294,12 +1372,14 @@ void main() {
           expect(tester.takeException(), isNull);
 
           await tester.pumpWidget(
-            MaterialApp(
-              theme: theme,
-              home: ManualEntryDetailScreen(
-                store: store,
-                entryId: 'missing-entry',
-                clock: () => now,
+            JournalScope(
+              data: store,
+              child: MaterialApp(
+                theme: theme,
+                home: ManualEntryDetailScreen(
+                  entryId: 'missing-entry',
+                  clock: () => now,
+                ),
               ),
             ),
           );
@@ -1452,21 +1532,24 @@ void main() {
         );
         addTearDown(store.dispose);
 
-        await store.saveHomeFilters(
+        await store.home.saveHomeFilters(
           const HomeFilters(courseKey: 'c-ung2:k3'),
-          store.accountEpoch,
+          store.session.accountEpoch,
         );
 
         await tester.pumpWidget(
-          MaterialApp(
-            theme: StudyAssistantTheme.light,
-            builder: (context, child) => MediaQuery(
-              data: MediaQuery.of(
-                context,
-              ).copyWith(textScaler: const TextScaler.linear(2.0)),
-              child: child!,
+          JournalScope(
+            data: store,
+            child: MaterialApp(
+              theme: StudyAssistantTheme.light,
+              builder: (context, child) => MediaQuery(
+                data: MediaQuery.of(
+                  context,
+                ).copyWith(textScaler: const TextScaler.linear(2.0)),
+                child: child!,
+              ),
+              home: CourseListScreen(clock: () => now),
             ),
-            home: CourseListScreen(store: store, clock: () => now),
           ),
         );
         await tester.pumpAndSettle();
@@ -1490,11 +1573,11 @@ void main() {
         );
         await tester.pumpAndSettle();
         expect(
-          store.courseTermPreferences.entryFor(ungA.key)?.archiveMode,
+          store.home.courseTermPreferences.entryFor(ungA.key)?.archiveMode,
           CourseArchiveMode.archived,
         );
         expect(
-          store.courseTermPreferences.entryFor(ungB.key)?.archiveMode,
+          store.home.courseTermPreferences.entryFor(ungB.key)?.archiveMode,
           CourseArchiveMode.archived,
         );
         expect(find.textContaining('批量操作'), findsNothing);
@@ -1515,14 +1598,14 @@ void main() {
           find.byKey(const ValueKey('course-batch-block-selected')),
         );
         await tester.pumpAndSettle();
-        expect(store.homeFilters.courseKey, isNull);
+        expect(store.home.homeFilters.courseKey, isNull);
         expect(
-          store.courseTermPreferences.entryFor(ungB.key)?.blockMode,
+          store.home.courseTermPreferences.entryFor(ungB.key)?.blockMode,
           CourseBlockMode.blocked,
         );
 
         // Verify batchUpdateCourseTerms manualTerm + archiveMode.
-        final ok = await store.batchUpdateCourseTerms(
+        final ok = await store.courses.batchUpdateCourseTerms(
           courseKeys: {ungA.key},
           updateManualTerm: true,
           manualTerm: const AcademicTerm(2026, AcademicSemester.fall),
@@ -1530,26 +1613,29 @@ void main() {
         );
         expect(ok, isTrue);
         expect(
-          store.termCatalog.entryFor(ungA.key)?.term,
+          store.home.termCatalog.entryFor(ungA.key)?.term,
           const AcademicTerm(2026, AcademicSemester.fall),
         );
         expect(
-          store.termCatalog.entryFor(ungA.key)?.source,
+          store.home.termCatalog.entryFor(ungA.key)?.source,
           CourseTermSource.manual,
         );
 
         // Dark theme render check with batch bar visible at 320dp@2x.
         await tester.pumpWidget(
-          MaterialApp(
-            key: const ValueKey('course-list-dark'),
-            theme: StudyAssistantTheme.dark,
-            builder: (context, child) => MediaQuery(
-              data: MediaQuery.of(
-                context,
-              ).copyWith(textScaler: const TextScaler.linear(2.0)),
-              child: child!,
+          JournalScope(
+            data: store,
+            child: MaterialApp(
+              key: const ValueKey('course-list-dark'),
+              theme: StudyAssistantTheme.dark,
+              builder: (context, child) => MediaQuery(
+                data: MediaQuery.of(
+                  context,
+                ).copyWith(textScaler: const TextScaler.linear(2.0)),
+                child: child!,
+              ),
+              home: CourseListScreen(clock: () => now),
             ),
-            home: CourseListScreen(store: store, clock: () => now),
           ),
         );
         await tester.pumpAndSettle();
@@ -1601,9 +1687,12 @@ void main() {
         addTearDown(store.dispose);
 
         await tester.pumpWidget(
-          MaterialApp(
-            theme: StudyAssistantTheme.light,
-            home: CourseListScreen(store: store, clock: () => now),
+          JournalScope(
+            data: store,
+            child: MaterialApp(
+              theme: StudyAssistantTheme.light,
+              home: CourseListScreen(clock: () => now),
+            ),
           ),
         );
         await tester.pumpAndSettle();
@@ -1652,7 +1741,7 @@ void main() {
         expect(find.text('自动推断（清除手动设置）'), findsOneWidget);
 
         // Switch account while picker sheet is open -> accountEpoch changes.
-        await store.loginChaoxing(
+        await store.session.loginChaoxing(
           account: '13800000002',
           password: 'pw',
           agreementAccepted: true,
@@ -1665,8 +1754,8 @@ void main() {
         await tester.tap(fallOption);
         await tester.pumpAndSettle();
 
-        expect(store.account, '13800000002');
-        expect(store.courseTermPreferences.entryFor(courseA.key), isNull);
+        expect(store.session.account, '13800000002');
+        expect(store.home.courseTermPreferences.entryFor(courseA.key), isNull);
       },
     );
   });
@@ -1788,15 +1877,18 @@ void main() {
         addTearDown(store.dispose);
 
         await tester.pumpWidget(
-          MaterialApp(
-            theme: StudyAssistantTheme.light,
-            builder: (context, child) => MediaQuery(
-              data: MediaQuery.of(
-                context,
-              ).copyWith(textScaler: const TextScaler.linear(2.0)),
-              child: child!,
+          JournalScope(
+            data: store,
+            child: MaterialApp(
+              theme: StudyAssistantTheme.light,
+              builder: (context, child) => MediaQuery(
+                data: MediaQuery.of(
+                  context,
+                ).copyWith(textScaler: const TextScaler.linear(2.0)),
+                child: child!,
+              ),
+              home: SyncStatusScreen(expandIssues: false),
             ),
-            home: SyncStatusScreen(store: store, expandIssues: false),
           ),
         );
         await tester.pumpAndSettle();
@@ -1957,18 +2049,21 @@ void main() {
         addTearDown(store.dispose);
 
         await tester.pumpWidget(
-          MaterialApp(
-            theme: StudyAssistantTheme.light,
-            home: CourseListScreen(store: store, clock: () => now),
+          JournalScope(
+            data: store,
+            child: MaterialApp(
+              theme: StudyAssistantTheme.light,
+              home: CourseListScreen(clock: () => now),
+            ),
           ),
         );
         await tester.pumpAndSettle();
 
         // Toggle follow off -> snackbar shows scope explanation + 撤销.
-        expect(store.follows('101:10'), isTrue);
+        expect(store.home.follows('101:10'), isTrue);
         await tester.tap(find.byType(SwitchListTile));
         await tester.pumpAndSettle();
-        expect(store.follows('101:10'), isFalse);
+        expect(store.home.follows('101:10'), isFalse);
         expect(
           find.text('已取消关注《数据结构与算法》，将从首页、日历、提醒、小组件与统计中隐藏'),
           findsOneWidget,
@@ -1981,19 +2076,19 @@ void main() {
 
         await tester.tap(undoBtn);
         await tester.pumpAndSettle();
-        expect(store.follows('101:10'), isTrue);
+        expect(store.home.follows('101:10'), isTrue);
 
         // Toggle off again, verify re-follow copy after manual follow, then verify account switch dismisses stale undo.
         await tester.tap(find.byType(SwitchListTile));
         await tester.pumpAndSettle();
-        expect(store.follows('101:10'), isFalse);
+        expect(store.home.follows('101:10'), isFalse);
         await tester.tap(find.byType(SwitchListTile));
         await tester.pumpAndSettle();
-        expect(store.follows('101:10'), isTrue);
+        expect(store.home.follows('101:10'), isTrue);
         expect(find.text('已关注《数据结构与算法》，将恢复纳入首页、日历、提醒与统计'), findsOneWidget);
 
         // Account switch while snackbar is visible dismisses stale undo bar cleanly.
-        await store.loginChaoxing(
+        await store.session.loginChaoxing(
           account: '13800000002',
           password: 'pw',
           agreementAccepted: true,
@@ -2029,31 +2124,34 @@ void main() {
         addTearDown(store.dispose);
 
         await tester.pumpWidget(
-          MaterialApp(
-            theme: StudyAssistantTheme.light,
-            home: CourseListScreen(store: store, clock: () => now),
+          JournalScope(
+            data: store,
+            child: MaterialApp(
+              theme: StudyAssistantTheme.light,
+              home: CourseListScreen(clock: () => now),
+            ),
           ),
         );
         await tester.pumpAndSettle();
 
         // 1) Initial toggle persistence fails -> shows failure message and no 撤销 button.
         store.failFollowCourse = true;
-        expect(store.follows('101:10'), isTrue);
+        expect(store.home.follows('101:10'), isTrue);
         await tester.tap(find.byType(SwitchListTile));
         await tester.pumpAndSettle();
-        expect(store.follows('101:10'), isTrue);
+        expect(store.home.follows('101:10'), isTrue);
         expect(find.text('更新《数据结构与算法》关注状态失败，请重试'), findsOneWidget);
         expect(
           find.descendant(of: find.byType(SnackBar), matching: find.text('撤销')),
           findsNothing,
         );
 
-        // 2) Toggle succeeds even when a persistent non-operation warning keeps store.error non-null.
+        // 2) Toggle succeeds even when a persistent non-operation warning keeps store.session.error non-null.
         store.failFollowCourse = false;
         store.persistentWarning = '本地记录恢复提示（与本次操作无关）';
         await tester.tap(find.byType(SwitchListTile));
         await tester.pumpAndSettle();
-        expect(store.follows('101:10'), isFalse);
+        expect(store.home.follows('101:10'), isFalse);
         final undoBtn = find.descendant(
           of: find.byType(SnackBar),
           matching: find.text('撤销'),
@@ -2063,14 +2161,14 @@ void main() {
         // Undo also succeeds under persistent warning without false failure.
         await tester.tap(undoBtn);
         await tester.pumpAndSettle();
-        expect(store.follows('101:10'), isTrue);
+        expect(store.home.follows('101:10'), isTrue);
         expect(find.textContaining('撤销《数据结构与算法》关注状态失败'), findsNothing);
 
         // 3) Toggle succeeds, then undo persistence fails -> shows undo failure message.
         store.persistentWarning = null;
         await tester.tap(find.byType(SwitchListTile));
         await tester.pumpAndSettle();
-        expect(store.follows('101:10'), isFalse);
+        expect(store.home.follows('101:10'), isFalse);
         final undoBtn2 = find.descendant(
           of: find.byType(SnackBar),
           matching: find.text('撤销'),
@@ -2080,7 +2178,7 @@ void main() {
         store.failFollowCourse = true;
         await tester.tap(undoBtn2);
         await tester.pumpAndSettle();
-        expect(store.follows('101:10'), isFalse);
+        expect(store.home.follows('101:10'), isFalse);
         expect(find.text('撤销《数据结构与算法》关注状态失败，请重试'), findsOneWidget);
       },
     );

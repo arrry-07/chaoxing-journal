@@ -1,6 +1,5 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:study_assistant_mobile/src/services/interaction_feedback_service.dart';
 import 'package:go_router/go_router.dart';
@@ -12,8 +11,8 @@ import 'package:study_assistant_mobile/src/features/assignment_list_screen.dart'
 import 'package:study_assistant_mobile/src/features/calendar_screen.dart';
 import 'package:study_assistant_mobile/src/local/local_assignment_repository.dart';
 import 'package:journal_core/journal_core.dart';
-import 'package:study_assistant_mobile/src/services/assignment_store.dart';
 import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
+import '../support/pigeon_test_helper.dart';
 import '../support/test_assembler.dart';
 
 class _Session extends SecureSessionStore {
@@ -30,33 +29,65 @@ class _Session extends SecureSessionStore {
   }
 }
 
-class _AuthenticatedStore extends AssignmentStore {
+class _AuthenticatedStore extends TestJournalScope {
   _AuthenticatedStore()
-    : super(
+    : super.create(
         sessionStore: SecureSessionStore(),
         notificationService: FakeNotificationService(),
         widgetSnapshotService: FakeWidgetSnapshotService(),
-      );
+      ) {
+    bindOverrides(
+      session: _AuthSessionView(controllers!.session, pulse: pulse),
+      home: _AuthHomeView(controllers!.home, pulse: pulse),
+      sync: _AuthSyncView(controllers!.sync, pulse: pulse),
+    );
+  }
+}
 
+class _AuthSessionView extends DelegatingSessionAuthActions {
+  _AuthSessionView(super.base, {super.pulse});
   @override
   bool get isAuthenticated => true;
+}
 
+class _AuthHomeView extends DelegatingHomeCourseworkFeed {
+  _AuthHomeView(super.base, {super.pulse});
+  @override
+  bool get isAuthenticated => true;
+}
+
+class _AuthSyncView extends DelegatingSyncStatusFeed {
+  _AuthSyncView(super.base, {super.pulse});
+  @override
+  bool get isAuthenticated => true;
   @override
   Future<bool> runDueAutoSync({DateTime? now}) async => false;
 }
 
 class _CalendarPreviewStore extends _AuthenticatedStore {
-  _CalendarPreviewStore(this.homeCatalogAssignments);
+  _CalendarPreviewStore(this.previewCatalog) {
+    bindOverrides(
+      home: _PreviewHomeView(controllers!.home, this, pulse: pulse),
+    );
+  }
 
-  @override
-  final List<Assignment> homeCatalogAssignments;
+  final List<Assignment> previewCatalog;
 }
 
-AssignmentStore _makeStore(_Session session) => JournalTestHarness.createStore(
-  sessionStore: session,
-  notificationService: FakeNotificationService(),
-  widgetSnapshotService: FakeWidgetSnapshotService(),
-);
+class _PreviewHomeView extends _AuthHomeView {
+  _PreviewHomeView(super.base, this._owner, {super.pulse});
+  final _CalendarPreviewStore _owner;
+
+  @override
+  List<Assignment> get homeCatalogAssignments => _owner.previewCatalog;
+}
+
+JournalControllers _makeStore(_Session session) =>
+    JournalTestHarness.createControllers(
+      sessionStore: session,
+      notificationService: FakeNotificationService(),
+      widgetSnapshotService: FakeWidgetSnapshotService(),
+    );
 
 Assignment _assignment(
   String workId, {
@@ -80,14 +111,21 @@ Assignment _assignment(
   lastSyncedAt: DateTime.now(),
 );
 
-class _CalendarRefreshStore extends AssignmentStore {
+class _CalendarRefreshStore extends TestJournalScope {
   _CalendarRefreshStore(this._onSync)
-    : super(
+    : super.create(
         sessionStore: _Session(),
         notificationService: FakeNotificationService(),
         widgetSnapshotService: FakeWidgetSnapshotService(),
         manageBackgroundSchedule: false,
-      );
+      ) {
+    bindOverrides(
+      session: _RefreshSessionView(controllers!.session, this),
+      home: _RefreshHomeView(controllers!.home, this),
+      sync: _RefreshSyncView(controllers!.sync, this),
+      reminders: _RefreshRemindersView(controllers!.reminders, this),
+    );
+  }
 
   final Future<void> Function() _onSync;
   SyncReport nextReport = const SyncReport(phase: SyncPhase.success);
@@ -96,31 +134,79 @@ class _CalendarRefreshStore extends AssignmentStore {
   DateTime? nextLastSync;
   int nextEpoch = 0;
 
-  @override
-  bool get isAuthenticated => true;
-
-  @override
-  int get accountEpoch => nextEpoch;
-
-  @override
-  SyncReport get syncReport => nextReport;
-
-  @override
-  List<String> get serviceWarnings => nextServiceWarnings;
-
-  @override
-  String? get operationError => nextError;
-
-  @override
-  String? get error =>
+  String? get resolvedError =>
       nextError ??
       (nextServiceWarnings.isEmpty ? null : nextServiceWarnings.join('；'));
+}
+
+class _RefreshSessionView extends DelegatingSessionAuthActions {
+  _RefreshSessionView(super.base, this._owner) : super(pulse: _owner.pulse);
+  final _CalendarRefreshStore _owner;
 
   @override
-  DateTime? get lastSyncAt => nextLastSync;
+  bool get isAuthenticated => true;
+  @override
+  int get accountEpoch => _owner.nextEpoch;
+  @override
+  String? get operationError => _owner.nextError;
+  @override
+  String? get error => _owner.resolvedError;
+}
+
+class _RefreshHomeView extends DelegatingHomeCourseworkFeed {
+  _RefreshHomeView(super.base, this._owner) : super(pulse: _owner.pulse);
+  final _CalendarRefreshStore _owner;
 
   @override
-  Future<void> syncAssignments({bool complete = false}) => _onSync();
+  bool get isAuthenticated => true;
+  @override
+  int get accountEpoch => _owner.nextEpoch;
+  @override
+  List<String> get serviceWarnings => _owner.nextServiceWarnings;
+  @override
+  String? get operationError => _owner.nextError;
+  @override
+  String? get error => _owner.resolvedError;
+}
+
+class _RefreshRemindersView extends DelegatingReminderSettingsActions {
+  _RefreshRemindersView(super.base, this._owner) : super(pulse: _owner.pulse);
+  final _CalendarRefreshStore _owner;
+
+  @override
+  bool get isAuthenticated => true;
+  @override
+  int get accountEpoch => _owner.nextEpoch;
+  @override
+  List<String> get serviceWarnings => _owner.nextServiceWarnings;
+  @override
+  String? get operationError => _owner.nextError;
+  @override
+  String? get error => _owner.resolvedError;
+  @override
+  DateTime? get lastSyncAt => _owner.nextLastSync;
+}
+
+class _RefreshSyncView extends DelegatingSyncStatusFeed {
+  _RefreshSyncView(super.base, this._owner) : super(pulse: _owner.pulse);
+  final _CalendarRefreshStore _owner;
+
+  @override
+  bool get isAuthenticated => true;
+  @override
+  int get accountEpoch => _owner.nextEpoch;
+  @override
+  SyncReport get syncReport => _owner.nextReport;
+  @override
+  List<String> get serviceWarnings => _owner.nextServiceWarnings;
+  @override
+  String? get operationError => _owner.nextError;
+  @override
+  String? get error => _owner.resolvedError;
+  @override
+  DateTime? get lastSyncAt => _owner.nextLastSync;
+  @override
+  Future<void> syncAssignments() => _owner._onSync();
 }
 
 void main() {
@@ -326,41 +412,44 @@ void main() {
         deadlineAt: DateTime.utc(2026, 12, 3),
       ),
     ]);
-    store.notebook = StudyNotebook(
-      entries: [
-        ManualEntry(
-          id: 'december-later',
-          title: '十二月稍后安排',
-          kind: 'todo',
-          at: midnight.add(const Duration(minutes: 1)),
-        ),
-        ManualEntry(
-          id: 'november',
-          title: '十一月安排',
-          kind: 'todo',
-          at: beforeMidnight,
-        ),
-        ManualEntry(
-          id: 'december-first',
-          title: '十二月跨月安排',
-          kind: 'todo',
-          at: midnight,
-        ),
-        ManualEntry(
-          id: 'december-done',
-          title: '十二月已完成安排',
-          kind: 'todo',
-          at: DateTime.utc(2026, 12, 3),
-          done: true,
-        ),
-      ],
+    store.replaceNotebookForTest(
+      StudyNotebook(
+        entries: [
+          ManualEntry(
+            id: 'december-later',
+            title: '十二月稍后安排',
+            kind: 'todo',
+            at: midnight.add(const Duration(minutes: 1)),
+          ),
+          ManualEntry(
+            id: 'november',
+            title: '十一月安排',
+            kind: 'todo',
+            at: beforeMidnight,
+          ),
+          ManualEntry(
+            id: 'december-first',
+            title: '十二月跨月安排',
+            kind: 'todo',
+            at: midnight,
+          ),
+          ManualEntry(
+            id: 'december-done',
+            title: '十二月已完成安排',
+            kind: 'todo',
+            at: DateTime.utc(2026, 12, 3),
+            done: true,
+          ),
+        ],
+      ),
     );
 
     await tester.pumpWidget(
-      MaterialApp(
-        theme: StudyAssistantTheme.light,
-        home: Scaffold(
-          body: CalendarScreen(store: store, clock: () => now),
+      JournalScope(
+        data: store,
+        child: MaterialApp(
+          theme: StudyAssistantTheme.light,
+          home: Scaffold(body: CalendarScreen(clock: () => now)),
         ),
       ),
     );
@@ -459,9 +548,10 @@ void main() {
     addTearDown(AssignmentQuery.debugResetDisplayCaches);
 
     await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(
-          body: CalendarScreen(store: store, clock: () => now),
+      JournalScope(
+        data: store,
+        child: MaterialApp(
+          home: Scaffold(body: CalendarScreen(clock: () => now)),
         ),
       ),
     );
@@ -501,9 +591,10 @@ void main() {
     addTearDown(AssignmentQuery.debugResetDisplayCaches);
 
     await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(
-          body: CalendarScreen(store: store, clock: () => now),
+      JournalScope(
+        data: store,
+        child: MaterialApp(
+          home: Scaffold(body: CalendarScreen(clock: () => now)),
         ),
       ),
     );
@@ -567,8 +658,9 @@ void main() {
     ]);
 
     await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(body: CalendarScreen(store: store)),
+      JournalScope(
+        data: store,
+        child: MaterialApp(home: Scaffold(body: CalendarScreen())),
       ),
     );
     await tester.pumpAndSettle();
@@ -636,16 +728,18 @@ void main() {
         failed: true,
       ),
     ]);
-    store.homeFilters = const HomeFilters(
-      query: '完全不匹配',
-      courseKey: 'other:key',
-      deadline: AssignmentDeadlineFilter.notExpired,
-      sortOrder: HomeSortOrder.title,
+    store.replaceHomeFiltersForTest(
+      const HomeFilters(
+        query: '完全不匹配',
+        courseKey: 'other:key',
+        deadline: AssignmentDeadlineFilter.notExpired,
+        sortOrder: HomeSortOrder.title,
+      ),
     );
 
     await tester.pumpWidget(
       StudyAssistantApp(
-        assignmentStore: store,
+        scope: store,
         notificationService: FakeNotificationService(),
       ),
     );
@@ -670,17 +764,20 @@ void main() {
     expect(find.textContaining('共 1 项'), findsOneWidget);
     expect(find.text('被首页筛选隐藏的待确认作业'), findsOneWidget);
     expect(find.text('返回全部'), findsOneWidget);
-    expect(store.homeFilters.query, '完全不匹配');
-    expect(store.homeFilters.courseKey, 'other:key');
-    expect(store.homeFilters.deadline, AssignmentDeadlineFilter.notExpired);
-    expect(store.homeFilters.sortOrder, HomeSortOrder.title);
+    expect(store.home.homeFilters.query, '完全不匹配');
+    expect(store.home.homeFilters.courseKey, 'other:key');
+    expect(
+      store.home.homeFilters.deadline,
+      AssignmentDeadlineFilter.notExpired,
+    );
+    expect(store.home.homeFilters.sortOrder, HomeSortOrder.title);
 
     await tester.tap(find.text('返回全部'));
     await tester.pumpAndSettle();
     expect(find.text('截止时间未知'), findsNothing);
     expect(find.text('没有符合搜索、类型或期限条件的记录'), findsOneWidget);
-    expect(store.homeFilters.query, '完全不匹配');
-    expect(store.homeFilters.sortOrder, HomeSortOrder.title);
+    expect(store.home.homeFilters.query, '完全不匹配');
+    expect(store.home.homeFilters.sortOrder, HomeSortOrder.title);
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
@@ -708,28 +805,31 @@ void main() {
         trusted: false,
       ),
     ]);
-    store.notebook = StudyNotebook(
-      entries: [
-        ManualEntry(
-          id: 'exam',
-          title: '高数考试',
-          kind: 'exam',
-          at: DateTime.utc(2026, 11, 18, 1),
-        ),
-        ManualEntry(
-          id: 'todo',
-          title: '交材料',
-          kind: 'todo',
-          at: DateTime.utc(2026, 11, 18, 3),
-        ),
-      ],
+    store.replaceNotebookForTest(
+      StudyNotebook(
+        entries: [
+          ManualEntry(
+            id: 'exam',
+            title: '高数考试',
+            kind: 'exam',
+            at: DateTime.utc(2026, 11, 18, 1),
+          ),
+          ManualEntry(
+            id: 'todo',
+            title: '交材料',
+            kind: 'todo',
+            at: DateTime.utc(2026, 11, 18, 3),
+          ),
+        ],
+      ),
     );
 
     await tester.pumpWidget(
-      MaterialApp(
-        theme: StudyAssistantTheme.light,
-        home: Scaffold(
-          body: CalendarScreen(store: store, clock: () => now),
+      JournalScope(
+        data: store,
+        child: MaterialApp(
+          theme: StudyAssistantTheme.light,
+          home: Scaffold(body: CalendarScreen(clock: () => now)),
         ),
       ),
     );
@@ -830,18 +930,18 @@ void main() {
     final store = _makeStore(_Session());
     addTearDown(store.dispose);
     await tester.pumpWidget(
-      MaterialApp(
-        theme: StudyAssistantTheme.light,
-        builder: (context, child) => MediaQuery(
-          data: MediaQuery.of(
-            context,
-          ).copyWith(textScaler: const TextScaler.linear(2)),
-          child: child!,
-        ),
-        home: Scaffold(
-          body: CalendarScreen(
-            store: store,
-            clock: () => DateTime.utc(2026, 11, 18, 2),
+      JournalScope(
+        data: store,
+        child: MaterialApp(
+          theme: StudyAssistantTheme.light,
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(
+              context,
+            ).copyWith(textScaler: const TextScaler.linear(2)),
+            child: child!,
+          ),
+          home: Scaffold(
+            body: CalendarScreen(clock: () => DateTime.utc(2026, 11, 18, 2)),
           ),
         ),
       ),
@@ -869,7 +969,10 @@ void main() {
       deadline: AssignmentDeadlineFilter.notExpired,
       sortOrder: HomeSortOrder.deadlineDesc,
     );
-    expect(await store.saveHomeFilters(saved, store.accountEpoch), isTrue);
+    expect(
+      await store.home.saveHomeFilters(saved, store.session.accountEpoch),
+      isTrue,
+    );
     store.replaceAssignmentsForTest([
       _assignment(
         'retained',
@@ -885,27 +988,34 @@ void main() {
       routes: [
         GoRoute(
           path: '/assignments',
-          builder: (_, __) =>
-              Scaffold(body: AssignmentListScreen(store: store)),
+          builder: (_, __) => Scaffold(body: AssignmentListScreen()),
         ),
         GoRoute(
           path: '/calendar',
-          builder: (_, __) => Scaffold(body: CalendarScreen(store: store)),
+          builder: (_, __) => Scaffold(body: CalendarScreen()),
         ),
       ],
     );
     addTearDown(router.dispose);
-    await tester.pumpWidget(MaterialApp.router(routerConfig: router));
+    await tester.pumpWidget(
+      JournalScope(
+        data: store,
+        child: MaterialApp.router(routerConfig: router),
+      ),
+    );
     await tester.pumpAndSettle();
 
     expect(find.text('截止时间未知'), findsOneWidget);
     expect(find.textContaining('共 1 项'), findsOneWidget);
     expect(find.text('待确认作业'), findsOneWidget);
     expect(find.text('已筛选'), findsNothing);
-    expect(store.homeFilters.query, '首页搜索');
-    expect(store.homeFilters.courseKey, 'c:k');
-    expect(store.homeFilters.deadline, AssignmentDeadlineFilter.notExpired);
-    expect(store.homeFilters.sortOrder, HomeSortOrder.deadlineDesc);
+    expect(store.home.homeFilters.query, '首页搜索');
+    expect(store.home.homeFilters.courseKey, 'c:k');
+    expect(
+      store.home.homeFilters.deadline,
+      AssignmentDeadlineFilter.notExpired,
+    );
+    expect(store.home.homeFilters.sortOrder, HomeSortOrder.deadlineDesc);
 
     final repo = LocalAssignmentRepository();
     await repo.activateAccount('A');
@@ -919,8 +1029,8 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('截止时间未知'), findsNothing);
     expect(find.text('没有符合搜索、类型或期限条件的记录'), findsOneWidget);
-    expect(store.homeFilters.query, '首页搜索');
-    expect(store.homeFilters.sortOrder, HomeSortOrder.deadlineDesc);
+    expect(store.home.homeFilters.query, '首页搜索');
+    expect(store.home.homeFilters.sortOrder, HomeSortOrder.deadlineDesc);
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
@@ -953,9 +1063,10 @@ void main() {
       addTearDown(store.dispose);
 
       await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: CalendarScreen(store: store, clock: () => now),
+        JournalScope(
+          data: store,
+          child: MaterialApp(
+            home: Scaffold(body: CalendarScreen(clock: () => now)),
           ),
         ),
       );
@@ -985,23 +1096,14 @@ void main() {
       addTearDown(InteractionFeedback.debugReset);
       debugDefaultTargetPlatformOverride = TargetPlatform.android;
       try {
-        const channel = MethodChannel('study_assistant/interaction_sound');
         final kinds = <String>[];
-        tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
-          channel,
-          (call) async {
-            if (call.method == 'feedback') {
-              kinds.add((call.arguments as Map)['kind'] as String);
-            }
-            return null;
-          },
-        );
-        addTearDown(
-          () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
-            channel,
-            null,
-          ),
-        );
+        PigeonMockRegistry.mockInteractionSound((method, args) {
+          if (method == 'feedback' && args[0] is String) {
+            kinds.add(args[0]! as String);
+          }
+          return null;
+        });
+        addTearDown(() => PigeonMockRegistry.mockInteractionSound(null));
 
         late _CalendarRefreshStore store;
         var mode = 0;
@@ -1041,8 +1143,9 @@ void main() {
         addTearDown(store.dispose);
 
         await tester.pumpWidget(
-          MaterialApp(
-            home: Scaffold(body: CalendarScreen(store: store)),
+          JournalScope(
+            data: store,
+            child: MaterialApp(home: Scaffold(body: CalendarScreen())),
           ),
         );
         await tester.pumpAndSettle();
@@ -1090,17 +1193,20 @@ void main() {
         AssignmentQuery.groupCalendarByDay(
           [unknownWork],
           now,
-          coursework: store.courseworkState,
+          coursework: store.home.courseworkState,
         ),
         isEmpty,
       );
 
-      expect(await store.setManualDeadline(unknownWork, beijingNov25), isTrue);
+      expect(
+        await store.home.setManualDeadline(unknownWork, beijingNov25),
+        isTrue,
+      );
 
       final byDay = AssignmentQuery.groupCalendarByDay(
         [unknownWork],
         now,
-        coursework: store.courseworkState,
+        coursework: store.home.courseworkState,
       );
       expect(byDay.keys.single, DateTime(2026, 11, 25));
       expect(byDay[DateTime(2026, 11, 25)]!.single.id, unknownWork.id);
@@ -1109,10 +1215,11 @@ void main() {
       tester.view.physicalSize = const Size(390, 950);
       addTearDown(tester.view.reset);
       await tester.pumpWidget(
-        MaterialApp(
-          theme: StudyAssistantTheme.light,
-          home: Scaffold(
-            body: CalendarScreen(store: store, clock: () => now),
+        JournalScope(
+          data: store,
+          child: MaterialApp(
+            theme: StudyAssistantTheme.light,
+            home: Scaffold(body: CalendarScreen(clock: () => now)),
           ),
         ),
       );
@@ -1218,7 +1325,10 @@ void main() {
       final store = _makeStore(_Session());
       addTearDown(store.dispose);
       await store.restoreSession();
-      expect(await store.setManualDeadline(untrustedWork, day1Start), isTrue);
+      expect(
+        await store.home.setManualDeadline(untrustedWork, day1Start),
+        isTrue,
+      );
 
       // 2 items: formalExam (+ dupNotice deduped) + w1 -> not busy
       expect(
@@ -1235,7 +1345,7 @@ void main() {
             const ManualEntry(id: 'nodate-m', title: '无日期手动', kind: 'todo'),
           ],
           now: now,
-          coursework: store.courseworkState,
+          coursework: store.home.courseworkState,
         ),
         2,
       );
@@ -1246,7 +1356,7 @@ void main() {
         assignments: [w1, untrustedWork, formalExam, dupNotice],
         manualEntries: const [],
         now: now,
-        coursework: store.courseworkState,
+        coursework: store.home.courseworkState,
       );
       expect(count3, 3);
       expect(CalendarDayWorkload.isBusyCount(count3), isTrue);
@@ -1276,10 +1386,11 @@ void main() {
       ]);
 
       await tester.pumpWidget(
-        MaterialApp(
-          theme: StudyAssistantTheme.light,
-          home: Scaffold(
-            body: CalendarScreen(store: store, clock: () => now),
+        JournalScope(
+          data: store,
+          child: MaterialApp(
+            theme: StudyAssistantTheme.light,
+            home: Scaffold(body: CalendarScreen(clock: () => now)),
           ),
         ),
       );
@@ -1308,7 +1419,7 @@ void main() {
       await tester.pageBack();
       await tester.pumpAndSettle();
       expect(find.byType(CalendarScreen), findsOneWidget);
-      expect(store.notebook.entries, isEmpty);
+      expect(store.notebook.notebook.entries, isEmpty);
 
       // Open + 记一条 again, save a personal todo on 2027-01-02.
       await tester.tap(quickAdd);
@@ -1322,9 +1433,9 @@ void main() {
 
       expect(find.byType(CalendarScreen), findsOneWidget);
       expect(find.text('跨年二日复习'), findsOneWidget);
-      expect(store.notebook.entries, hasLength(1));
+      expect(store.notebook.notebook.entries, hasLength(1));
       expect(
-        AssignmentQuery.dayKey(store.notebook.entries.single.at!),
+        AssignmentQuery.dayKey(store.notebook.notebook.entries.single.at!),
         DateTime(2027, 1, 2),
       );
 
@@ -1340,7 +1451,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('跨年口试'), findsOneWidget);
-      expect(store.notebook.entries, hasLength(2));
+      expect(store.notebook.notebook.entries, hasLength(2));
       expect(tester.takeException(), isNull);
     },
   );

@@ -4,6 +4,9 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 import 'package:journal_core/journal_core.dart';
+import 'package:journal_data/journal_data.dart';
+
+import '../platform/generated/background_reminders.g.dart';
 
 export 'package:journal_core/journal_core.dart'
     show
@@ -106,22 +109,25 @@ class BackgroundReminderHealth {
   final List<String> queryErrors;
 }
 
-class BackgroundReminderGateway {
+class BackgroundReminderGateway implements WriteLeasePort {
   const BackgroundReminderGateway({
-    MethodChannel channel = const MethodChannel(
-      PlatformChannels.backgroundReminders,
-    ),
+    BackgroundRemindersHostApi? api,
     this.operationTimeout = const Duration(seconds: 10),
     this.syncLeaseTimeout = const Duration(seconds: 130),
     this.writeLeaseTimeout = const Duration(seconds: 65),
     this.writeLeaseRetryDelay,
-  }) : _channel = channel;
+  }) : _api = api;
 
-  final MethodChannel _channel;
+  static final BackgroundRemindersHostApi _defaultApi =
+      BackgroundRemindersHostApi();
+
+  final BackgroundRemindersHostApi? _api;
   final Duration operationTimeout;
   final Duration syncLeaseTimeout;
   final Duration writeLeaseTimeout;
   final Duration? writeLeaseRetryDelay;
+
+  BackgroundRemindersHostApi get _hostApi => _api ?? _defaultApi;
 
   // Keep the const gateway usable in default arguments. Active confirmed write
   // grants stay in [_confirmedWrites]; releases that failed to confirm move to
@@ -144,39 +150,50 @@ class BackgroundReminderGateway {
       _writeReleaseRetryAttempts[this] ??= <String, int>{};
 
   Future<bool> isAvailable() async =>
-      await _invokeTimed<bool>('ping', null, const Duration(seconds: 2)) ??
+      await _invokeTimed<bool>(
+        'ping',
+        () => _hostApi.ping(),
+        const Duration(seconds: 2),
+      ) ??
       false;
 
-  Future<int> ensureActiveAccount(String accountHash) =>
-      _epoch('ensureActiveAccount', {'accountHash': accountHash});
+  Future<int> ensureActiveAccount(String accountHash) => _epoch(
+    'ensureActiveAccount',
+    () => _hostApi.ensureActiveAccount(accountHash),
+  );
 
   Future<int> switchAccount({
     required String? previousAccountHash,
     required String accountHash,
-  }) => _epoch('switchAccount', {
-    'previousAccountHash': previousAccountHash,
-    'accountHash': accountHash,
-  });
+  }) => _epoch(
+    'switchAccount',
+    () => _hostApi.switchAccount(accountHash, previousAccountHash),
+  );
 
-  Future<int> rotateSessionEpoch(String accountHash) =>
-      _epoch('rotateSessionEpoch', {'accountHash': accountHash});
+  Future<int> rotateSessionEpoch(String accountHash) => _epoch(
+    'rotateSessionEpoch',
+    () => _hostApi.rotateSessionEpoch(accountHash),
+  );
 
-  Future<int> clearActiveAccount(String accountHash) =>
-      _epoch('clearActiveAccount', {'accountHash': accountHash});
+  Future<int> clearActiveAccount(String accountHash) => _epoch(
+    'clearActiveAccount',
+    () => _hostApi.clearActiveAccount(accountHash),
+  );
 
-  Future<int> _epoch(String method, Map<String, Object?> arguments) async {
-    final epoch = await _invokeStrict<Object>(method, arguments);
-    if (epoch is! int || epoch <= 0) {
+  Future<int> _epoch(String method, Future<int> Function() action) async {
+    final epoch = await _invokeStrict<int>(method, action);
+    if (epoch <= 0) {
       throw BackgroundReminderGatewayException(method, '原生会话代次无效');
     }
     return epoch;
   }
 
   Future<bool> isSessionCurrent(String accountHash, int sessionEpoch) async =>
-      await _invoke<bool>('isSessionCurrent', {
-        'accountHash': accountHash,
-        'sessionEpoch': sessionEpoch,
-      }) ??
+      await _invokeTimed<bool>(
+        'isSessionCurrent',
+        () => _hostApi.isSessionCurrent(accountHash, sessionEpoch),
+        const Duration(seconds: 10),
+      ) ??
       false;
 
   Future<void> updateSettings(
@@ -188,15 +205,23 @@ class BackgroundReminderGateway {
     bool allowUrgentNightBreakthrough = false,
     String? deadlineChannelId,
   }) async {
-    await _invokeStrictVoid('updateSettings', {
-      'accountHash': accountHash,
-      'sessionEpoch': sessionEpoch,
-      ...settings.toJson(),
-      'showDetails': showDetails,
-      'reconcileSchedules': reconcileSchedules,
-      'allowUrgentNightBreakthrough': allowUrgentNightBreakthrough,
-      if (deadlineChannelId != null) 'deadlineChannelId': deadlineChannelId,
-    });
+    await _invokeStrictVoid(
+      'updateSettings',
+      () => _hostApi.updateSettings(
+        ReminderSettingsUpdateDto(
+          accountHash: accountHash,
+          sessionEpoch: sessionEpoch,
+          enabled: settings.enabled,
+          intervalMinutes: settings.intervalMinutes,
+          notificationListenerEnabled: settings.notificationListenerEnabled,
+          newAssignmentReminderEnabled: settings.newAssignmentReminderEnabled,
+          showDetails: showDetails,
+          reconcileSchedules: reconcileSchedules,
+          allowUrgentNightBreakthrough: allowUrgentNightBreakthrough,
+          deadlineChannelId: deadlineChannelId,
+        ),
+      ),
+    );
   }
 
   Future<void> reconcileDaytimeSchedule({
@@ -204,11 +229,14 @@ class BackgroundReminderGateway {
     required bool enabled,
     required int intervalMinutes,
   }) async {
-    await _invokeStrictVoid('reconcileDaytimeSchedule', {
-      'targetAt': targetAt?.toUtc().toIso8601String(),
-      'enabled': enabled,
-      'intervalMinutes': intervalMinutes,
-    });
+    await _invokeStrictVoid(
+      'reconcileDaytimeSchedule',
+      () => _hostApi.reconcileDaytimeSchedule(
+        targetAt?.toUtc().toIso8601String(),
+        enabled,
+        intervalMinutes,
+      ),
+    );
   }
 
   Future<SyncLeaseResult> acquireSyncLease({
@@ -216,40 +244,33 @@ class BackgroundReminderGateway {
     required String requestId,
     required DateTime requestedAt,
   }) async {
-    final arguments = <String, Object?>{
-      'accountHash': accountHash,
-      'requestId': requestId,
-      'requestedAt': requestedAt.toUtc().toIso8601String(),
-    };
+    final requestedAtIso = requestedAt.toUtc().toIso8601String();
     try {
-      final value = await _invokeStrict<Map<Object?, Object?>>(
+      final value = await _invokeStrict<SyncLeaseAcquisitionDto>(
         'acquireSyncLease',
-        arguments,
+        () => _hostApi.acquireSyncLease(accountHash, requestId, requestedAtIso),
         timeout: syncLeaseTimeout,
       );
-      if (value['acquired'] is! bool || value['waited'] is! bool) {
-        throw const BackgroundReminderGatewayException(
-          'acquireSyncLease',
-          '原生租约结果无效',
-        );
-      }
-      if (value['acquired'] == true &&
-          !await _invokeStrict<bool>('confirmSyncLease', arguments)) {
+      if (value.acquired &&
+          !await _invokeStrict<bool>(
+            'confirmSyncLease',
+            () => _hostApi.confirmSyncLease(accountHash, requestId),
+          )) {
         throw const BackgroundReminderGatewayException(
           'confirmSyncLease',
           '原生租约未确认',
         );
       }
       return SyncLeaseResult(
-        acquired: value['acquired'] == true,
-        waited: value['waited'] == true,
-        lastAttemptAt: _date(value['lastAttemptAt']),
-        lastFullSuccessAt: _date(value['lastFullSuccessAt']),
+        acquired: value.acquired,
+        waited: value.waited,
+        lastAttemptAt: _date(value.lastAttemptAt),
+        lastFullSuccessAt: _date(value.lastFullSuccessAt),
       );
     } catch (error, stack) {
       await _cancelUncertainAcquisition(
         'cancelSyncLeaseAcquisition',
-        arguments,
+        () => _hostApi.cancelSyncLeaseAcquisition(accountHash, requestId),
         error,
       );
       Error.throwWithStackTrace(error, stack);
@@ -260,25 +281,28 @@ class BackgroundReminderGateway {
     required String accountHash,
     required String requestId,
   }) async {
-    await _invokeStrictVoid('releaseSyncLease', {
-      'accountHash': accountHash,
-      'requestId': requestId,
-    });
+    await _invokeStrictVoid(
+      'releaseSyncLease',
+      () => _hostApi.releaseSyncLease(accountHash, requestId),
+    );
   }
 
+  @override
   Future<bool> acquireWriteLease(String owner) async {
     final requestId =
         'dart-${DateTime.now().microsecondsSinceEpoch}-'
         '${_requestSequence++}';
-    final arguments = <String, Object?>{'owner': owner, 'requestId': requestId};
     try {
       final acquired = await _invokeStrict<bool>(
         'acquireWriteLease',
-        arguments,
+        () => _hostApi.acquireWriteLease(owner, requestId),
         timeout: writeLeaseTimeout,
       );
       if (!acquired) return false;
-      if (!await _invokeStrict<bool>('confirmWriteLease', arguments)) {
+      if (!await _invokeStrict<bool>(
+        'confirmWriteLease',
+        () => _hostApi.confirmWriteLease(owner, requestId),
+      )) {
         throw const BackgroundReminderGatewayException(
           'confirmWriteLease',
           '原生租约未确认',
@@ -289,13 +313,14 @@ class BackgroundReminderGateway {
     } catch (error, stack) {
       await _cancelUncertainAcquisition(
         'cancelWriteLeaseAcquisition',
-        arguments,
+        () => _hostApi.cancelWriteLeaseAcquisition(owner, requestId),
         error,
       );
       Error.throwWithStackTrace(error, stack);
     }
   }
 
+  @override
   Future<void> releaseWriteLease(String owner) async {
     final active = _confirmedWrites[owner];
     final pending = _pendingReleases[owner];
@@ -320,10 +345,10 @@ class BackgroundReminderGateway {
       // so an earlier transient failure can never leave native writeGate depth > 0.
       for (final requestId in List<String>.of(queue.reversed)) {
         try {
-          await _invokeStrictVoid('releaseWriteLease', {
-            'owner': owner,
-            'requestId': requestId,
-          });
+          await _invokeStrictVoid(
+            'releaseWriteLease',
+            () => _hostApi.releaseWriteLease(owner, requestId),
+          );
           queue.remove(requestId);
         } catch (error, stack) {
           firstError ??= error;
@@ -353,6 +378,7 @@ class BackgroundReminderGateway {
 
   /// Schedules a bounded background retry to drain unconfirmed write-lease
   /// releases for [owner] even if no subsequent repository write occurs.
+  @override
   void schedulePendingWriteReleaseRetry(
     String owner, {
     Duration delay = const Duration(seconds: 2),
@@ -392,6 +418,7 @@ class BackgroundReminderGateway {
     });
   }
 
+  @override
   void cancelPendingWriteReleaseRetry(String owner) {
     _retryTimers.remove(owner)?.cancel();
     _retryAttempts.remove(owner);
@@ -399,11 +426,11 @@ class BackgroundReminderGateway {
 
   Future<void> _cancelUncertainAcquisition(
     String method,
-    Map<String, Object?> arguments,
+    Future<void> Function() action,
     Object primaryError,
   ) async {
     try {
-      await _invokeStrictVoid(method, arguments);
+      await _invokeStrictVoid(method, action);
     } catch (cleanupError) {
       throw BackgroundReminderGatewayException(
         method,
@@ -416,23 +443,21 @@ class BackgroundReminderGateway {
     required String accountHash,
     required int sessionEpoch,
   }) async {
-    final value = await _invokeStrict<Map<Object?, Object?>>('loadPlanState', {
-      'accountHash': accountHash,
-      'sessionEpoch': sessionEpoch,
-    });
+    final value = await _invokeStrict<ReminderPlanStateDto>(
+      'loadPlanState',
+      () => _hostApi.loadPlanState(accountHash, sessionEpoch),
+    );
     return ReminderPlanState(
       accountHash: accountHash,
       sessionEpoch: sessionEpoch,
-      baselineCompleted: value['baselineCompleted'] == true,
-      baselinedSources: value.containsKey('baselinedSources')
-          ? _strings(value['baselinedSources'])
-          : null,
-      knownAssignmentIds: _strings(value['knownAssignmentIds']),
-      sentNewAssignmentIds: _strings(value['sentNewAssignmentIds']),
-      lastAttemptAt: _date(value['lastAttemptAt']),
-      lastFullSuccessAt: _date(value['lastFullSuccessAt']),
-      pendingUpdate: value['pendingUpdate'] == true,
-      mutationVersion: value['mutationVersion'] as int? ?? 0,
+      baselineCompleted: value.baselineCompleted,
+      baselinedSources: value.baselinedSources?.toSet(),
+      knownAssignmentIds: value.knownAssignmentIds.toSet(),
+      sentNewAssignmentIds: value.sentNewAssignmentIds.toSet(),
+      lastAttemptAt: _date(value.lastAttemptAt),
+      lastFullSuccessAt: _date(value.lastFullSuccessAt),
+      pendingUpdate: value.pendingUpdate,
+      mutationVersion: value.mutationVersion,
     );
   }
 
@@ -440,22 +465,24 @@ class BackgroundReminderGateway {
     required String accountHash,
     required int sessionEpoch,
   }) async {
-    await _invokeStrictVoid('markPendingUpdate', {
-      'accountHash': accountHash,
-      'sessionEpoch': sessionEpoch,
-    });
+    await _invokeStrictVoid(
+      'markPendingUpdate',
+      () => _hostApi.markPendingUpdate(accountHash, sessionEpoch),
+    );
   }
 
   Future<NotificationRemoteAuthorization> authorizeNotificationRemoteStart(
     NotificationRemoteStartContext context,
   ) async {
-    final value =
-        await _invokeStrict<String>('authorizeNotificationRemoteStart', {
-          'accountHash': context.accountHash,
-          'sessionEpoch': context.sessionEpoch,
-          'claimToken': context.claimToken,
-          'workerId': context.workerId,
-        });
+    final value = await _invokeStrict<String>(
+      'authorizeNotificationRemoteStart',
+      () => _hostApi.authorizeNotificationRemoteStart(
+        context.accountHash,
+        context.sessionEpoch,
+        context.claimToken,
+        context.workerId,
+      ),
+    );
     return switch (value) {
       'granted' => NotificationRemoteAuthorization.granted,
       'outsideWindow' => NotificationRemoteAuthorization.outsideWindow,
@@ -471,32 +498,19 @@ class BackgroundReminderGateway {
     String? accountHash,
     int? sessionEpoch,
   }) async {
-    final value = await _invokeHistory<Map<Object?, Object?>>(
+    final value = await _invokeHistory<ReminderHistoryControlDto>(
       'getReminderHistoryControl',
-      {
-        if (accountHash != null) 'accountHash': accountHash,
-        if (sessionEpoch != null) 'sessionEpoch': sessionEpoch,
-      },
+      () => _hostApi.getReminderHistoryControl(accountHash, sessionEpoch),
     );
-    final generation = _requiredNonNegativeInt(
-      value['historyGeneration'],
-      'historyGeneration',
-    );
-    final recording = value['recordingEnabled'];
-    final ownerMatches = value['ownerMatches'];
-    final purgePending = value['purgePending'];
-    if (recording is! bool || ownerMatches is! bool || purgePending is! bool) {
-      throw const ReminderHistoryException(
-        'invalid_history_argument',
-        '原生提醒历史控制结果不完整',
-      );
-    }
     return ReminderHistoryControl(
-      historyGeneration: generation,
-      recordingEnabled: recording,
-      ownerMatches: ownerMatches,
-      purgePending: purgePending,
-      purgeToken: value['purgeToken'] as String?,
+      historyGeneration: _requiredNonNegativeInt(
+        value.historyGeneration,
+        'historyGeneration',
+      ),
+      recordingEnabled: value.recordingEnabled,
+      ownerMatches: value.ownerMatches,
+      purgePending: value.purgePending,
+      purgeToken: value.purgeToken,
     );
   }
 
@@ -504,21 +518,55 @@ class BackgroundReminderGateway {
     required String accountHash,
     required int sessionEpoch,
   }) async {
-    final value = await _invokeHistory<Map<Object?, Object?>>(
+    final value = await _invokeHistory<ReminderObservationContextDto>(
       'acquireReminderObservationContext',
-      {'accountHash': accountHash, 'sessionEpoch': sessionEpoch},
+      () =>
+          _hostApi.acquireReminderObservationContext(accountHash, sessionEpoch),
     );
-    return _readObservationContext(value);
+    if (value.accountHash.isEmpty) {
+      throw const ReminderHistoryException(
+        'invalid_history_argument',
+        '提醒记录上下文缺少账号',
+      );
+    }
+    return ReminderObservationContext(
+      accountHash: value.accountHash,
+      sessionEpoch: _requiredNonNegativeInt(value.sessionEpoch, 'sessionEpoch'),
+      historyGeneration: _requiredNonNegativeInt(
+        value.historyGeneration,
+        'historyGeneration',
+      ),
+      operationSequence: _requiredNonNegativeInt(
+        value.operationSequence,
+        'operationSequence',
+      ),
+    );
   }
 
   Future<String> appendReminderObservation({
     required ReminderObservationContext context,
     required ReminderObservation observation,
   }) async {
-    final value = await _invokeHistory<String>('appendReminderObservation', {
-      'context': context.toJson(),
-      'observation': observation.toJson(),
-    });
+    final value = await _invokeHistory<String>(
+      'appendReminderObservation',
+      () => _hostApi.appendReminderObservation(
+        _contextDto(context),
+        ReminderObservationDto(
+          observationId: observation.observationId,
+          ordinal: observation.ordinal,
+          subjectKind: observation.subjectKind,
+          subjectId: observation.subjectId,
+          logicalKey: observation.logicalKey,
+          category: observation.category,
+          stage: observation.stage,
+          reasonCode: observation.reasonCode,
+          observedAt: observation.observedAt?.toUtc().toIso8601String(),
+          scheduledAt: observation.scheduledAt?.toUtc().toIso8601String(),
+          notificationId: observation.notificationId,
+          batchKey: observation.batchKey,
+        ),
+      ),
+    );
     if (!const {
       'inserted',
       'duplicate',
@@ -538,21 +586,43 @@ class BackgroundReminderGateway {
     required ReminderObservationContext context,
     required List<ReminderScheduleOutcome> outcomes,
   }) async {
-    final value = await _invokeHistory<Map<Object?, Object?>>(
+    final value = await _invokeHistory<ReminderScheduleOutcomeResultDto>(
       'recordReminderScheduleOutcome',
-      {
-        'context': context.toJson(),
-        'outcomes': outcomes.map((item) => item.toJson()).toList(),
-      },
+      () => _hostApi.recordReminderScheduleOutcome(
+        _contextDto(context),
+        outcomes
+            .map(
+              (item) => ReminderScheduleOutcomeDto(
+                subjectKind: item.subjectKind,
+                subjectId: item.subjectId,
+                logicalKey: item.logicalKey,
+                category: item.category,
+                stage: item.stage,
+                reasonCode: item.reasonCode,
+                observedAt: item.observedAt?.toUtc().toIso8601String(),
+                scheduledAt: item.scheduledAt?.toUtc().toIso8601String(),
+                notificationId: item.notificationId,
+                expectedPayload: item.expectedPayload,
+                evidenceState: item.evidenceState,
+                batchKey: item.batchKey,
+              ),
+            )
+            .toList(),
+      ),
     );
-    int read(String key) => _requiredNonNegativeInt(value[key], key);
     return ReminderScheduleOutcomeResult(
-      evidenceUpdated: read('evidenceUpdated'),
-      evidenceIgnored: read('evidenceIgnored'),
-      inserted: read('inserted'),
-      duplicate: read('duplicate'),
-      expired: read('expired'),
-      warning: value['warning'] as String?,
+      evidenceUpdated: _requiredNonNegativeInt(
+        value.evidenceUpdated,
+        'evidenceUpdated',
+      ),
+      evidenceIgnored: _requiredNonNegativeInt(
+        value.evidenceIgnored,
+        'evidenceIgnored',
+      ),
+      inserted: _requiredNonNegativeInt(value.inserted, 'inserted'),
+      duplicate: _requiredNonNegativeInt(value.duplicate, 'duplicate'),
+      expired: _requiredNonNegativeInt(value.expired, 'expired'),
+      warning: value.warning,
     );
   }
 
@@ -570,44 +640,28 @@ class BackgroundReminderGateway {
         '提醒记录游标必须为正整数',
       );
     }
-    final value = await _invokeHistory<Map<Object?, Object?>>(
+    final value = await _invokeHistory<ReminderHistoryPageDto>(
       'listReminderHistory',
-      {
-        'context': context.toJson(),
-        if (snapshotMaxId != null) 'snapshotMaxId': snapshotMaxId,
-        if (beforeId != null) 'beforeId': beforeId,
-        if (category != null) 'category': category,
-        if (subjectRefs.isNotEmpty)
-          'subjectRefs': subjectRefs
-              .map(
-                (item) => {
-                  'kind': item.kind,
-                  if (item.id != null) 'id': item.id,
-                },
-              )
-              .toList(),
-      },
+      () => _hostApi.listReminderHistory(
+        _contextDto(context),
+        snapshotMaxId,
+        beforeId,
+        category,
+        subjectRefs
+            .map((item) => ReminderSubjectRefDto(kind: item.kind, id: item.id))
+            .toList(),
+      ),
     );
-    final items = value['items'];
-    if (items is! List) {
-      throw const ReminderHistoryException(
-        'invalid_history_argument',
-        '原生提醒记录列表无效',
-      );
-    }
     return ReminderHistoryPage(
-      items: items
-          .whereType<Map<Object?, Object?>>()
-          .map(_readHistoryItem)
-          .toList(),
+      items: value.items.map(_readHistoryItemDto).toList(),
       snapshotMaxId: _requiredNonNegativeInt(
-        value['snapshotMaxId'],
+        value.snapshotMaxId,
         'snapshotMaxId',
       ),
-      nextBeforeId: (value['nextBeforeId'] as num?)?.toInt(),
-      checkedAt: _requiredDate(value['checkedAt'], 'checkedAt'),
+      nextBeforeId: value.nextBeforeId,
+      checkedAt: _requiredDate(value.checkedAt, 'checkedAt'),
       historyGeneration: _requiredNonNegativeInt(
-        value['historyGeneration'],
+        value.historyGeneration,
         'historyGeneration',
       ),
     );
@@ -617,40 +671,22 @@ class BackgroundReminderGateway {
     required ReminderObservationContext context,
     required List<ReminderSubjectRef> subjectRefs,
   }) async {
-    final value = await _invokeHistory<Map<Object?, Object?>>(
+    final value = await _invokeHistory<ReminderSubjectEvidenceDto>(
       'inspectReminderSubjects',
-      {
-        'context': context.toJson(),
-        'subjectRefs': subjectRefs
-            .map(
-              (item) => {'kind': item.kind, if (item.id != null) 'id': item.id},
-            )
+      () => _hostApi.inspectReminderSubjects(
+        _contextDto(context),
+        subjectRefs
+            .map((item) => ReminderSubjectRefDto(kind: item.kind, id: item.id))
             .toList(),
-      },
+      ),
     );
-    final native = value['nativeEvents'];
-    final plugin = value['pluginEvidence'];
-    if (native is! List || plugin is! List) {
-      throw const ReminderHistoryException(
-        'invalid_history_argument',
-        '原生提醒证据结果无效',
-      );
-    }
     return ReminderSubjectEvidence(
-      checkedAt: _requiredDate(value['checkedAt'], 'checkedAt'),
-      nativeEvents: native
-          .whereType<Map<Object?, Object?>>()
-          .map(_readNativeEvidence)
-          .toList(),
-      pluginEvidence: plugin
-          .whereType<Map<Object?, Object?>>()
-          .map(_readPluginEvidence)
-          .toList(),
-      queryWarnings:
-          (value['queryWarnings'] as List?)?.whereType<String>().toList() ??
-          const [],
+      checkedAt: _requiredDate(value.checkedAt, 'checkedAt'),
+      nativeEvents: value.nativeEvents.map(_readNativeEvidenceDto).toList(),
+      pluginEvidence: value.pluginEvidence.map(_readPluginEvidenceDto).toList(),
+      queryWarnings: List<String>.of(value.queryWarnings),
       historyGeneration: _requiredNonNegativeInt(
-        value['historyGeneration'],
+        value.historyGeneration,
         'historyGeneration',
       ),
     );
@@ -662,18 +698,17 @@ class BackgroundReminderGateway {
     required String accountHash,
     required int sessionEpoch,
   }) async {
-    final value = await _invokeHistory<Map<Object?, Object?>>(
+    final value = await _invokeHistory<ReminderHistoryLogoutStartDto>(
       'beginReminderHistoryLogout',
-      {
-        'expectedHistoryGeneration': expectedHistoryGeneration,
-        'requestId': requestId,
-        'accountHash': accountHash,
-        'sessionEpoch': sessionEpoch,
-      },
+      () => _hostApi.beginReminderHistoryLogout(
+        expectedHistoryGeneration,
+        requestId,
+        accountHash,
+        sessionEpoch,
+      ),
     );
-    final token = value['purgeToken'];
-    final state = value['state'];
-    if (state != 'pending' || token is! String || token.isEmpty) {
+    final token = value.purgeToken;
+    if (value.state != 'pending' || token == null || token.isEmpty) {
       throw const ReminderHistoryException(
         'invalid_history_argument',
         '原生提醒历史退出结果无效',
@@ -681,7 +716,7 @@ class BackgroundReminderGateway {
     }
     return ReminderHistoryLogoutStart(
       historyGeneration: _requiredNonNegativeInt(
-        value['historyGeneration'],
+        value.historyGeneration,
         'historyGeneration',
       ),
       purgeToken: token,
@@ -691,11 +726,11 @@ class BackgroundReminderGateway {
   Future<ReminderHistoryLogoutFinish> finishReminderHistoryLogout(
     String purgeToken,
   ) async {
-    final value = await _invokeHistory<Map<Object?, Object?>>(
+    final value = await _invokeHistory<ReminderHistoryLogoutFinishDto>(
       'finishReminderHistoryLogout',
-      {'purgeToken': purgeToken},
+      () => _hostApi.finishReminderHistoryLogout(purgeToken),
     );
-    if (value['cleared'] != true) {
+    if (!value.cleared) {
       throw const ReminderHistoryException(
         'invalid_history_argument',
         '原生提醒历史清理结果无效',
@@ -704,7 +739,7 @@ class BackgroundReminderGateway {
     return ReminderHistoryLogoutFinish(
       cleared: true,
       historyGeneration: _requiredNonNegativeInt(
-        value['historyGeneration'],
+        value.historyGeneration,
         'historyGeneration',
       ),
     );
@@ -715,22 +750,22 @@ class BackgroundReminderGateway {
     required int sessionEpoch,
     required int expectedHistoryGeneration,
   }) async {
-    final value = await _invokeHistory<Map<Object?, Object?>>(
+    final value = await _invokeHistory<ReminderHistorySessionEnableDto>(
       'enableReminderHistorySession',
-      {
-        'accountHash': accountHash,
-        'sessionEpoch': sessionEpoch,
-        'expectedHistoryGeneration': expectedHistoryGeneration,
-      },
+      () => _hostApi.enableReminderHistorySession(
+        accountHash,
+        sessionEpoch,
+        expectedHistoryGeneration,
+      ),
     );
-    if (value['recordingEnabled'] != true) {
+    if (!value.recordingEnabled) {
       throw const ReminderHistoryException(
         'invalid_history_argument',
         '原生提醒历史启用结果无效',
       );
     }
     return _requiredNonNegativeInt(
-      value['historyGeneration'],
+      value.historyGeneration,
       'historyGeneration',
     );
   }
@@ -744,23 +779,65 @@ class BackgroundReminderGateway {
     required bool syncCompleted,
     required int expectedMutationVersion,
   }) async {
-    final value = await _invokeStrict<Map<Object?, Object?>>('applyPlan', {
-      'accountHash': accountHash,
-      'sessionEpoch': sessionEpoch,
-      'completedAt': completedAt.toUtc().toIso8601String(),
-      'failure': failure,
-      'syncCompleted': syncCompleted,
-      'expectedMutationVersion': expectedMutationVersion,
-      'baselineCompleted': plan.baselineCompleted,
-      'baselinedSources': plan.baselinedSources.toList(),
-      'knownAssignmentIds': plan.knownAssignmentIds.toList(),
-      'snapshots': plan.snapshotJson,
-      'events': plan.eventJson,
-    });
+    final snapshots = plan.snapshots.map((snapshot) {
+      final json = snapshot.toJson();
+      return ReminderSnapshotDto(
+        assignmentId: json['assignmentId'] as String,
+        courseName: json['courseName'] as String,
+        title: json['title'] as String,
+        eventKind: json['eventKind'] as String,
+        deadlineAt: json['deadlineAt'] as String?,
+        deadlineSource: json['deadlineSource'] as String,
+        deadlineTrusted: json['deadlineTrusted'] as bool,
+        deadlineReadFailed: json['deadlineReadFailed'] as bool,
+        status: json['status'] as String,
+        completed: json['completed'] as bool,
+        hidden: json['hidden'] as bool,
+        followed: json['followed'] as bool,
+        formal: json['formal'] as bool,
+        inAssignmentScope: json['inAssignmentScope'] as bool,
+      );
+    }).toList();
+    final events = [...plan.newEvents, ...plan.deadlineEvents]
+        .map(
+          (event) => ReminderEventDto(
+            eventId: event.eventId,
+            type: event.type.name,
+            eventKind: event.eventKind,
+            assignmentId: event.assignmentId,
+            courseName: event.courseName,
+            title: event.title,
+            notifyAt: event.notifyAt.toUtc().toIso8601String(),
+            deadlineAt: event.deadlineAt?.toUtc().toIso8601String(),
+            deadlineSource: event.deadlineSource.wireValue,
+            offsets: event.offsetMinutes,
+            slotKind: event.slotKind,
+            batchId: event.batchId,
+          ),
+        )
+        .toList();
+    final value = await _invokeStrict<ReminderPlanApplyResultDto>(
+      'applyPlan',
+      () => _hostApi.applyPlan(
+        ApplyReminderPlanRequestDto(
+          accountHash: accountHash,
+          sessionEpoch: sessionEpoch,
+          completedAt: completedAt.toUtc().toIso8601String(),
+          failure: failure,
+          syncCompleted: syncCompleted,
+          expectedMutationVersion: expectedMutationVersion,
+          baselineCompleted: plan.baselineCompleted,
+          baselinedSources: plan.baselinedSources.toList(),
+          knownAssignmentIds: plan.knownAssignmentIds.toList(),
+          snapshots: snapshots,
+          events: events,
+        ),
+      ),
+    );
     return ReminderPlanApplyResult(
-      scheduledDeadlineCount: value['scheduledDeadlineCount'] as int? ?? 0,
-      pendingNewCount: value['pendingNewCount'] as int? ?? 0,
-      warning: value['warning'] as String?,
+      scheduledDeadlineCount: value.scheduledDeadlineCount,
+      pendingNewCount: value.pendingNewCount,
+      warning: value.warning,
     );
   }
 
@@ -772,83 +849,67 @@ class BackgroundReminderGateway {
     required bool fullSucceeded,
     required String? failure,
   }) async {
-    await _invokeStrictVoid('recordAttempt', {
-      'accountHash': accountHash,
-      'sessionEpoch': sessionEpoch,
-      'attemptedAt': attemptedAt.toUtc().toIso8601String(),
-      'dataSucceeded': dataSucceeded,
-      'fullSucceeded': fullSucceeded,
-      'failure': failure,
-    });
+    await _invokeStrictVoid(
+      'recordAttempt',
+      () => _hostApi.recordAttempt(
+        RecordReminderAttemptDto(
+          accountHash: accountHash,
+          sessionEpoch: sessionEpoch,
+          attemptedAt: attemptedAt.toUtc().toIso8601String(),
+          dataSucceeded: dataSucceeded,
+          fullSucceeded: fullSucceeded,
+          failure: failure,
+        ),
+      ),
+    );
   }
 
   Future<BackgroundReminderHealth> inspectHealth({
     required String accountHash,
     required int sessionEpoch,
   }) async {
-    final value = await _invokeStrict<Map<Object?, Object?>>('inspectHealth', {
-      'accountHash': accountHash,
-      'sessionEpoch': sessionEpoch,
-    });
-    for (final key in [
-      'backgroundEnabled',
-      'newAssignmentReminderEnabled',
-      'notificationListenerEnabled',
-      'notificationListenerGranted',
-      'baselineCompleted',
-      'migrationPending',
-    ]) {
-      if (value[key] is! bool) {
-        throw const BackgroundReminderGatewayException(
-          'inspectHealth',
-          '原生体检结果不完整',
-        );
-      }
-    }
-    for (final key in [
-      'intervalMinutes',
-      'pendingNewCount',
-      'pendingDeadlineCount',
-      'pendingSignalCount',
-    ]) {
-      if (value[key] is! int || (value[key] as int) < 0) {
-        throw const BackgroundReminderGatewayException(
-          'inspectHealth',
-          '原生体检计数无效',
-        );
-      }
+    final value = await _invokeStrict<BackgroundReminderHealthDto>(
+      'inspectHealth',
+      () => _hostApi.inspectHealth(accountHash, sessionEpoch),
+    );
+    if (value.intervalMinutes < 0 ||
+        value.pendingNewCount < 0 ||
+        value.pendingDeadlineCount < 0 ||
+        value.pendingSignalCount < 0) {
+      throw const BackgroundReminderGatewayException(
+        'inspectHealth',
+        '原生体检计数无效',
+      );
     }
     return BackgroundReminderHealth(
-      backgroundEnabled: value['backgroundEnabled'] as bool,
-      intervalMinutes: value['intervalMinutes'] as int,
-      newAssignmentReminderEnabled:
-          value['newAssignmentReminderEnabled'] as bool,
-      notificationListenerEnabled: value['notificationListenerEnabled'] as bool,
-      notificationListenerGranted: value['notificationListenerGranted'] as bool,
-      nextCheckAt: _date(value['nextCheckAt']),
-      pendingNewCount: value['pendingNewCount'] as int,
-      pendingDeadlineCount: value['pendingDeadlineCount'] as int,
-      baselineCompleted: value['baselineCompleted'] as bool,
-      pendingSignalCount: value['pendingSignalCount'] as int,
-      migrationPending: value['migrationPending'] as bool,
-      lastFailure: value['lastFailure'] as String?,
-      queryErrors: switch (value['queryErrors']) {
-        List<Object?> errors => List.unmodifiable(errors.whereType<String>()),
-        _ => const [],
-      },
+      backgroundEnabled: value.backgroundEnabled,
+      intervalMinutes: value.intervalMinutes,
+      newAssignmentReminderEnabled: value.newAssignmentReminderEnabled,
+      notificationListenerEnabled: value.notificationListenerEnabled,
+      notificationListenerGranted: value.notificationListenerGranted,
+      nextCheckAt: _date(value.nextCheckAt),
+      pendingNewCount: value.pendingNewCount,
+      pendingDeadlineCount: value.pendingDeadlineCount,
+      baselineCompleted: value.baselineCompleted,
+      pendingSignalCount: value.pendingSignalCount,
+      migrationPending: value.migrationPending,
+      lastFailure: value.lastFailure,
+      queryErrors: List<String>.unmodifiable(value.queryErrors),
     );
   }
 
   Future<void> cancelAssignmentReminders(String accountHash) async {
-    await _invokeStrictVoid('cancelAssignmentReminders', {
-      'accountHash': accountHash,
-    });
+    await _invokeStrictVoid(
+      'cancelAssignmentReminders',
+      () => _hostApi.cancelAssignmentReminders(accountHash),
+    );
   }
 
   Future<void> cancelAssignmentDeliveryKeepEvents(String accountHash) async {
-    await _invokeStrictVoid('cancelAssignmentDeliveryKeepEvents', {
-      'accountHash': accountHash,
-    });
+    await _invokeStrictVoid(
+      'cancelAssignmentDeliveryKeepEvents',
+      () => _hostApi.cancelAssignmentDeliveryKeepEvents(accountHash),
+    );
   }
 
   Future<TestDeadlineNotificationOutcome> sendTestDeadlineNotification({
@@ -856,16 +917,15 @@ class BackgroundReminderGateway {
     String? channelId,
     int delayMillis = 3000,
   }) async {
-    final value = await _invokeStrict<Map<Object?, Object?>>(
+    final value = await _invokeStrict<TestDeadlineNotificationOutcomeDto>(
       'sendTestDeadlineNotification',
-      {
-        if (accountHash != null) 'accountHash': accountHash,
-        if (channelId != null) 'channelId': channelId,
-        'delayMillis': delayMillis,
-      },
+      () => _hostApi.sendTestDeadlineNotification(
+        accountHash,
+        channelId,
+        delayMillis,
+      ),
     );
-    final rawStatus = value['status'];
-    final status = switch (rawStatus) {
+    final status = switch (value.status) {
       'posted' => TestDeadlineNotificationStatus.posted,
       'scheduled' => TestDeadlineNotificationStatus.scheduled,
       'quietHours' => TestDeadlineNotificationStatus.quietHours,
@@ -877,14 +937,11 @@ class BackgroundReminderGateway {
     };
     return TestDeadlineNotificationOutcome(
       status: status,
-      channelId: value['channelId'] as String?,
-      warning: value['warning'] as String?,
-      retryAfterAt: _optionalDate(value['retryAfterAt']),
+      channelId: value.channelId,
+      warning: value.warning,
+      retryAfterAt: _optionalDate(value.retryAfterAt),
     );
   }
-
-  Future<T?> _invoke<T>(String method, [Map<String, Object?>? arguments]) =>
-      _invokeTimed<T>(method, arguments, const Duration(seconds: 10));
 
   /// Critical reminder operations must not degrade a failed platform call into
   /// a successful-looking empty result. Callers gate this method behind
@@ -892,17 +949,11 @@ class BackgroundReminderGateway {
   /// missing plugin) is surfaced as [BackgroundReminderGatewayException].
   Future<T> _invokeStrict<T>(
     String method,
-    Map<String, Object?>? arguments, {
+    Future<T> Function() action, {
     Duration? timeout,
   }) async {
     try {
-      final value = await _channel
-          .invokeMethod<T>(method, arguments)
-          .timeout(timeout ?? operationTimeout);
-      if (value == null) {
-        throw BackgroundReminderGatewayException(method, '原生通道未返回结果');
-      }
-      return value;
+      return await action().timeout(timeout ?? operationTimeout);
     } on BackgroundReminderGatewayException {
       rethrow;
     } on MissingPluginException catch (error) {
@@ -919,16 +970,14 @@ class BackgroundReminderGateway {
     }
   }
 
-  // A void MethodChannel operation normally succeeds with a null reply. Only
+  // A void Pigeon operation normally succeeds with a null reply. Only
   // transport completion is evidence here; data operations use _invokeStrict.
   Future<void> _invokeStrictVoid(
     String method,
-    Map<String, Object?>? arguments,
+    Future<void> Function() action,
   ) async {
     try {
-      await _channel
-          .invokeMethod<void>(method, arguments)
-          .timeout(operationTimeout);
+      await action().timeout(operationTimeout);
     } catch (error) {
       throw BackgroundReminderGatewayException(method, error);
     }
@@ -936,13 +985,13 @@ class BackgroundReminderGateway {
 
   Future<T?> _invokeTimed<T>(
     String method,
-    Map<String, Object?>? arguments,
+    Future<T> Function() action,
     Duration timeout,
   ) async {
     // An unavailable binding is expected in pure Dart callers.
     if (kDebugMode && BindingBase.debugBindingType() == null) return null;
     try {
-      return await _channel.invokeMethod<T>(method, arguments).timeout(timeout);
+      return await action().timeout(timeout);
     } on MissingPluginException {
       return null;
     } on PlatformException catch (error) {
@@ -959,24 +1008,21 @@ class BackgroundReminderGateway {
 
   Future<T> _invokeHistory<T>(
     String method,
-    Map<String, Object?> arguments,
+    Future<T> Function() action,
   ) async {
     try {
-      final value = await _channel
-          .invokeMethod<T>(method, arguments)
-          .timeout(operationTimeout);
-      if (value == null) {
-        throw ReminderHistoryException(
-          'history_unavailable',
-          '原生提醒历史通道未返回结果（$method）',
-        );
-      }
-      return value;
+      return await action().timeout(operationTimeout);
     } on ReminderHistoryException {
       rethrow;
     } on MissingPluginException catch (error) {
       throw ReminderHistoryException('history_unavailable', '$error');
     } on PlatformException catch (error) {
+      if (error.code == 'channel-error') {
+        throw ReminderHistoryException(
+          'history_unavailable',
+          error.message ?? error.code,
+        );
+      }
       throw ReminderHistoryException(error.code, error.message ?? error.code);
     } on TimeoutException catch (error) {
       throw ReminderHistoryException('history_unavailable', '$error');
@@ -985,143 +1031,78 @@ class BackgroundReminderGateway {
     }
   }
 
-  static ReminderObservationContext _readObservationContext(
-    Map<Object?, Object?> value,
-  ) {
-    final accountHash = value['accountHash'];
-    if (accountHash is! String || accountHash.isEmpty) {
-      throw const ReminderHistoryException(
-        'invalid_history_argument',
-        '提醒记录上下文缺少账号',
-      );
-    }
-    return ReminderObservationContext(
-      accountHash: accountHash,
-      sessionEpoch: _requiredNonNegativeInt(
-        value['sessionEpoch'],
-        'sessionEpoch',
-      ),
-      historyGeneration: _requiredNonNegativeInt(
-        value['historyGeneration'],
-        'historyGeneration',
-      ),
-      operationSequence: _requiredNonNegativeInt(
-        value['operationSequence'],
-        'operationSequence',
-      ),
-    );
-  }
+  static ReminderObservationContextDto _contextDto(
+    ReminderObservationContext context,
+  ) => ReminderObservationContextDto(
+    accountHash: context.accountHash,
+    sessionEpoch: context.sessionEpoch,
+    historyGeneration: context.historyGeneration,
+    operationSequence: context.operationSequence,
+  );
 
-  static ReminderHistoryItem _readHistoryItem(Map<Object?, Object?> value) {
-    final category = value['category'];
-    final stage = value['stage'];
-    final subjectKind = value['subjectKind'];
-    final logicalKey = value['logicalKey'];
-    final observationId = value['observationId'];
-    if (category is! String ||
-        stage is! String ||
-        subjectKind is! String ||
-        logicalKey is! String ||
-        observationId is! String) {
-      throw const ReminderHistoryException(
-        'invalid_history_argument',
-        '提醒记录条目字段无效',
-      );
-    }
+  static ReminderHistoryItem _readHistoryItemDto(ReminderHistoryItemDto value) {
     return ReminderHistoryItem(
-      id: _requiredNonNegativeInt(value['id'], 'id'),
-      observationId: observationId,
+      id: _requiredNonNegativeInt(value.id, 'id'),
+      observationId: value.observationId,
       operationSequence: _requiredNonNegativeInt(
-        value['operationSequence'],
+        value.operationSequence,
         'operationSequence',
       ),
-      subjectKind: subjectKind,
-      subjectId: value['subjectId'] as String?,
-      logicalKey: logicalKey,
-      category: category,
-      stage: stage,
-      reasonCode: value['reasonCode'] as String?,
-      observedAt: _requiredDate(value['observedAt'], 'observedAt'),
-      scheduledAt: _optionalDate(value['scheduledAt']),
-      notificationId: (value['notificationId'] as num?)?.toInt(),
-      batchKey: value['batchKey'] as String?,
+      subjectKind: value.subjectKind,
+      subjectId: value.subjectId,
+      logicalKey: value.logicalKey,
+      category: value.category,
+      stage: value.stage,
+      reasonCode: value.reasonCode,
+      observedAt: _requiredDate(value.observedAt, 'observedAt'),
+      scheduledAt: _optionalDate(value.scheduledAt),
+      notificationId: value.notificationId,
+      batchKey: value.batchKey,
     );
   }
 
-  static ReminderNativeSubjectEvidence _readNativeEvidence(
-    Map<Object?, Object?> value,
+  static ReminderNativeSubjectEvidence _readNativeEvidenceDto(
+    ReminderNativeSubjectEvidenceDto value,
   ) {
-    final subjectKind = value['subjectKind'];
-    final subjectId = value['subjectId'];
-    final eventId = value['eventId'];
-    final category = value['category'];
-    final logicalKey = value['logicalKey'];
-    final state = value['state'];
-    if (subjectKind is! String ||
-        (subjectId != null && subjectId is! String) ||
-        eventId is! String ||
-        category is! String ||
-        logicalKey is! String ||
-        state is! String) {
-      throw const ReminderHistoryException(
-        'invalid_history_argument',
-        '原生提醒证据字段无效',
-      );
-    }
     return ReminderNativeSubjectEvidence(
-      subjectKind: subjectKind,
-      subjectId: subjectId as String?,
-      eventId: eventId,
-      category: category,
-      logicalKey: logicalKey,
-      state: state,
-      scheduledAt: _optionalDate(value['scheduledAt']),
-      notificationId: (value['notificationId'] as num?)?.toInt(),
-      evidenceAt: _optionalDate(value['evidenceAt']),
-      alarmScheduled: value['alarmScheduled'] as bool?,
+      subjectKind: value.subjectKind,
+      subjectId: value.subjectId,
+      eventId: value.eventId,
+      category: value.category,
+      logicalKey: value.logicalKey,
+      state: value.state,
+      scheduledAt: _optionalDate(value.scheduledAt),
+      notificationId: value.notificationId,
+      evidenceAt: _optionalDate(value.evidenceAt),
+      alarmScheduled: value.alarmScheduled,
     );
   }
 
-  static ReminderPluginSubjectEvidence _readPluginEvidence(
-    Map<Object?, Object?> value,
+  static ReminderPluginSubjectEvidence _readPluginEvidenceDto(
+    ReminderPluginSubjectEvidenceDto value,
   ) {
-    final subjectKind = value['subjectKind'];
-    final subjectId = value['subjectId'];
-    final logicalKey = value['logicalKey'];
-    final category = value['category'];
-    final state = value['state'];
-    if (subjectKind is! String ||
-        logicalKey is! String ||
-        category is! String ||
-        state is! String) {
-      throw const ReminderHistoryException(
-        'invalid_history_argument',
-        '插件提醒证据字段无效',
-      );
-    }
     return ReminderPluginSubjectEvidence(
-      subjectKind: subjectKind,
-      subjectId: subjectId is String ? subjectId : '',
-      logicalKey: logicalKey,
-      category: category,
-      state: state,
-      scheduledAt: _optionalDate(value['scheduledAt']),
-      notificationId: (value['notificationId'] as num?)?.toInt(),
-      expectedPayload: value['expectedPayload'] as String?,
-      evidenceAt: _optionalDate(value['evidenceAt']),
+      subjectKind: value.subjectKind,
+      subjectId: value.subjectId ?? '',
+      logicalKey: value.logicalKey,
+      category: value.category,
+      state: value.state,
+      scheduledAt: _optionalDate(value.scheduledAt),
+      notificationId: value.notificationId,
+      expectedPayload: value.expectedPayload,
+      evidenceAt: _optionalDate(value.evidenceAt),
     );
   }
 
-  static int _requiredNonNegativeInt(Object? value, String field) {
-    if (value is int && value >= 0) return value;
-    if (value is num && value >= 0) return value.toInt();
+  static int _requiredNonNegativeInt(int value, String field) {
+    if (value >= 0) return value;
     throw ReminderHistoryException(
       'invalid_history_argument',
       '提醒记录字段 $field 无效',
     );
   }
 
-  static DateTime _requiredDate(Object? value, String field) {
+  static DateTime _requiredDate(int value, String field) {
     final date = _optionalDate(value);
     if (date == null) {
       throw ReminderHistoryException(
@@ -1132,22 +1113,11 @@ class BackgroundReminderGateway {
     return date;
   }
 
-  static DateTime? _optionalDate(Object? value) {
-    if (value is num) {
-      return DateTime.fromMillisecondsSinceEpoch(
-        value.toInt(),
-        isUtc: true,
-      ).toLocal();
-    }
-    if (value is String) {
-      return DateTime.tryParse(value)?.toLocal();
-    }
-    return null;
+  static DateTime? _optionalDate(int? value) {
+    if (value == null) return null;
+    return DateTime.fromMillisecondsSinceEpoch(value, isUtc: true).toLocal();
   }
 
-  static Set<String> _strings(Object? value) =>
-      value is List ? value.whereType<String>().toSet() : <String>{};
-
-  static DateTime? _date(Object? value) =>
-      value is String ? DateTime.tryParse(value)?.toLocal() : null;
+  static DateTime? _date(String? value) =>
+      value != null ? DateTime.tryParse(value)?.toLocal() : null;
 }

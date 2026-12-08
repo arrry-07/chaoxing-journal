@@ -9,7 +9,7 @@ import '../app/journal_motion.dart';
 import '../app/transient_feedback.dart';
 import '../app/unsaved_edit_guard.dart';
 import 'package:journal_core/journal_core.dart';
-import '../services/assignment_store.dart';
+import '../domain/scope/journal_scope.dart';
 import 'reminder_status_screen.dart';
 import 'widgets/journal_buttons.dart';
 import 'widgets/journal_grouped_card.dart';
@@ -24,7 +24,9 @@ String manualTime(DateTime? at) => at == null
 class ManualEntryEditor extends StatefulWidget {
   const ManualEntryEditor({
     super.key,
-    required this.store,
+    this.notebook,
+    this.reminders,
+    this.display,
     this.entry,
     this.entryId,
     this.initialDay,
@@ -32,7 +34,9 @@ class ManualEntryEditor extends StatefulWidget {
     this.initialKind,
     this.routeScope = '/agenda',
   });
-  final AssignmentStore store;
+  final ManualNotebookActions? notebook;
+  final ReminderSettingsActions? reminders;
+  final DisplayPreferencesActions? display;
   final ManualEntry? entry;
   final String? entryId;
   final DateTime? initialDay;
@@ -58,8 +62,18 @@ class _EditorState extends State<ManualEntryEditor> {
   final _titleFieldKey = GlobalKey();
   final _timeSectionKey = GlobalKey();
   final _minutesFieldKey = GlobalKey();
+  late ManualNotebookActions _notebook;
   late final int epoch;
   late final String? _accountHashAtStart;
+
+  ReminderSettingsActions? get _maybeReminders =>
+      widget.reminders ?? JournalScope.maybeReadOf(context)?.reminders;
+
+  DisplayPreferencesActions? get _maybeDisplay =>
+      widget.display ?? JournalScope.maybeReadOf(context)?.display;
+
+  DisplayPreferences get _displayPrefs =>
+      _maybeDisplay?.display ?? const DisplayPreferences();
 
   late final TextEditingController title;
   late final TextEditingController course;
@@ -102,13 +116,14 @@ class _EditorState extends State<ManualEntryEditor> {
   @override
   void initState() {
     super.initState();
-    epoch = widget.store.accountEpoch;
-    _accountHashAtStart = widget.store.accountHash;
+    _notebook = widget.notebook ?? JournalScope.readNotebookOf(context);
+    epoch = _notebook.accountEpoch;
+    _accountHashAtStart = _notebook.accountHash;
     _entry =
         widget.entry ??
         (widget.entryId == null
             ? null
-            : widget.store.notebook.entries
+            : _notebook.notebook.entries
                   .where((item) => item.id == widget.entryId)
                   .firstOrNull);
     _missingEntry =
@@ -116,7 +131,7 @@ class _EditorState extends State<ManualEntryEditor> {
     _attachments = List<ManualAttachment>.from(
       _entry?.attachments ?? const <ManualAttachment>[],
     );
-    _attachmentRoot = widget.store.manualAttachmentService.cachedRootPath;
+    _attachmentRoot = _notebook.manualAttachmentService.cachedRootPath;
     if (_attachments.isNotEmpty) {
       unawaited(_ensureAttachmentRoot());
     }
@@ -145,7 +160,7 @@ class _EditorState extends State<ManualEntryEditor> {
   }
 
   Future<void> _ensureAttachmentRoot() async {
-    final root = await widget.store.manualAttachmentService.getAttachmentRoot();
+    final root = await _notebook.manualAttachmentService.getAttachmentRoot();
     if (!mounted || root == null || root == _attachmentRoot) return;
     setState(() => _attachmentRoot = root);
   }
@@ -153,6 +168,7 @@ class _EditorState extends State<ManualEntryEditor> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    _notebook = widget.notebook ?? JournalScope.notebookOf(context);
     final guard = UnsavedEditGuardScope.maybeOf(context);
     if (identical(guard, _leaveGuard)) return;
     _leaveGuard?.unregister(this);
@@ -165,10 +181,18 @@ class _EditorState extends State<ManualEntryEditor> {
       blocksNavigation: () => _saving,
       confirmDiscard: _confirmDiscard,
       isStale: () =>
-          !widget.store.isAuthenticated ||
-          widget.store.accountEpoch != epoch ||
-          widget.store.accountHash != _accountHashAtStart,
+          !_notebook.isAuthenticated ||
+          _notebook.accountEpoch != epoch ||
+          _notebook.accountHash != _accountHashAtStart,
     );
+  }
+
+  @override
+  void didUpdateWidget(covariant ManualEntryEditor oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.notebook, widget.notebook)) {
+      _notebook = widget.notebook ?? JournalScope.readNotebookOf(context);
+    }
   }
 
   Future<bool> _requestLeave() async {
@@ -216,7 +240,7 @@ class _EditorState extends State<ManualEntryEditor> {
     if (_draftAddedPaths.isNotEmpty) {
       final cleanup = _draftAddedPaths.toList();
       _draftAddedPaths.clear();
-      unawaited(widget.store.manualAttachmentService.deleteFiles(cleanup));
+      unawaited(_notebook.manualAttachmentService.deleteFiles(cleanup));
     }
     _leaveGuard?.unregister(this);
     for (final c in [title, course, location, note, minutes]) {
@@ -257,9 +281,7 @@ class _EditorState extends State<ManualEntryEditor> {
       if (item.isImage) imageCount++;
     }
     if (rejectedPaths.isNotEmpty) {
-      unawaited(
-        widget.store.manualAttachmentService.deleteFiles(rejectedPaths),
-      );
+      unawaited(_notebook.manualAttachmentService.deleteFiles(rejectedPaths));
     }
     setState(() {
       _attachments = kept;
@@ -280,14 +302,12 @@ class _EditorState extends State<ManualEntryEditor> {
       _attachmentHint = null;
     });
     try {
-      final result = await widget.store.manualAttachmentService.capturePhoto();
+      final result = await _notebook.manualAttachmentService.capturePhoto();
       if (!mounted) {
         final att = result.attachment;
         if (att != null) {
           unawaited(
-            widget.store.manualAttachmentService.deleteFiles([
-              att.relativePath,
-            ]),
+            _notebook.manualAttachmentService.deleteFiles([att.relativePath]),
           );
         }
         return;
@@ -316,13 +336,13 @@ class _EditorState extends State<ManualEntryEditor> {
       _attachmentHint = null;
     });
     try {
-      final result = await widget.store.manualAttachmentService.pickImages(
+      final result = await _notebook.manualAttachmentService.pickImages(
         maxCount: allowed,
       );
       if (!mounted) {
         if (result.attachments.isNotEmpty) {
           unawaited(
-            widget.store.manualAttachmentService.deleteFiles(
+            _notebook.manualAttachmentService.deleteFiles(
               result.attachments.map((a) => a.relativePath),
             ),
           );
@@ -350,15 +370,13 @@ class _EditorState extends State<ManualEntryEditor> {
       _attachmentHint = null;
     });
     try {
-      final result = await widget.store.manualAttachmentService
+      final result = await _notebook.manualAttachmentService
           .pickAttachmentFile();
       if (!mounted) {
         final att = result.attachment;
         if (att != null) {
           unawaited(
-            widget.store.manualAttachmentService.deleteFiles([
-              att.relativePath,
-            ]),
+            _notebook.manualAttachmentService.deleteFiles([att.relativePath]),
           );
         }
         return;
@@ -477,7 +495,7 @@ class _EditorState extends State<ManualEntryEditor> {
   Future<void> chooseCourse() async {
     final names = <String>[];
     final seen = <String>{};
-    for (final item in widget.store.courses) {
+    for (final item in _notebook.courses) {
       if (seen.add(item.name)) names.add(item.name);
     }
     final picked = await showJournalPickerSheet<String>(
@@ -486,7 +504,7 @@ class _EditorState extends State<ManualEntryEditor> {
       selectedValue: course.text.trim(),
       searchable: names.length > 5,
       searchHint: '搜索课程...',
-      displayPrefs: widget.store.display,
+      displayPrefs: _displayPrefs,
       options: [
         for (final name in names)
           JournalPickerOption<String>(value: name, label: name),
@@ -554,7 +572,7 @@ class _EditorState extends State<ManualEntryEditor> {
         updatedAt: DateTime.now(),
         attachments: _attachments,
       );
-      final ok = await widget.store.saveNotebook(
+      final ok = await _notebook.saveNotebook(
         (n) => n.withEntries([
           ...n.entries.where((v) => v.id != updated.id),
           updated,
@@ -575,7 +593,7 @@ class _EditorState extends State<ManualEntryEditor> {
         _pendingDeletedDraftPaths.clear();
         if (discardedDrafts.isNotEmpty) {
           unawaited(
-            widget.store.manualAttachmentService.deleteFiles(discardedDrafts),
+            _notebook.manualAttachmentService.deleteFiles(discardedDrafts),
           );
         }
       }
@@ -589,7 +607,7 @@ class _EditorState extends State<ManualEntryEditor> {
           _dirty = false;
           error = null;
         } else {
-          error = widget.store.operationError ?? '保存失败，请核对账号后重试';
+          error = _notebook.operationError ?? '保存失败，请核对账号后重试';
         }
       });
       if (ok) {
@@ -604,7 +622,7 @@ class _EditorState extends State<ManualEntryEditor> {
       busy = true;
       error = null;
     });
-    final ok = await widget.store.saveNotebook(
+    final ok = await _notebook.saveNotebook(
       (n) => n.withEntries([
         for (final item in n.entries)
           item.id == entry.id ? item.completed(nextDone) : item,
@@ -617,7 +635,7 @@ class _EditorState extends State<ManualEntryEditor> {
       if (ok) {
         _entry = entry.completed(nextDone);
       } else {
-        error = widget.store.operationError ?? '状态保存失败，请核对账号后重试';
+        error = _notebook.operationError ?? '状态保存失败，请核对账号后重试';
       }
     });
     if (ok) {
@@ -658,7 +676,7 @@ class _EditorState extends State<ManualEntryEditor> {
       busy = true;
       _saving = true;
     });
-    final ok = await widget.store.saveNotebook(
+    final ok = await _notebook.saveNotebook(
       (n) => n.withEntries([
         for (final item in n.entries)
           if (item.id != entry.id) item,
@@ -670,7 +688,7 @@ class _EditorState extends State<ManualEntryEditor> {
       _draftAddedPaths.clear();
       if (discardedDrafts.isNotEmpty) {
         unawaited(
-          widget.store.manualAttachmentService.deleteFiles(discardedDrafts),
+          _notebook.manualAttachmentService.deleteFiles(discardedDrafts),
         );
       }
       _saving = false;
@@ -683,11 +701,11 @@ class _EditorState extends State<ManualEntryEditor> {
           busy = false;
           _saving = false;
           if (!ok) {
-            error = widget.store.saveFeedback(
+            error = _notebook.saveFeedback(
               false,
               successMessage: '',
               failureMessage: '删除失败，请核对账号后重试',
-              warnings: widget.store.manualSaveWarnings,
+              warnings: _notebook.manualSaveWarnings,
             );
           }
         });
@@ -761,7 +779,7 @@ class _EditorState extends State<ManualEntryEditor> {
       error = null;
     });
     final e = ManualEntry(
-      id: _entry?.id ?? widget.store.newManualEntryId(),
+      id: _entry?.id ?? _notebook.newManualEntryId(),
       title: title.text.trim(),
       kind: kind,
       course: course.text.trim(),
@@ -774,7 +792,7 @@ class _EditorState extends State<ManualEntryEditor> {
       updatedAt: DateTime.now(),
       attachments: _attachments,
     );
-    final ok = await widget.store.saveNotebook(
+    final ok = await _notebook.saveNotebook(
       (n) => n.withEntries([...n.entries.where((v) => v.id != e.id), e]),
       epoch,
     );
@@ -790,7 +808,7 @@ class _EditorState extends State<ManualEntryEditor> {
       _pendingDeletedDraftPaths.clear();
       if (discardedDrafts.isNotEmpty) {
         unawaited(
-          widget.store.manualAttachmentService.deleteFiles(discardedDrafts),
+          _notebook.manualAttachmentService.deleteFiles(discardedDrafts),
         );
       }
       _saving = false;
@@ -799,8 +817,8 @@ class _EditorState extends State<ManualEntryEditor> {
       await WidgetsBinding.instance.endOfFrame;
     }
     if (!mounted) return;
-    final manualWarnings = widget.store.manualSaveWarnings;
-    final feedback = widget.store.saveFeedback(
+    final manualWarnings = _notebook.manualSaveWarnings;
+    final feedback = _notebook.saveFeedback(
       ok,
       successMessage: '个人安排已保存',
       failureMessage: '保存失败，输入仍保留，请核对账号后重试',
@@ -926,7 +944,7 @@ class _EditorState extends State<ManualEntryEditor> {
                               selected: kind,
                               enabled: !busy,
                               onChanged: (next) {
-                                JournalMotion.tap(widget.store.display);
+                                JournalMotion.tap(_displayPrefs);
                                 setState(() {
                                   kind = next;
                                   if (next != 'exam') _timeError = null;
@@ -943,7 +961,7 @@ class _EditorState extends State<ManualEntryEditor> {
                               textInputAction: TextInputAction.next,
                               decoration: InputDecoration(
                                 labelText: '课程（可选）',
-                                suffixIcon: widget.store.courses.isEmpty
+                                suffixIcon: _notebook.courses.isEmpty
                                     ? null
                                     : IconButton(
                                         tooltip: '从我的课程选择',
@@ -1053,7 +1071,7 @@ class _EditorState extends State<ManualEntryEditor> {
                                       ).push(
                                         MaterialPageRoute<void>(
                                           builder: (_) => ReminderStatusScreen(
-                                            store: widget.store,
+                                            reminders: _maybeReminders,
                                             kind: 'manual',
                                             id: _entry!.id,
                                             hasUnsavedEdits: _dirty,
@@ -1107,7 +1125,7 @@ class _EditorState extends State<ManualEntryEditor> {
                     const SizedBox(height: JournalSpacing.md),
                     ManualAttachmentPickerSection(
                       attachments: _attachments,
-                      service: widget.store.manualAttachmentService,
+                      service: _notebook.manualAttachmentService,
                       busy: busy,
                       rootPath: _attachmentRoot,
                       statusHint: _attachmentHint,

@@ -15,20 +15,20 @@ import 'package:study_assistant_mobile/src/features/manual_entry_detail_screen.d
 import 'package:study_assistant_mobile/src/features/widgets/home_manual_actions.dart';
 import 'package:study_assistant_mobile/src/features/widgets/manual_home_card.dart';
 import 'package:journal_core/journal_core.dart';
-import 'package:study_assistant_mobile/src/services/assignment_store.dart';
 import 'package:study_assistant_mobile/src/services/local_notification_service.dart';
 import 'package:timezone/data/latest.dart' as tzdata;
 import 'package:timezone/timezone.dart' as tz;
 
+import '../support/pigeon_test_helper.dart';
 import '../support/test_assembler.dart';
 
-Future<AssignmentStore> _buildStore(
+Future<JournalControllers> _buildStore(
   DateTime now, {
   List<ManualEntry> entries = const [],
 }) async {
   TestStorageSeeder.autoSyncDisabled();
   TestStorageSeeder.seedSecureStorage();
-  final store = JournalTestHarness.createStore(
+  final store = JournalTestHarness.createControllers(
     sessionStore: FakeSecureSessionStore(
       account: 'student-m6',
       password: 'secret',
@@ -40,9 +40,9 @@ Future<AssignmentStore> _buildStore(
   );
   await store.restoreSession();
   if (entries.isNotEmpty) {
-    await store.saveNotebook(
+    await store.notebook.saveNotebook(
       (_) => StudyNotebook(entries: entries),
-      store.accountEpoch,
+      store.session.accountEpoch,
     );
   }
   return store;
@@ -120,11 +120,16 @@ void main() {
       addTearDown(store.dispose);
 
       await tester.pumpWidget(
-        MaterialApp(
-          theme: StudyAssistantTheme.light,
-          home: ManualEntryEditor(
-            store: store,
-            initialKind: ManualEntry.kindExam,
+        JournalScope(
+          data: store,
+          child: MaterialApp(
+            theme: StudyAssistantTheme.light,
+            home: ManualEntryEditor(
+              notebook: store.notebook,
+              reminders: store.reminders,
+              display: store.display,
+              initialKind: ManualEntry.kindExam,
+            ),
           ),
         ),
       );
@@ -183,19 +188,23 @@ void main() {
         addTearDown(tester.view.reset);
 
         await tester.pumpWidget(
-          MaterialApp(
-            theme: dark ? StudyAssistantTheme.dark : StudyAssistantTheme.light,
-            builder: (context, child) => MediaQuery(
-              data: MediaQuery.of(
-                context,
-              ).copyWith(textScaler: const TextScaler.linear(2.0)),
-              child: child!,
-            ),
-            home: ManualEntryDetailScreen(
-              key: ValueKey('m6-detail-quiet-$dark'),
-              store: store,
-              entryId: 'm-quiet',
-              clock: () => now,
+          JournalScope(
+            data: store,
+            child: MaterialApp(
+              theme: dark
+                  ? StudyAssistantTheme.dark
+                  : StudyAssistantTheme.light,
+              builder: (context, child) => MediaQuery(
+                data: MediaQuery.of(
+                  context,
+                ).copyWith(textScaler: const TextScaler.linear(2.0)),
+                child: child!,
+              ),
+              home: ManualEntryDetailScreen(
+                key: ValueKey('m6-detail-quiet-$dark'),
+                entryId: 'm-quiet',
+                clock: () => now,
+              ),
             ),
           ),
         );
@@ -228,12 +237,11 @@ void main() {
       tester.view.devicePixelRatio = 1.0;
       tester.view.physicalSize = const Size(390, 844);
       await tester.pumpWidget(
-        MaterialApp(
-          theme: StudyAssistantTheme.light,
-          home: ManualEntryDetailScreen(
-            store: store,
-            entryId: 'm-day',
-            clock: () => now,
+        JournalScope(
+          data: store,
+          child: MaterialApp(
+            theme: StudyAssistantTheme.light,
+            home: ManualEntryDetailScreen(entryId: 'm-day', clock: () => now),
           ),
         ),
       );
@@ -251,16 +259,19 @@ void main() {
             path: '/assignments',
             builder: (context, _) {
               final actions = HomeManualActions(
-                store: store,
+                home: store.home,
+                notebook: store.notebook,
+                display: store.display,
                 feedback: (_, {action, actionLabel}) {},
                 isMounted: () => true,
               );
               return Scaffold(
                 body: ListView(
                   children: [
-                    for (final e in store.notebook.entries)
+                    for (final e in store.notebook.notebook.entries)
                       buildHomeManualTile(
-                        store: store,
+                        home: store.home,
+                        display: store.display,
                         now: now,
                         entry: e,
                         actions: actions,
@@ -273,7 +284,6 @@ void main() {
           GoRoute(
             path: '/assignments/manual/:id',
             builder: (_, state) => ManualEntryDetailScreen(
-              store: store,
               entryId: state.pathParameters['id']!,
               clock: () => now,
             ),
@@ -281,7 +291,9 @@ void main() {
           GoRoute(
             path: '/assignments/manual/:id/edit',
             builder: (_, state) => ManualEntryEditor(
-              store: store,
+              notebook: store.notebook,
+              reminders: store.reminders,
+              display: store.display,
               entryId: state.pathParameters['id'],
               routeScope: '/assignments',
             ),
@@ -291,9 +303,12 @@ void main() {
       addTearDown(router.dispose);
 
       await tester.pumpWidget(
-        MaterialApp.router(
-          theme: StudyAssistantTheme.light,
-          routerConfig: router,
+        JournalScope(
+          data: store,
+          child: MaterialApp.router(
+            theme: StudyAssistantTheme.light,
+            routerConfig: router,
+          ),
         ),
       );
       await tester.pumpAndSettle();
@@ -318,7 +333,9 @@ void main() {
       await tester.tap(toggleDone);
       await tester.pumpAndSettle();
       expect(
-        store.notebook.entries.firstWhere((e) => e.id == 'm-quiet').done,
+        store.notebook.notebook.entries
+            .firstWhere((e) => e.id == 'm-quiet')
+            .done,
         isTrue,
       );
       expect(find.text('已完成'), findsOneWidget);
@@ -384,7 +401,10 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      expect(store.notebook.entries.any((e) => e.id == 'm-quiet'), isFalse);
+      expect(
+        store.notebook.notebook.entries.any((e) => e.id == 'm-quiet'),
+        isFalse,
+      );
       expect(find.byType(ManualEntryDetailScreen), findsNothing);
 
       // Missing entry renders safe state
@@ -403,12 +423,11 @@ void main() {
       const channel = MethodChannel(
         'dexterous.com/flutter/local_notifications',
       );
-      const permissions = MethodChannel('study_assistant/permissions');
       final scheduledCalls = <Map<Object?, Object?>>[];
       final messenger =
           TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
-      messenger.setMockMethodCallHandler(permissions, (call) async {
-        if (call.method == 'getAndroidSdkInt') return 35;
+      PigeonMockRegistry.mockPermissions((method, _) {
+        if (method == 'getAndroidSdkInt') return 35;
         return null;
       });
       messenger.setMockMethodCallHandler(channel, (call) async {
@@ -453,7 +472,7 @@ void main() {
       addTearDown(() {
         debugDefaultTargetPlatformOverride = null;
         messenger.setMockMethodCallHandler(channel, null);
-        messenger.setMockMethodCallHandler(permissions, null);
+        PigeonMockRegistry.mockPermissions(null);
       });
 
       final futureBase = DateTime.now().toUtc().add(const Duration(days: 2));
@@ -565,7 +584,7 @@ void main() {
     'ManualEntryEditor dark agenda kind segment uses segmentThumbBorder and subtle unselected text',
     (tester) async {
       TestStorageSeeder.autoSyncDisabled();
-      final store = JournalTestHarness.createStore(
+      final store = JournalTestHarness.createControllers(
         sessionStore: FakeSecureSessionStore(
           account: 'student-m6',
           password: 'secret',
@@ -583,10 +602,18 @@ void main() {
       ]) {
         final palette = theme.extension<JournalPalette>()!;
         await tester.pumpWidget(
-          MaterialApp(
-            theme: theme,
-            themeAnimationDuration: Duration.zero,
-            home: ManualEntryEditor(store: store, routeScope: '/assignments'),
+          JournalScope(
+            data: store,
+            child: MaterialApp(
+              theme: theme,
+              themeAnimationDuration: Duration.zero,
+              home: ManualEntryEditor(
+                notebook: store.notebook,
+                reminders: store.reminders,
+                display: store.display,
+                routeScope: '/assignments',
+              ),
+            ),
           ),
         );
         await tester.pumpAndSettle();

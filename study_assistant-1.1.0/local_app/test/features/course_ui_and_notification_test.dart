@@ -24,6 +24,7 @@ import 'package:journal_core/journal_core.dart';
 import 'package:study_assistant_mobile/src/services/background_reminder_gateway.dart';
 import 'package:study_assistant_mobile/src/services/local_notification_service.dart';
 import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
+import '../support/pigeon_test_helper.dart';
 import '../support/test_assembler.dart';
 
 double _contrastRatio(Color fg, Color bg) {
@@ -69,14 +70,12 @@ void main() {
 
   group('M6 v3 audible notification channels & auto migration', () {
     const channel = MethodChannel('dexterous.com/flutter/local_notifications');
-    const permissions = MethodChannel('study_assistant/permissions');
 
     tearDown(() {
       debugDefaultTargetPlatformOverride = null;
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
           .setMockMethodCallHandler(channel, null);
-      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-          .setMockMethodCallHandler(permissions, null);
+      PigeonMockRegistry.mockPermissions(null);
     });
 
     test(
@@ -87,8 +86,9 @@ void main() {
             AndroidFlutterLocalNotificationsPlugin();
         TestStorageSeeder.empty();
         final createdChannels = <Map<String, Object?>>[];
-        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-            .setMockMethodCallHandler(permissions, (call) async => 35);
+        PigeonMockRegistry.mockPermissions(
+          (method, _) => method == 'getAndroidSdkInt' ? 35 : null,
+        );
         TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
             .setMockMethodCallHandler(channel, (call) async {
               switch (call.method) {
@@ -135,8 +135,9 @@ void main() {
             AndroidFlutterLocalNotificationsPlugin();
         TestStorageSeeder.autoSyncDisabled();
         TestStorageSeeder.seedSecureStorage();
-        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-            .setMockMethodCallHandler(permissions, (call) async => 35);
+        PigeonMockRegistry.mockPermissions(
+          (method, _) => method == 'getAndroidSdkInt' ? 35 : null,
+        );
         TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
             .setMockMethodCallHandler(channel, (call) async {
               return switch (call.method) {
@@ -157,7 +158,7 @@ void main() {
           'deadline_notification_channel_v1',
           'assignment_deadlines_v2',
         );
-        final store = JournalTestHarness.createStore(
+        final store = JournalTestHarness.createControllers(
           repository: repo,
           sessionStore: _LegacySession('legacy-user'),
           notificationService: LocalNotificationService(),
@@ -169,7 +170,7 @@ void main() {
 
         await store.restoreSession();
         expect(
-          store.activeDeadlineChannelId,
+          store.reminders.activeDeadlineChannelId,
           LocalNotificationService.assignmentV3Channel,
         );
         expect(
@@ -178,12 +179,12 @@ void main() {
         );
 
         // Subsequent explicit downgrade stays respected because one-time marker is recorded.
-        await store.saveDeadlineChannelId(
+        await store.reminders.saveDeadlineChannelId(
           LocalNotificationService.assignmentChannel,
         );
         await store.restoreSession();
         expect(
-          store.activeDeadlineChannelId,
+          store.reminders.activeDeadlineChannelId,
           LocalNotificationService.assignmentChannel,
         );
       },
@@ -205,8 +206,9 @@ void main() {
           'assignment_deadlines',
           'assignment_deadlines_v2',
         };
-        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-            .setMockMethodCallHandler(permissions, (call) async => 35);
+        PigeonMockRegistry.mockPermissions(
+          (method, _) => method == 'getAndroidSdkInt' ? 35 : null,
+        );
         TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
             .setMockMethodCallHandler(channel, (call) async {
               switch (call.method) {
@@ -309,8 +311,9 @@ void main() {
           final events = <String>[];
           final existing = <String>{'assignment_deadlines'};
 
-          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-              .setMockMethodCallHandler(permissions, (call) async => 35);
+          PigeonMockRegistry.mockPermissions(
+            (method, _) => method == 'getAndroidSdkInt' ? 35 : null,
+          );
           TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
               .setMockMethodCallHandler(channel, (call) async {
                 switch (call.method) {
@@ -387,7 +390,7 @@ void main() {
           // savedDeadlineChannel remains null in SharedPreferences.
           expect(await repo.loadDeadlineChannelId('null-saved-user'), isNull);
 
-          final store = JournalTestHarness.createStore(
+          final store = JournalTestHarness.createControllers(
             repository: repo,
             sessionStore: _LegacySession('null-saved-user'),
             notificationService: LocalNotificationService(clock: () => now),
@@ -433,8 +436,9 @@ void main() {
         TestStorageSeeder.autoSyncDisabled();
         TestStorageSeeder.seedSecureStorage();
         final shownChannels = <String>[];
-        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-            .setMockMethodCallHandler(permissions, (call) async => 35);
+        PigeonMockRegistry.mockPermissions(
+          (method, _) => method == 'getAndroidSdkInt' ? 35 : null,
+        );
         TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
             .setMockMethodCallHandler(channel, (call) async {
               if (call.method == 'show') {
@@ -473,7 +477,7 @@ void main() {
               };
             });
 
-        final store = JournalTestHarness.createStore(
+        final store = JournalTestHarness.createControllers(
           sessionStore: FakeSecureSessionStore(),
           notificationService: LocalNotificationService(
             clock: () => DateTime(2030, 11, 20, 10, 0),
@@ -487,7 +491,7 @@ void main() {
         addTearDown(store.dispose);
         await store.restoreSession();
 
-        final outcome = await store.sendTestDeadlineNotification();
+        final outcome = await store.reminders.sendTestDeadlineNotification();
         expect(outcome.status, TestDeadlineNotificationStatus.posted);
         expect(outcome.channelId, LocalNotificationService.assignmentV3Channel);
         expect(shownChannels, [LocalNotificationService.assignmentV3Channel]);
@@ -502,8 +506,9 @@ void main() {
             AndroidFlutterLocalNotificationsPlugin();
         TestStorageSeeder.empty();
         var showCount = 0;
-        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-            .setMockMethodCallHandler(permissions, (call) async => 35);
+        PigeonMockRegistry.mockPermissions(
+          (method, _) => method == 'getAndroidSdkInt' ? 35 : null,
+        );
         TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
             .setMockMethodCallHandler(channel, (call) async {
               if (call.method == 'show') {
@@ -586,8 +591,9 @@ void main() {
         var showCount = 0;
         final healthGate = Completer<void>();
         var healthEntered = false;
-        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-            .setMockMethodCallHandler(permissions, (call) async => 35);
+        PigeonMockRegistry.mockPermissions(
+          (method, _) => method == 'getAndroidSdkInt' ? 35 : null,
+        );
         TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
             .setMockMethodCallHandler(channel, (call) async {
               if (call.method == 'show') {
@@ -657,8 +663,9 @@ void main() {
         TestStorageSeeder.seedSecureStorage();
         final existing = <String>{'assignment_deadlines', 'assignment_updates'};
         final deleted = <String>[];
-        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-            .setMockMethodCallHandler(permissions, (call) async => 35);
+        PigeonMockRegistry.mockPermissions(
+          (method, _) => method == 'getAndroidSdkInt' ? 35 : null,
+        );
         TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
             .setMockMethodCallHandler(channel, (call) async {
               switch (call.method) {
@@ -707,7 +714,7 @@ void main() {
           backgroundReminderGateway: gateway,
         );
         await repo.activateAccount('native-unverified-user');
-        final store = JournalTestHarness.createStore(
+        final store = JournalTestHarness.createControllers(
           repository: repo,
           sessionStore: _LegacySession('native-unverified-user'),
           notificationService: FakeNotificationService(
@@ -1026,7 +1033,7 @@ void main() {
           TestStorageSeeder.seedSecureStorage();
           final repo = LocalAssignmentRepository();
           await repo.activateAccount('m8-agenda');
-          final store = JournalTestHarness.createStore(
+          final store = JournalTestHarness.createControllers(
             repository: repo,
             sessionStore: _LegacySession('m8-agenda'),
             notificationService: _NoopAgendaNotif(),
@@ -1037,7 +1044,7 @@ void main() {
           );
           addTearDown(store.dispose);
           await store.restoreSession();
-          await store.saveNotebook(
+          await store.notebook.saveNotebook(
             (n) => n.withEntries([
               ManualEntry(
                 id: 'm-done',
@@ -1047,22 +1054,24 @@ void main() {
                 at: now.add(const Duration(hours: 2)),
               ),
             ]),
-            store.accountEpoch,
+            store.session.accountEpoch,
           );
 
           await tester.pumpWidget(
-            MaterialApp(
-              theme: StudyAssistantTheme.light,
-              builder: (context, child) => MediaQuery(
-                data: MediaQuery.of(
-                  context,
-                ).copyWith(disableAnimations: reduced),
-                child: child!,
-              ),
-              home: ManualAgendaScreen(
-                key: ValueKey('agenda-$reduced'),
-                store: store,
-                clock: () => now,
+            JournalScope(
+              data: store,
+              child: MaterialApp(
+                theme: StudyAssistantTheme.light,
+                builder: (context, child) => MediaQuery(
+                  data: MediaQuery.of(
+                    context,
+                  ).copyWith(disableAnimations: reduced),
+                  child: child!,
+                ),
+                home: ManualAgendaScreen(
+                  key: ValueKey('agenda-$reduced'),
+                  clock: () => now,
+                ),
               ),
             ),
           );

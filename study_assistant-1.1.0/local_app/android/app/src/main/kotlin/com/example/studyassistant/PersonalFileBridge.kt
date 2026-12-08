@@ -13,7 +13,13 @@ import android.provider.OpenableColumns
 import android.util.Log
 import android.webkit.MimeTypeMap
 import androidx.core.content.FileProvider
-import io.flutter.plugin.common.MethodChannel
+import com.example.studyassistant.pigeon.ChannelAttachmentPayloadDto
+import com.example.studyassistant.pigeon.FlutterError
+import com.example.studyassistant.pigeon.ManualAttachmentsHostApi
+import com.example.studyassistant.pigeon.PersonalFilePickDto
+import com.example.studyassistant.pigeon.PersonalFilesHostApi
+import com.example.studyassistant.pigeon.PickedImagesPayloadDto
+import io.flutter.plugin.common.BinaryMessenger
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
@@ -31,13 +37,13 @@ import java.util.concurrent.RejectedExecutionException
  */
 class PersonalFileBridge(
     private val activity: Activity,
-    private val channel: MethodChannel,
-    private val attachmentChannel: MethodChannel,
-) {
+    private val messenger: BinaryMessenger,
+) : PersonalFilesHostApi, ManualAttachmentsHostApi {
     private class FileTooLargeException : Exception()
 
     private class PendingOperation(
-        val result: MethodChannel.Result,
+        val onSuccess: (Any?) -> Unit,
+        val onFailure: (FlutterError) -> Unit,
         var captureFile: File? = null,
         val maxPickImages: Int = ManualAttachmentPathPolicy.MAX_IMAGES_PER_PICK,
         val generation: Long = 0L,
@@ -55,51 +61,22 @@ class PersonalFileBridge(
     private var pending: PendingOperation? = null
 
     init {
-        channel.setMethodCallHandler { call, result ->
-            when (call.method) {
-                "pick" -> startLegacyPick(result)
-                "open" -> openLegacyUri(call.argument<String>("uri"), result)
-                "releaseAll" -> result.success(releaseAll())
-                else -> result.notImplemented()
-            }
-        }
-        attachmentChannel.setMethodCallHandler { call, result ->
-            when (call.method) {
-                "getAttachmentRoot" -> {
-                    val dir = File(activity.filesDir, ManualAttachmentPathPolicy.ATTACHMENTS_DIR)
-                    dir.mkdirs()
-                    result.success(dir.absolutePath)
-                }
-                "capturePhoto" -> startCapturePhoto(result)
-                "pickImages" -> {
-                    val requested = call.argument<Int>("maxCount")
-                        ?: ManualAttachmentPathPolicy.MAX_IMAGES_PER_PICK
-                    startPickImages(requested, result)
-                }
-                "pickAttachmentFile" -> startPickAttachmentFile(result)
-                "openAttachment" -> {
-                    val relativePath = call.argument<String>("relativePath")
-                    val mimeType = call.argument<String>("mimeType")
-                    result.success(openAttachment(relativePath, mimeType))
-                }
-                "deleteAttachmentFiles" -> {
-                    val paths = call.argument<List<*>>("relativePaths")
-                        ?.filterIsInstance<String>()
-                        .orEmpty()
-                    deleteAttachmentFilesAsync(paths, result)
-                }
-                "deleteAllAttachments" -> deleteAllAttachmentsAsync(result)
-                else -> result.notImplemented()
-            }
-        }
+        PersonalFilesHostApi.setUp(messenger, this)
+        ManualAttachmentsHostApi.setUp(messenger, this)
     }
 
-    private fun startLegacyPick(result: MethodChannel.Result) {
+    // ---- PersonalFilesHostApi ----
+
+    override fun pick(callback: (Result<PersonalFilePickDto?>) -> Unit) {
         if (pending != null) {
-            result.error("file_busy", "文件选择正在进行", null)
+            callback(Result.failure(FlutterError("file_busy", "文件选择正在进行", null)))
             return
         }
-        val op = PendingOperation(result = result, generation = storageGeneration)
+        val op = PendingOperation(
+            onSuccess = { callback(Result.success(it as PersonalFilePickDto?)) },
+            onFailure = { callback(Result.failure(it)) },
+            generation = storageGeneration,
+        )
         pending = op
         try {
             val intent = Intent(Intent.ACTION_OPEN_DOCUMENT)
@@ -109,43 +86,72 @@ class PersonalFileBridge(
                     Intent.FLAG_GRANT_READ_URI_PERMISSION or
                         Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION,
                 )
+            @Suppress("DEPRECATION")
             activity.startActivityForResult(intent, REQUEST_CODE_LEGACY_PICK)
         } catch (_: Exception) {
             if (pending === op) pending = null
-            result.error("file_picker", "无法打开系统文件选择器", null)
+            callback(Result.failure(FlutterError("file_picker", "无法打开系统文件选择器", null)))
         }
     }
 
-    private fun openLegacyUri(rawUri: String?, result: MethodChannel.Result) {
-        val uri = Uri.parse(rawUri ?: "")
-        if (uri.scheme != "content" || uri.authority.isNullOrBlank()) {
-            result.success(false)
-            return
+    override fun open(uri: String): Boolean {
+        val parsed = Uri.parse(uri)
+        if (parsed.scheme != "content" || parsed.authority.isNullOrBlank()) {
+            return false
         }
-        try {
+        return try {
             // A restored URI or another account's URI is not a grant.
             val granted = activity.contentResolver.persistedUriPermissions
-                .any { it.uri == uri && it.isReadPermission }
+                .any { it.uri == parsed && it.isReadPermission }
             if (!granted) {
-                result.success(false)
-                return
+                return false
             }
-            val type = activity.contentResolver.getType(uri)
+            val type = activity.contentResolver.getType(parsed)
                 ?: "application/octet-stream"
             activity.startActivity(
                 Intent(Intent.ACTION_VIEW)
-                    .setDataAndType(uri, type)
+                    .setDataAndType(parsed, type)
                     .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION),
             )
-            result.success(true)
+            true
         } catch (_: Exception) {
-            result.success(false)
+            false
         }
     }
 
-    private fun startCapturePhoto(result: MethodChannel.Result) {
+    override fun releaseAll(): Boolean {
+        val resolver = activity.contentResolver
+        val permissions = try {
+            resolver.persistedUriPermissions.toList()
+        } catch (error: Exception) {
+            Log.w(TAG, "uri_grant_query_failed:${error.javaClass.simpleName}")
+            return false
+        }
+        for (permission in permissions) {
+            var flags = 0
+            if (permission.isReadPermission) flags = flags or Intent.FLAG_GRANT_READ_URI_PERMISSION
+            if (permission.isWritePermission) flags = flags or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+            if (flags == 0) continue
+            try {
+                resolver.releasePersistableUriPermission(permission.uri, flags)
+            } catch (error: Exception) {
+                Log.w(TAG, "uri_grant_release_failed:${error.javaClass.simpleName}")
+            }
+        }
+        return true
+    }
+
+    // ---- ManualAttachmentsHostApi ----
+
+    override fun getAttachmentRoot(): String {
+        val dir = File(activity.filesDir, ManualAttachmentPathPolicy.ATTACHMENTS_DIR)
+        dir.mkdirs()
+        return dir.absolutePath
+    }
+
+    override fun capturePhoto(callback: (Result<ChannelAttachmentPayloadDto?>) -> Unit) {
         if (pending != null) {
-            result.error("file_busy", "附件操作正在进行", null)
+            callback(Result.failure(FlutterError("file_busy", "附件操作正在进行", null)))
             return
         }
         val captureDir = File(activity.cacheDir, ManualAttachmentPathPolicy.CAMERA_CAPTURE_DIR)
@@ -155,7 +161,8 @@ class PersonalFileBridge(
             "cap_${System.currentTimeMillis()}_${UUID.randomUUID().toString().take(8)}.jpg",
         )
         val op = PendingOperation(
-            result = result,
+            onSuccess = { callback(Result.success(it as ChannelAttachmentPayloadDto?)) },
+            onFailure = { callback(Result.failure(it)) },
             captureFile = tempFile,
             generation = storageGeneration,
         )
@@ -174,26 +181,31 @@ class PersonalFileBridge(
                 )
                 clipData = ClipData.newUri(activity.contentResolver, "capture", outputUri)
             }
+            @Suppress("DEPRECATION")
             activity.startActivityForResult(intent, REQUEST_CODE_CAPTURE_PHOTO)
         } catch (_: ActivityNotFoundException) {
             tempFile.delete()
             if (pending === op) pending = null
-            result.error("no_camera", "未找到可用的相机应用", null)
+            callback(Result.failure(FlutterError("no_camera", "未找到可用的相机应用", null)))
         } catch (_: Exception) {
             tempFile.delete()
             if (pending === op) pending = null
-            result.error("capture_failed", "无法启动相机拍照", null)
+            callback(Result.failure(FlutterError("capture_failed", "无法启动相机拍照", null)))
         }
     }
 
-    private fun startPickImages(requestedMaxCount: Int, result: MethodChannel.Result) {
+    override fun pickImages(
+        maxCount: Long,
+        callback: (Result<PickedImagesPayloadDto?>) -> Unit,
+    ) {
         if (pending != null) {
-            result.error("file_busy", "附件操作正在进行", null)
+            callback(Result.failure(FlutterError("file_busy", "附件操作正在进行", null)))
             return
         }
-        val cappedMax = requestedMaxCount.coerceIn(1, ManualAttachmentPathPolicy.MAX_IMAGES_PER_PICK)
+        val cappedMax = maxCount.toInt().coerceIn(1, ManualAttachmentPathPolicy.MAX_IMAGES_PER_PICK)
         val op = PendingOperation(
-            result = result,
+            onSuccess = { callback(Result.success(it as PickedImagesPayloadDto?)) },
+            onFailure = { callback(Result.failure(it)) },
             maxPickImages = cappedMax,
             generation = storageGeneration,
         )
@@ -209,13 +221,14 @@ class PersonalFileBridge(
                         putExtra(MediaStore.EXTRA_PICK_IMAGES_MAX, minOf(cappedMax, systemLimit))
                     }
                 }
+                @Suppress("DEPRECATION")
                 activity.startActivityForResult(photoPickerIntent, REQUEST_CODE_PICK_IMAGES)
                 return
             } catch (_: ActivityNotFoundException) {
                 // Fall back to ACTION_OPEN_DOCUMENT when Photo Picker is absent on custom ROMs.
             } catch (_: Exception) {
                 if (pending === op) pending = null
-                result.error("image_picker", "无法打开照片选择器", null)
+                callback(Result.failure(FlutterError("image_picker", "无法打开照片选择器", null)))
                 return
             }
         }
@@ -229,33 +242,39 @@ class PersonalFileBridge(
                 }
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
+            @Suppress("DEPRECATION")
             activity.startActivityForResult(fallbackIntent, REQUEST_CODE_PICK_IMAGES)
         } catch (_: Exception) {
             if (pending === op) pending = null
-            result.error("image_picker", "无法打开图片选择器", null)
+            callback(Result.failure(FlutterError("image_picker", "无法打开图片选择器", null)))
         }
     }
 
-    private fun startPickAttachmentFile(result: MethodChannel.Result) {
+    override fun pickAttachmentFile(callback: (Result<ChannelAttachmentPayloadDto?>) -> Unit) {
         if (pending != null) {
-            result.error("file_busy", "附件操作正在进行", null)
+            callback(Result.failure(FlutterError("file_busy", "附件操作正在进行", null)))
             return
         }
-        val op = PendingOperation(result = result, generation = storageGeneration)
+        val op = PendingOperation(
+            onSuccess = { callback(Result.success(it as ChannelAttachmentPayloadDto?)) },
+            onFailure = { callback(Result.failure(it)) },
+            generation = storageGeneration,
+        )
         pending = op
         try {
             val intent = Intent(Intent.ACTION_OPEN_DOCUMENT)
                 .addCategory(Intent.CATEGORY_OPENABLE)
                 .setType("*/*")
                 .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            @Suppress("DEPRECATION")
             activity.startActivityForResult(intent, REQUEST_CODE_PICK_ATTACHMENT_FILE)
         } catch (_: Exception) {
             if (pending === op) pending = null
-            result.error("file_picker", "无法打开系统文件选择器", null)
+            callback(Result.failure(FlutterError("file_picker", "无法打开系统文件选择器", null)))
         }
     }
 
-    private fun openAttachment(relativePath: String?, mimeType: String?): String {
+    override fun openAttachment(relativePath: String, mimeType: String): String {
         val file = ManualAttachmentPathPolicy.resolveTargetFile(activity.filesDir, relativePath)
             ?: return "missing_file"
         if (!file.exists() || !file.isFile) return "missing_file"
@@ -290,16 +309,16 @@ class PersonalFileBridge(
         }
     }
 
-    private fun deleteAttachmentFilesAsync(
+    override fun deleteAttachmentFiles(
         relativePaths: List<String>,
-        result: MethodChannel.Result,
+        callback: (Result<Long>) -> Unit,
     ) {
         if (closed) {
-            result.error("file_closed", "附件操作已中止", null)
+            callback(Result.failure(FlutterError("file_closed", "附件操作已中止", null)))
             return
         }
         if (relativePaths.isEmpty()) {
-            result.success(0)
+            callback(Result.success(0L))
             return
         }
         val genSnapshot = storageGeneration
@@ -308,18 +327,22 @@ class PersonalFileBridge(
                 val deleted = deleteRelativePaths(relativePaths)
                 mainHandler.post {
                     if (!closed) {
-                        result.success(if (storageGeneration == genSnapshot) deleted else 0)
+                        callback(
+                            Result.success(
+                                if (storageGeneration == genSnapshot) deleted.toLong() else 0L,
+                            ),
+                        )
                     }
                 }
             }
         } catch (_: RejectedExecutionException) {
-            result.error("file_closed", "附件操作已中止", null)
+            callback(Result.failure(FlutterError("file_closed", "附件操作已中止", null)))
         }
     }
 
-    private fun deleteAllAttachmentsAsync(result: MethodChannel.Result) {
+    override fun deleteAllAttachments(callback: (Result<Boolean>) -> Unit) {
         if (closed) {
-            result.error("file_closed", "附件操作已中止", null)
+            callback(Result.failure(FlutterError("file_closed", "附件操作已中止", null)))
             return
         }
         storageGeneration++
@@ -332,12 +355,12 @@ class PersonalFileBridge(
                 val ok = deletedMain && deletedTemp
                 mainHandler.post {
                     if (!closed) {
-                        result.success(ok)
+                        callback(Result.success(ok))
                     }
                 }
             }
         } catch (_: RejectedExecutionException) {
-            result.error("file_closed", "附件操作已中止", null)
+            callback(Result.failure(FlutterError("file_closed", "附件操作已中止", null)))
         }
     }
 
@@ -353,28 +376,6 @@ class PersonalFileBridge(
         return deleted
     }
 
-    private fun releaseAll(): Boolean {
-        val resolver = activity.contentResolver
-        val permissions = try {
-            resolver.persistedUriPermissions.toList()
-        } catch (error: Exception) {
-            Log.w(TAG, "uri_grant_query_failed:${error.javaClass.simpleName}")
-            return false
-        }
-        for (permission in permissions) {
-            var flags = 0
-            if (permission.isReadPermission) flags = flags or Intent.FLAG_GRANT_READ_URI_PERMISSION
-            if (permission.isWritePermission) flags = flags or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
-            if (flags == 0) continue
-            try {
-                resolver.releasePersistableUriPermission(permission.uri, flags)
-            } catch (error: Exception) {
-                Log.w(TAG, "uri_grant_release_failed:${error.javaClass.simpleName}")
-            }
-        }
-        return true
-    }
-
     fun onActivityResult(code: Int, status: Int, data: Intent?): Boolean {
         if (code != REQUEST_CODE_LEGACY_PICK &&
             code != REQUEST_CODE_CAPTURE_PHOTO &&
@@ -388,7 +389,7 @@ class PersonalFileBridge(
         when (code) {
             REQUEST_CODE_LEGACY_PICK -> {
                 pending = null
-                handleLegacyPickResult(op.result, status, data)
+                handleLegacyPickResult(op, status, data)
             }
             REQUEST_CODE_CAPTURE_PHOTO -> handleCapturePhotoResult(op, status)
             REQUEST_CODE_PICK_IMAGES -> handlePickImagesResult(op, status, data)
@@ -398,17 +399,17 @@ class PersonalFileBridge(
     }
 
     private fun handleLegacyPickResult(
-        result: MethodChannel.Result,
+        op: PendingOperation,
         status: Int,
         data: Intent?,
     ) {
         if (status != Activity.RESULT_OK) {
-            result.success(null)
+            op.onSuccess(null)
             return
         }
         val uri = data?.data
         if (uri == null || uri.scheme != "content" || uri.authority.isNullOrBlank()) {
-            result.error("file_invalid", "文件无法关联", null)
+            op.onFailure(FlutterError("file_invalid", "文件无法关联", null))
             return
         }
         try {
@@ -429,11 +430,13 @@ class PersonalFileBridge(
                     name = cursor.getString(0)?.take(200)?.takeIf { it.isNotBlank() } ?: name
                 }
             }
-            result.success(mapOf("label" to name, "url" to uri.toString()))
+            op.onSuccess(PersonalFilePickDto(label = name, url = uri.toString()))
         } catch (_: Exception) {
             // Some document providers return a URI without a persistable grant.
             // Do not save a reference that will silently stop working on restart.
-            result.error("file_access", "无法保留文件授权，请从内部存储重新选择本机文件", null)
+            op.onFailure(
+                FlutterError("file_access", "无法保留文件授权，请从内部存储重新选择本机文件", null),
+            )
         }
     }
 
@@ -446,7 +449,7 @@ class PersonalFileBridge(
             tempFile?.delete()
             op.captureFile = null
             if (pending === op) pending = null
-            op.result.success(null)
+            op.onSuccess(null)
             return
         }
         try {
@@ -456,12 +459,14 @@ class PersonalFileBridge(
                     if (closed || op.generation != storageGeneration ||
                         !tempFile.exists() || tempFile.length() <= 0L
                     ) {
-                        finishOperation(op) { res -> res.success(null) }
+                        finishOperation(op) { it.onSuccess(null) }
                         return@execute
                     }
                     if (!ManualAttachmentPathPolicy.isAllowedSize(tempFile.length())) {
-                        finishOperation(op) { res ->
-                            res.error("file_too_large", "照片超过 20 MB 上限，无法添加", null)
+                        finishOperation(op) {
+                            it.onFailure(
+                                FlutterError("file_too_large", "照片超过 20 MB 上限，无法添加", null),
+                            )
                         }
                         return@execute
                     }
@@ -476,30 +481,30 @@ class PersonalFileBridge(
                     }
                     if (closed || op.generation != storageGeneration) {
                         dest.delete()
-                        finishOperation(op) { res -> res.success(null) }
+                        finishOperation(op) { it.onSuccess(null) }
                         return@execute
                     }
-                    val payload = mapOf(
-                        "id" to id,
-                        "kind" to "image",
-                        "name" to "拍照_$id.jpg",
-                        "relativePath" to relativePath,
-                        "mimeType" to "image/jpeg",
-                        "sizeBytes" to written,
-                        "addedAtMs" to System.currentTimeMillis(),
+                    val payload = ChannelAttachmentPayloadDto(
+                        id = id,
+                        kind = "image",
+                        name = "拍照_$id.jpg",
+                        relativePath = relativePath,
+                        mimeType = "image/jpeg",
+                        sizeBytes = written,
+                        addedAtMs = System.currentTimeMillis(),
                     )
-                    finishOperation(op, listOf(relativePath)) { res ->
-                        res.success(payload)
-                    }
+                    finishOperation(op, listOf(relativePath)) { it.onSuccess(payload) }
                 } catch (_: FileTooLargeException) {
                     copiedPath?.let { deleteRelativePaths(listOf(it)) }
-                    finishOperation(op) { res ->
-                        res.error("file_too_large", "照片超过 20 MB 上限，无法添加", null)
+                    finishOperation(op) {
+                        it.onFailure(
+                            FlutterError("file_too_large", "照片超过 20 MB 上限，无法添加", null),
+                        )
                     }
                 } catch (_: Exception) {
                     copiedPath?.let { deleteRelativePaths(listOf(it)) }
-                    finishOperation(op) { res ->
-                        res.error("capture_failed", "照片保存失败，请重试", null)
+                    finishOperation(op) {
+                        it.onFailure(FlutterError("capture_failed", "照片保存失败，请重试", null))
                     }
                 } finally {
                     tempFile.delete()
@@ -509,7 +514,7 @@ class PersonalFileBridge(
             tempFile.delete()
             if (pending === op) {
                 pending = null
-                op.result.error("file_closed", "文件选择已中止", null)
+                op.onFailure(FlutterError("file_closed", "文件选择已中止", null))
             }
         }
     }
@@ -521,27 +526,27 @@ class PersonalFileBridge(
     ) {
         if (status != Activity.RESULT_OK || data == null) {
             if (pending === op) pending = null
-            op.result.success(null)
+            op.onSuccess(null)
             return
         }
         val uris = extractUris(data, op.maxPickImages)
         if (uris.isEmpty()) {
             if (pending === op) pending = null
-            op.result.success(null)
+            op.onSuccess(null)
             return
         }
         try {
             ioExecutor.execute {
-                val items = mutableListOf<Map<String, Any>>()
+                val items = mutableListOf<ChannelAttachmentPayloadDto>()
                 val createdPaths = mutableListOf<String>()
-                var skippedTooLarge = 0
-                var skippedFailed = 0
+                var skippedTooLarge = 0L
+                var skippedFailed = 0L
                 for (uri in uris) {
                     if (closed || op.generation != storageGeneration) break
                     try {
                         val payload = copyContentUriIntoPrivateDir(uri, isImage = true)
                         items.add(payload)
-                        (payload["relativePath"] as? String)?.let(createdPaths::add)
+                        createdPaths.add(payload.relativePath)
                     } catch (_: FileTooLargeException) {
                         skippedTooLarge++
                     } catch (_: Exception) {
@@ -550,15 +555,15 @@ class PersonalFileBridge(
                 }
                 if (closed || op.generation != storageGeneration) {
                     deleteRelativePaths(createdPaths)
-                    finishOperation(op) { res -> res.success(null) }
+                    finishOperation(op) { it.onSuccess(null) }
                     return@execute
                 }
-                finishOperation(op, createdPaths) { res ->
-                    res.success(
-                        mapOf(
-                            "items" to items,
-                            "skippedTooLarge" to skippedTooLarge,
-                            "skippedFailed" to skippedFailed,
+                finishOperation(op, createdPaths) {
+                    it.onSuccess(
+                        PickedImagesPayloadDto(
+                            items = items,
+                            skippedTooLarge = skippedTooLarge,
+                            skippedFailed = skippedFailed,
                         ),
                     )
                 }
@@ -566,7 +571,7 @@ class PersonalFileBridge(
         } catch (_: RejectedExecutionException) {
             if (pending === op) {
                 pending = null
-                op.result.error("file_closed", "文件选择已中止", null)
+                op.onFailure(FlutterError("file_closed", "文件选择已中止", null))
             }
         }
     }
@@ -578,45 +583,48 @@ class PersonalFileBridge(
     ) {
         if (status != Activity.RESULT_OK || data == null) {
             if (pending === op) pending = null
-            op.result.success(null)
+            op.onSuccess(null)
             return
         }
         val uri = data.data
         if (uri == null || uri.scheme != "content" || uri.authority.isNullOrBlank()) {
             if (pending === op) pending = null
-            op.result.error("file_invalid", "无法读取所选文件", null)
+            op.onFailure(FlutterError("file_invalid", "无法读取所选文件", null))
             return
         }
         try {
             ioExecutor.execute {
                 try {
                     if (closed || op.generation != storageGeneration) {
-                        finishOperation(op) { res -> res.success(null) }
+                        finishOperation(op) { it.onSuccess(null) }
                         return@execute
                     }
                     val payload = copyContentUriIntoPrivateDir(uri, isImage = false)
-                    val rel = payload["relativePath"] as? String
+                    val rel = payload.relativePath
                     if (closed || op.generation != storageGeneration) {
-                        if (rel != null) deleteRelativePaths(listOf(rel))
-                        finishOperation(op) { res -> res.success(null) }
+                        deleteRelativePaths(listOf(rel))
+                        finishOperation(op) { it.onSuccess(null) }
                         return@execute
                     }
-                    val created = if (rel == null) emptyList() else listOf(rel)
-                    finishOperation(op, created) { res -> res.success(payload) }
+                    finishOperation(op, listOf(rel)) { it.onSuccess(payload) }
                 } catch (_: FileTooLargeException) {
-                    finishOperation(op) { res ->
-                        res.error("file_too_large", "单个文件不能超过 20 MB", null)
+                    finishOperation(op) {
+                        it.onFailure(
+                            FlutterError("file_too_large", "单个文件不能超过 20 MB", null),
+                        )
                     }
                 } catch (_: Exception) {
-                    finishOperation(op) { res ->
-                        res.error("file_copy_failed", "无法复制文件，请重新选择", null)
+                    finishOperation(op) {
+                        it.onFailure(
+                            FlutterError("file_copy_failed", "无法复制文件，请重新选择", null),
+                        )
                     }
                 }
             }
         } catch (_: RejectedExecutionException) {
             if (pending === op) {
                 pending = null
-                op.result.error("file_closed", "文件选择已中止", null)
+                op.onFailure(FlutterError("file_closed", "文件选择已中止", null))
             }
         }
     }
@@ -645,7 +653,7 @@ class PersonalFileBridge(
     private fun copyContentUriIntoPrivateDir(
         uri: Uri,
         isImage: Boolean,
-    ): Map<String, Any> {
+    ): ChannelAttachmentPayloadDto {
         val resolver = activity.contentResolver
         var rawName: String? = null
         var reportedSize: Long? = null
@@ -701,14 +709,14 @@ class PersonalFileBridge(
                 copyStreamBounded(input, dest, ManualAttachmentPathPolicy.MAX_FILE_BYTES)
             } ?: throw IllegalStateException("Cannot open input stream")
             succeeded = true
-            return mapOf(
-                "id" to id,
-                "kind" to if (isImage) "image" else "file",
-                "name" to displayName,
-                "relativePath" to relativePath,
-                "mimeType" to mimeType,
-                "sizeBytes" to written,
-                "addedAtMs" to System.currentTimeMillis(),
+            return ChannelAttachmentPayloadDto(
+                id = id,
+                kind = if (isImage) "image" else "file",
+                name = displayName,
+                relativePath = relativePath,
+                mimeType = mimeType,
+                sizeBytes = written,
+                addedAtMs = System.currentTimeMillis(),
             )
         } finally {
             if (!succeeded) {
@@ -754,7 +762,7 @@ class PersonalFileBridge(
     private fun finishOperation(
         op: PendingOperation,
         createdPaths: List<String> = emptyList(),
-        deliver: (MethodChannel.Result) -> Unit,
+        deliver: (PendingOperation) -> Unit,
     ) {
         mainHandler.post {
             if (closed || pending !== op) {
@@ -765,22 +773,22 @@ class PersonalFileBridge(
             op.captureFile = null
             if (op.generation != storageGeneration) {
                 deleteRelativePaths(createdPaths)
-                op.result.success(null)
+                op.onSuccess(null)
                 return@post
             }
-            deliver(op.result)
+            deliver(op)
         }
     }
 
     fun close() {
         closed = true
-        channel.setMethodCallHandler(null)
-        attachmentChannel.setMethodCallHandler(null)
+        PersonalFilesHostApi.setUp(messenger, null)
+        ManualAttachmentsHostApi.setUp(messenger, null)
         val op = pending
         pending = null
         op?.captureFile?.delete()
         op?.captureFile = null
-        op?.result?.error("file_closed", "文件选择已中止", null)
+        op?.onFailure?.invoke(FlutterError("file_closed", "文件选择已中止", null))
         // Let the single worker finish its finally block so temp/aborted files always delete.
         ioExecutor.shutdown()
     }

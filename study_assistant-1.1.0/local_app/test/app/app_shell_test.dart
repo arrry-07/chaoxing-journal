@@ -8,7 +8,6 @@ import 'package:study_assistant_mobile/src/app/app_shell.dart';
 import 'package:study_assistant_mobile/src/app/journal.dart';
 import 'package:study_assistant_mobile/src/features/widgets/journal_floating_nav_bar.dart';
 import 'package:study_assistant_mobile/src/features/widgets/journal_picker_sheet.dart';
-import 'package:study_assistant_mobile/src/services/assignment_store.dart';
 import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
 import '../support/core_test_fakes.dart' as f;
 
@@ -22,7 +21,7 @@ void main() {
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.reset);
       TestStorageSeeder.empty();
-      final store = JournalTestHarness.createStore(
+      final store = JournalTestHarness.createControllers(
         sessionStore: _MemorySessionStore(),
         notificationService: FakeNotificationService(),
         widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -33,7 +32,7 @@ void main() {
         routes: [
           ShellRoute(
             builder: (context, state, child) =>
-                AppShell(assignmentStore: store, child: child),
+                AppShell(scope: store, child: child),
             routes: [
               GoRoute(
                 path: '/assignments',
@@ -62,9 +61,12 @@ void main() {
       addTearDown(router.dispose);
 
       await tester.pumpWidget(
-        MaterialApp.router(
-          theme: StudyAssistantTheme.light,
-          routerConfig: router,
+        JournalScope(
+          data: store,
+          child: MaterialApp.router(
+            theme: StudyAssistantTheme.light,
+            routerConfig: router,
+          ),
         ),
       );
 
@@ -124,7 +126,7 @@ void main() {
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.reset);
       TestStorageSeeder.empty();
-      final store = JournalTestHarness.createStore(
+      final store = JournalTestHarness.createControllers(
         sessionStore: _MemorySessionStore(),
         notificationService: FakeNotificationService(),
         widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -132,11 +134,14 @@ void main() {
       addTearDown(store.dispose);
       final router = GoRouter(
         initialLocation: '/profile',
-        refreshListenable: store,
+        refreshListenable: Listenable.merge([
+          store.session.authListenable,
+          store.display.displayListenable,
+        ]),
         routes: [
           ShellRoute(
             builder: (context, state, child) =>
-                AppShell(assignmentStore: store, child: child),
+                AppShell(scope: store, child: child),
             routes: [
               GoRoute(
                 path: '/assignments',
@@ -165,9 +170,12 @@ void main() {
       addTearDown(router.dispose);
 
       await tester.pumpWidget(
-        MaterialApp.router(
-          theme: StudyAssistantTheme.light,
-          routerConfig: router,
+        JournalScope(
+          data: store,
+          child: MaterialApp.router(
+            theme: StudyAssistantTheme.light,
+            routerConfig: router,
+          ),
         ),
       );
       await tester.pumpAndSettle();
@@ -178,8 +186,8 @@ void main() {
       expect(find.text('我的课程二级页'), findsOneWidget);
       expect(find.byType(JournalFloatingNavBar), findsNothing);
 
-      await store.saveDisplay(
-        store.display.copyWith(compact: !store.display.compact),
+      await store.display.saveDisplay(
+        store.display.display.copyWith(compact: !store.display.display.compact),
       );
       await tester.pumpAndSettle();
       expect(find.text('我的课程二级页'), findsOneWidget);
@@ -329,7 +337,7 @@ void main() {
         var now = DateTime.utc(2026, 11, 23, 2, 0, 0);
         var exitCalls = 0;
         final session = f.Session();
-        final store = _ShellTestStore(sessionStore: session);
+        final store = _makeShellTestScope(sessionStore: session);
         await store.restoreSession();
         addTearDown(store.dispose);
 
@@ -348,7 +356,7 @@ void main() {
             ShellRoute(
               observers: [shellObserver],
               builder: (context, state, child) => AppShell(
-                assignmentStore: store,
+                scope: store.scope,
                 clock: () => now,
                 onExitApp: () async => exitCalls++,
                 overlayResetListenable: overlaySignal,
@@ -414,9 +422,12 @@ void main() {
         addTearDown(router.dispose);
 
         await tester.pumpWidget(
-          MaterialApp.router(
-            theme: StudyAssistantTheme.light,
-            routerConfig: router,
+          JournalScope(
+            data: store.scope,
+            child: MaterialApp.router(
+              theme: StudyAssistantTheme.light,
+              routerConfig: router,
+            ),
           ),
         );
         await tester.pumpAndSettle();
@@ -549,7 +560,7 @@ void main() {
         addTearDown(tester.view.reset);
         TestStorageSeeder.autoSyncDisabled();
         final session = f.Session();
-        final store = _ShellTestStore(sessionStore: session);
+        final store = _makeShellTestScope(sessionStore: session);
         await store.restoreSession();
         addTearDown(store.dispose);
 
@@ -558,7 +569,7 @@ void main() {
           routes: [
             ShellRoute(
               builder: (context, state, child) =>
-                  AppShell(assignmentStore: store, child: child),
+                  AppShell(scope: store.scope, child: child),
               routes: [
                 GoRoute(
                   path: '/assignments',
@@ -575,9 +586,12 @@ void main() {
         addTearDown(router.dispose);
 
         await tester.pumpWidget(
-          MaterialApp.router(
-            theme: StudyAssistantTheme.light,
-            routerConfig: router,
+          JournalScope(
+            data: store.scope,
+            child: MaterialApp.router(
+              theme: StudyAssistantTheme.light,
+              routerConfig: router,
+            ),
           ),
         );
         await tester.pumpAndSettle();
@@ -620,7 +634,7 @@ void main() {
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.reset);
       TestStorageSeeder.empty();
-      final store = JournalTestHarness.createStore(
+      final store = JournalTestHarness.createControllers(
         sessionStore: _MemorySessionStore(),
         notificationService: FakeNotificationService(),
         widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -633,7 +647,7 @@ void main() {
         routes: [
           ShellRoute(
             builder: (context, state, child) =>
-                AppShell(assignmentStore: store, child: child),
+                AppShell(scope: store, child: child),
             routes: [
               GoRoute(
                 path: '/assignments',
@@ -661,9 +675,12 @@ void main() {
       addTearDown(router.dispose);
 
       await tester.pumpWidget(
-        MaterialApp.router(
-          theme: StudyAssistantTheme.light,
-          routerConfig: router,
+        JournalScope(
+          data: store,
+          child: MaterialApp.router(
+            theme: StudyAssistantTheme.light,
+            routerConfig: router,
+          ),
         ),
       );
       await tester.pumpAndSettle();
@@ -703,14 +720,14 @@ void main() {
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.reset);
 
-      final store = _ShellTestStore(sessionStore: _MemorySessionStore());
+      final store = _makeShellTestScope(sessionStore: _MemorySessionStore());
       addTearDown(store.dispose);
       final router = GoRouter(
         initialLocation: '/assignments',
         routes: [
           ShellRoute(
             builder: (_, __, child) =>
-                AppShell(assignmentStore: store, child: child),
+                AppShell(scope: store.scope, child: child),
             routes: [
               GoRoute(
                 path: '/assignments',
@@ -729,15 +746,18 @@ void main() {
       addTearDown(router.dispose);
 
       await tester.pumpWidget(
-        MaterialApp.router(
-          theme: StudyAssistantTheme.light,
-          builder: (context, child) => MediaQuery(
-            data: MediaQuery.of(
-              context,
-            ).copyWith(textScaler: const TextScaler.linear(1.3)),
-            child: child!,
+        JournalScope(
+          data: store.scope,
+          child: MaterialApp.router(
+            theme: StudyAssistantTheme.light,
+            builder: (context, child) => MediaQuery(
+              data: MediaQuery.of(
+                context,
+              ).copyWith(textScaler: const TextScaler.linear(1.3)),
+              child: child!,
+            ),
+            routerConfig: router,
           ),
-          routerConfig: router,
         ),
       );
       await tester.pumpAndSettle();
@@ -763,16 +783,36 @@ void main() {
   );
 }
 
-class _ShellTestStore extends AssignmentStore {
-  _ShellTestStore({required super.sessionStore})
-    : super(
-        notificationService: f.Notifications(),
-        widgetSnapshotService: f.WidgetService(),
-        chaoxingClient: f.Client(),
-      );
+class _NoAutoSyncFeed extends DelegatingSyncStatusFeed {
+  _NoAutoSyncFeed(super.base);
 
   @override
   Future<bool> runDueAutoSync({DateTime? now}) async => false;
 }
+
+class _ShellTestHandle {
+  _ShellTestHandle(this.controllers)
+    : scope = TestJournalScope.fromControllers(
+        controllers,
+        sync: _NoAutoSyncFeed.new,
+      );
+
+  final JournalControllers controllers;
+  final TestJournalScope scope;
+
+  Future<void> restoreSession() => controllers.restoreSession();
+  void dispose() => controllers.dispose();
+}
+
+_ShellTestHandle _makeShellTestScope({
+  required SecureSessionStore sessionStore,
+}) => _ShellTestHandle(
+  JournalTestHarness.createControllers(
+    sessionStore: sessionStore,
+    notificationService: f.Notifications(),
+    widgetSnapshotService: f.WidgetService(),
+    chaoxingClient: f.Client(),
+  ),
+);
 
 class _MemorySessionStore extends SecureSessionStore {}

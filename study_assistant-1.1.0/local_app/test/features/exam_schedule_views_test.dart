@@ -1,11 +1,11 @@
 import 'package:flutter/material.dart';
+import '../support/test_assembler.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:study_assistant_mobile/src/features/assignment_detail_screen.dart';
 import 'package:study_assistant_mobile/src/features/widgets/journal_grouped_card.dart';
 import 'package:study_assistant_mobile/src/features/widgets/assignment_card.dart';
 import 'package:journal_core/journal_core.dart';
-import 'package:study_assistant_mobile/src/services/assignment_store.dart';
 import 'package:study_assistant_mobile/src/services/local_notification_service.dart';
 import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
 import 'package:study_assistant_mobile/src/services/widget_snapshot_service.dart';
@@ -42,13 +42,22 @@ Assignment _exam({
   ),
 );
 
-class _Store extends AssignmentStore {
+class _Store extends TestJournalScope {
   _Store(this.records)
-    : super(
+    : super.create(
         sessionStore: SecureSessionStore(),
         notificationService: LocalNotificationService(),
         widgetSnapshotService: WidgetSnapshotService(),
-      );
+      ) {
+    bindOverrides(
+      home: _ScheduleHomeView(controllers!.home, this),
+      courses: _ScheduleCoursesView(controllers!.courses, this),
+      sync: _ScheduleSyncView(controllers!.sync, this),
+      notebook: _ScheduleNotebookView(controllers!.notebook, this),
+      reminders: _ScheduleRemindersView(controllers!.reminders, this),
+      session: _ScheduleSessionView(controllers!.session, this),
+    );
+  }
   final List<Assignment> records;
   final hidden = <String>[];
   final persistedHidden = <String>{};
@@ -56,10 +65,8 @@ class _Store extends AssignmentStore {
   int reloads = 0;
   bool failBatch = false, throwBatch = false, switchAccount = false;
   int epoch = 0;
-  @override
-  int get accountEpoch => epoch;
-  @override
-  CourseworkGroup? courseworkGroupFor(String assignmentId) {
+
+  CourseworkGroup? groupFor(String assignmentId) {
     for (final group in AssignmentGrouping.group(
       records,
       hiddenIds: persistedHidden,
@@ -71,17 +78,13 @@ class _Store extends AssignmentStore {
     return null;
   }
 
-  @override
-  List<Assignment> get courseAssignments =>
+  List<Assignment> get visibleRecords =>
       records.where((a) => !persistedHidden.contains(a.id)).toList();
-  @override
-  Assignment? findAssignment(String id) =>
-      courseAssignments.where((a) => a.id == id).firstOrNull;
-  @override
-  Future<bool> setAssignmentsHidden(
-    Iterable<String> assignmentIds,
-    bool value,
-  ) async {
+
+  Assignment? lookup(String id) =>
+      visibleRecords.where((a) => a.id == id).firstOrNull;
+
+  Future<bool> applyHidden(Iterable<String> assignmentIds, bool value) async {
     final ids = List<String>.unmodifiable(assignmentIds);
     batches.add(ids);
     if (switchAccount) {
@@ -97,20 +100,94 @@ class _Store extends AssignmentStore {
       hidden.removeWhere(ids.contains);
       persistedHidden.removeAll(ids);
     }
-    // Simulate one serialized journal write + reload for the whole group.
     reloads++;
-    notifyListeners();
+    publishForTest();
     return true;
   }
 }
 
+class _ScheduleHomeView extends DelegatingHomeCourseworkFeed {
+  _ScheduleHomeView(super.base, this._owner) : super(pulse: _owner.pulse);
+  final _Store _owner;
+
+  @override
+  int get accountEpoch => _owner.epoch;
+  @override
+  CourseworkGroup? courseworkGroupFor(String assignmentId) =>
+      _owner.groupFor(assignmentId);
+  @override
+  List<Assignment> get courseAssignments => _owner.visibleRecords;
+  @override
+  Assignment? findAssignment(String assignmentId) =>
+      _owner.lookup(assignmentId);
+  @override
+  Future<bool> setAssignmentsHidden(
+    Iterable<String> assignmentIds,
+    bool hidden,
+  ) => _owner.applyHidden(assignmentIds, hidden);
+}
+
+class _ScheduleCoursesView extends DelegatingCourseCatalogActions {
+  _ScheduleCoursesView(super.base, this._owner) : super(pulse: _owner.pulse);
+  final _Store _owner;
+
+  @override
+  int get accountEpoch => _owner.epoch;
+  @override
+  List<Assignment> get courseAssignments => _owner.visibleRecords;
+}
+
+class _ScheduleSyncView extends DelegatingSyncStatusFeed {
+  _ScheduleSyncView(super.base, this._owner) : super(pulse: _owner.pulse);
+  final _Store _owner;
+
+  @override
+  int get accountEpoch => _owner.epoch;
+  @override
+  Assignment? findAssignment(String assignmentId) =>
+      _owner.lookup(assignmentId);
+}
+
+class _ScheduleNotebookView extends DelegatingManualNotebookActions {
+  _ScheduleNotebookView(super.base, this._owner) : super(pulse: _owner.pulse);
+  final _Store _owner;
+
+  @override
+  int get accountEpoch => _owner.epoch;
+  @override
+  CourseworkGroup? courseworkGroupFor(String assignmentId) =>
+      _owner.groupFor(assignmentId);
+  @override
+  Assignment? findAssignment(String assignmentId) =>
+      _owner.lookup(assignmentId);
+}
+
+class _ScheduleRemindersView extends DelegatingReminderSettingsActions {
+  _ScheduleRemindersView(super.base, this._owner) : super(pulse: _owner.pulse);
+  final _Store _owner;
+
+  @override
+  int get accountEpoch => _owner.epoch;
+  @override
+  CourseworkGroup? courseworkGroupFor(String assignmentId) =>
+      _owner.groupFor(assignmentId);
+}
+
+class _ScheduleSessionView extends DelegatingSessionAuthActions {
+  _ScheduleSessionView(super.base, this._owner) : super(pulse: _owner.pulse);
+  final _Store _owner;
+
+  @override
+  int get accountEpoch => _owner.epoch;
+}
+
 Future<void> _detail(WidgetTester t, _Store store) async {
   await t.pumpWidget(
-    MaterialApp(
-      home: Scaffold(
-        body: AssignmentDetailScreen(
-          store: store,
-          assignmentId: store.records.first.id,
+    JournalScope(
+      data: store,
+      child: MaterialApp(
+        home: Scaffold(
+          body: AssignmentDetailScreen(assignmentId: store.records.first.id),
         ),
       ),
     ),
@@ -216,9 +293,8 @@ void main() {
         routes: [
           GoRoute(
             path: '/detail',
-            builder: (_, __) => Scaffold(
-              body: AssignmentDetailScreen(store: store, assignmentId: a.id),
-            ),
+            builder: (_, __) =>
+                Scaffold(body: AssignmentDetailScreen(assignmentId: a.id)),
           ),
           GoRoute(
             path: '/assignments',
@@ -227,7 +303,12 @@ void main() {
         ],
       );
       addTearDown(router.dispose);
-      await t.pumpWidget(MaterialApp.router(routerConfig: router));
+      await t.pumpWidget(
+        JournalScope(
+          data: store,
+          child: MaterialApp.router(routerConfig: router),
+        ),
+      );
       await t.pumpAndSettle();
       final hide = find.byKey(const ValueKey('assignment-detail-hide'));
       // ListView builds offscreen children lazily. Build the action by scrolling
@@ -249,7 +330,7 @@ void main() {
       await t.pumpAndSettle();
       if (mode == 'false' || mode == 'throw') {
         expect(
-          store.findAssignment(a.id),
+          store.home.findAssignment(a.id),
           same(a),
           reason:
               'Partial archive must retain the detail representative for retry',
@@ -266,8 +347,8 @@ void main() {
       );
       if (mode != 'success') {
         expect(find.textContaining('隐藏失败'), findsOneWidget);
-        expect(store.findAssignment(a.id), same(a));
-        expect(store.findAssignment(n.id), same(n));
+        expect(store.home.findAssignment(a.id), same(a));
+        expect(store.home.findAssignment(n.id), same(n));
         expect(store.reloads, 0);
         expect(find.textContaining('尚未在当前账号的本机记录中找到'), findsNothing);
         await Scrollable.ensureVisible(t.element(hide), alignment: 0.5);
@@ -284,15 +365,15 @@ void main() {
           await t.pumpAndSettle();
           expect(store.batches, [expectedSources, expectedSources]);
           expect(store.hidden, expectedSources);
-          expect(store.findAssignment(a.id), isNull);
-          expect(store.findAssignment(second.id), isNull);
-          expect(store.findAssignment(other.id), same(other));
+          expect(store.home.findAssignment(a.id), isNull);
+          expect(store.home.findAssignment(second.id), isNull);
+          expect(store.home.findAssignment(other.id), same(other));
           expect(store.reloads, 1);
           expect(find.text('返回列表成功'), findsOneWidget);
         }
       } else {
-        expect(store.findAssignment(a.id), isNull);
-        expect(store.findAssignment(other.id), same(other));
+        expect(store.home.findAssignment(a.id), isNull);
+        expect(store.home.findAssignment(other.id), same(other));
         expect(store.reloads, 1);
       }
       expect(store.records.map((r) => r.status), everyElement('pending'));

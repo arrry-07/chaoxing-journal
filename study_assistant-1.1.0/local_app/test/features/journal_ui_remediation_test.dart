@@ -1,4 +1,5 @@
 import 'package:journal_core/journal_core.dart';
+import 'package:journal_data/journal_data.dart';
 import 'dart:io';
 import 'dart:ui' as ui;
 
@@ -13,8 +14,8 @@ import 'package:study_assistant_mobile/src/features/login_screen.dart';
 import 'package:study_assistant_mobile/src/features/profile_screen.dart';
 import 'package:study_assistant_mobile/src/features/reminder_settings_screen.dart';
 import 'package:study_assistant_mobile/src/features/sync_status_screen.dart';
-import 'package:study_assistant_mobile/src/services/assignment_store.dart';
-import 'package:study_assistant_mobile/src/services/reminder_rule_store.dart';
+import 'package:study_assistant_mobile/src/local/local_assignment_repository.dart';
+import 'package:study_assistant_mobile/src/local/shared_prefs_reminder_settings_direct_writes_repository.dart';
 import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
 import '../support/test_assembler.dart';
 
@@ -27,7 +28,12 @@ void main() {
     final s = _store();
     addTearDown(s.dispose);
     final semantics = t.ensureSemantics();
-    await t.pumpWidget(MaterialApp(home: LoginScreen(store: s)));
+    await t.pumpWidget(
+      JournalScope(
+        data: s,
+        child: MaterialApp(home: LoginScreen()),
+      ),
+    );
     await t.enterText(find.byType(TextField).first, 'synthetic-student');
     await t.enterText(find.byType(TextField).last, 'synthetic-password');
     await t.pump();
@@ -64,7 +70,12 @@ void main() {
     (t) async {
       final s = _store();
       addTearDown(s.dispose);
-      await t.pumpWidget(MaterialApp(home: LoginScreen(store: s)));
+      await t.pumpWidget(
+        JournalScope(
+          data: s,
+          child: MaterialApp(home: LoginScreen()),
+        ),
+      );
       await t.enterText(find.byType(TextField).first, 'synthetic-student');
       await t.enterText(find.byType(TextField).last, 'synthetic-password');
       for (final agreement in [('《服务协议》', '服务协议'), ('《隐私协议》', '隐私协议')]) {
@@ -113,11 +124,13 @@ void main() {
   ) async {
     final s = _store();
     addTearDown(s.dispose);
-    await s.repository.mergeAndSave([_assignment]);
+    await (s.accountSessionRepository as LocalAssignmentRepository)
+        .mergeAndSave([_assignment]);
     await s.restoreSession();
     await t.pumpWidget(
-      MaterialApp(
-        home: Scaffold(body: ProfileScreen(store: s)),
+      JournalScope(
+        data: s,
+        child: MaterialApp(home: Scaffold(body: ProfileScreen())),
       ),
     );
     await t.scrollUntilVisible(find.text('退出登录并清理本机记录'), 400);
@@ -129,8 +142,14 @@ void main() {
     expect(find.textContaining('提醒与摘要设置'), findsWidgets);
     await t.tap(find.text('取消'));
     await t.pumpAndSettle();
-    expect(s.isAuthenticated, isTrue);
-    expect((await s.repository.loadJournal()).single.id, _assignment.id);
+    expect(s.session.isAuthenticated, isTrue);
+    expect(
+      (await (s.accountSessionRepository as LocalAssignmentRepository)
+              .loadJournal())
+          .single
+          .id,
+      _assignment.id,
+    );
   });
 
   testWidgets('failed logout stays signed in and gives retry feedback', (
@@ -140,8 +159,9 @@ void main() {
     addTearDown(s.dispose);
     await s.restoreSession();
     await t.pumpWidget(
-      MaterialApp(
-        home: Scaffold(body: ProfileScreen(store: s)),
+      JournalScope(
+        data: s,
+        child: MaterialApp(home: Scaffold(body: ProfileScreen())),
       ),
     );
     await t.scrollUntilVisible(find.text('退出登录并清理本机记录'), 400);
@@ -151,7 +171,7 @@ void main() {
     expect(find.byType(AlertDialog), findsOneWidget);
     await t.tap(find.text('确认退出并清理'));
     await t.pumpAndSettle();
-    expect(s.isAuthenticated, isTrue);
+    expect(s.session.isAuthenticated, isTrue);
     expect(find.textContaining('退出未完成'), findsOneWidget);
     expect(find.text('退出登录并清理本机记录'), findsOneWidget);
   });
@@ -159,12 +179,17 @@ void main() {
   testWidgets('failed reminder save preserves selection and allows retry', (
     t,
   ) async {
-    final s = _store(rules: _FailOnceRuleStore());
+    final repo = LocalAssignmentRepository();
+    final s = _store(
+      repository: repo,
+      reminderSettingsDirectWrites: _FailOnceRuleStore(repository: repo),
+    );
     addTearDown(s.dispose);
     await s.restoreSession();
     await t.pumpWidget(
-      MaterialApp(
-        home: Scaffold(body: ReminderSettingsScreen(assignmentStore: s)),
+      JournalScope(
+        data: s,
+        child: MaterialApp(home: Scaffold(body: ReminderSettingsScreen())),
       ),
     );
     await t.pumpAndSettle();
@@ -180,14 +205,14 @@ void main() {
     await t.pumpAndSettle();
     expect(t.takeException(), isNull);
     expect(find.textContaining('保存失败'), findsOneWidget);
-    expect(s.reminderOffsetsMinutes, isNot(contains(45)));
+    expect(s.reminders.reminderOffsetsMinutes, isNot(contains(45)));
     expect(find.text('提前 45 分钟'), findsNothing);
     await t.pump(const Duration(seconds: 5));
     await t.pumpAndSettle();
     await t.enterText(find.byType(TextField).last, '45');
     await t.tap(find.text('添加'));
     await t.pumpAndSettle();
-    expect(s.reminderOffsetsMinutes, contains(45));
+    expect(s.reminders.reminderOffsetsMinutes, contains(45));
     expect(find.text('提前 45 分钟'), findsOneWidget);
     expect(find.text('提醒时间已保存，作业通知已更新'), findsOneWidget);
   });
@@ -200,15 +225,16 @@ void main() {
       addTearDown(s.dispose);
       await s.restoreSession();
       await t.pumpWidget(
-        MaterialApp(
-          home: Scaffold(body: SyncStatusScreen(store: s)),
+        JournalScope(
+          data: s,
+          child: MaterialApp(home: Scaffold(body: SyncStatusScreen())),
         ),
       );
       expect(find.byKey(const ValueKey('auto-sync-option-off')), findsNothing);
       expect(find.byKey(const ValueKey('auto-sync-option-15')), findsNothing);
       expect(find.text('白天后台检查'), findsOneWidget);
       expect(find.text('通知触发与提醒设置'), findsOneWidget);
-      expect(s.autoSyncIntervalMinutes, 240);
+      expect(s.reminders.autoSyncIntervalMinutes, 240);
     },
   );
 
@@ -239,17 +265,20 @@ void main() {
         await t.pumpWidget(
           RepaintBoundary(
             key: boundary,
-            child: MaterialApp(
-              debugShowCheckedModeBanner: false,
-              theme: StudyAssistantTheme.light,
-              builder: (_, child) => MediaQuery(
-                data: MediaQueryData(
-                  size: size,
-                  textScaler: TextScaler.linear(scale),
+            child: JournalScope(
+              data: s,
+              child: MaterialApp(
+                debugShowCheckedModeBanner: false,
+                theme: StudyAssistantTheme.light,
+                builder: (_, child) => MediaQuery(
+                  data: MediaQueryData(
+                    size: size,
+                    textScaler: TextScaler.linear(scale),
+                  ),
+                  child: child!,
                 ),
-                child: child!,
+                home: child,
               ),
-              home: child,
             ),
           ),
         );
@@ -273,7 +302,7 @@ void main() {
         });
       }
 
-      await mount(LoginScreen(store: s));
+      await mount(LoginScreen());
       await capture('login');
       await t.ensureVisible(find.byType(Checkbox));
       await t.pumpAndSettle();
@@ -282,7 +311,7 @@ void main() {
         await mount(AgreementScreen(kind: kind));
         await capture('agreement-${kind.name}');
       }
-      await mount(Scaffold(body: ProfileScreen(store: s)));
+      await mount(Scaffold(body: ProfileScreen()));
       await t.scrollUntilVisible(find.text('退出登录并清理本机记录'), 400);
       await t.pumpAndSettle();
       await t.tap(find.text('退出登录并清理本机记录'));
@@ -290,7 +319,7 @@ void main() {
       await capture('logout-confirmation');
       await t.tap(find.text('取消'));
       await t.pumpAndSettle();
-      await mount(Scaffold(body: ReminderSettingsScreen(assignmentStore: s)));
+      await mount(Scaffold(body: ReminderSettingsScreen()));
       await t.scrollUntilVisible(
         find.text('提前提醒时间'),
         200,
@@ -298,7 +327,7 @@ void main() {
       );
       await t.pumpAndSettle();
       await capture('reminders');
-      await mount(Scaffold(body: SyncStatusScreen(store: s)));
+      await mount(Scaffold(body: SyncStatusScreen()));
       await t.scrollUntilVisible(
         find.text('白天后台检查'),
         250,
@@ -311,13 +340,17 @@ void main() {
   });
 }
 
-AssignmentStore _store({_Session? session, ReminderRuleStore? rules}) =>
-    JournalTestHarness.createStore(
-      sessionStore: session ?? _Session(),
-      reminderRuleStore: rules,
-      notificationService: FakeNotificationService(),
-      widgetSnapshotService: FakeWidgetSnapshotService(),
-    );
+JournalControllers _store({
+  _Session? session,
+  LocalAssignmentRepository? repository,
+  ReminderSettingsDirectWritesRepository? reminderSettingsDirectWrites,
+}) => JournalTestHarness.createControllers(
+  sessionStore: session ?? _Session(),
+  repository: repository,
+  reminderSettingsDirectWrites: reminderSettingsDirectWrites,
+  notificationService: FakeNotificationService(),
+  widgetSnapshotService: FakeWidgetSnapshotService(),
+);
 
 final _assignment = Assignment(
   id: 'cx:work:1:2:3',
@@ -344,14 +377,25 @@ class _Session extends SecureSessionStore {
   }
 }
 
-class _FailOnceRuleStore extends ReminderRuleStore {
+class _FailOnceRuleStore
+    extends SharedPrefsReminderSettingsDirectWritesRepository {
+  _FailOnceRuleStore({required super.repository});
+
   bool _failed = false;
   @override
-  Future<List<int>> saveOffsetsMinutes(List<int> offsetsMinutes) async {
+  Future<List<int>> saveOffsetsMinutes(
+    List<int> offsetsMinutes, {
+    String? account,
+    Future<bool> Function()? canCommit,
+  }) async {
     if (!_failed) {
       _failed = true;
       throw StateError('synthetic storage failure');
     }
-    return super.saveOffsetsMinutes(offsetsMinutes);
+    return super.saveOffsetsMinutes(
+      offsetsMinutes,
+      account: account,
+      canCommit: canCommit,
+    );
   }
 }

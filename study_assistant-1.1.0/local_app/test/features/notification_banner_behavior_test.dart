@@ -10,9 +10,10 @@ import 'package:study_assistant_mobile/src/app/app_shell.dart';
 import 'package:study_assistant_mobile/src/features/reminder_settings_screen.dart';
 import 'package:journal_core/journal_core.dart';
 import 'package:study_assistant_mobile/src/services/local_notification_service.dart';
-import 'package:study_assistant_mobile/src/services/permission_settings_service.dart';
 import '../support/reminder_health_fixtures.dart' as lns_fixture;
 
+import 'package:study_assistant_mobile/src/platform/generated/permissions_and_links.g.dart';
+import '../support/pigeon_test_helper.dart';
 import '../support/test_assembler.dart';
 
 class _FakeNotifications extends LocalNotificationService {
@@ -145,7 +146,6 @@ void main() {
       const notifications = MethodChannel(
         'dexterous.com/flutter/local_notifications',
       );
-      const permissions = MethodChannel('study_assistant/permissions');
       late TestDefaultBinaryMessenger messenger;
 
       setUp(() {
@@ -159,7 +159,7 @@ void main() {
 
       tearDown(() {
         messenger.setMockMethodCallHandler(notifications, null);
-        messenger.setMockMethodCallHandler(permissions, null);
+        PigeonMockRegistry.mockPermissions(null);
         FlutterLocalNotificationsPlatform.instance =
             AndroidFlutterLocalNotificationsPlugin();
         debugDefaultTargetPlatformOverride = null;
@@ -168,9 +168,11 @@ void main() {
       test(
         'initialize creates personal_schedule_v3 first without dropping legacy alarms, then migrateLegacyManualChannelIfNeeded reschedules onto v3 before retiring personal_schedule and personal_schedule_v2',
         () async {
-          TestStorageSeeder.seedRaw({
-            'notification_schedule_v2_active_manual': ['2000000101'],
-          });
+          await TestStorageSeeder.seedThroughRepositories(
+            notificationActiveIds: const {
+              'manual': [2000000101],
+            },
+          );
           final calls = <MethodCall>[];
           final events = <String>[];
           var throwOnDelete = true;
@@ -189,7 +191,9 @@ void main() {
               'payload': 'p:m1',
             },
           ];
-          messenger.setMockMethodCallHandler(permissions, (call) async => 35);
+          PigeonMockRegistry.mockPermissions(
+            (method, _) => method == 'getAndroidSdkInt' ? 35 : null,
+          );
           messenger.setMockMethodCallHandler(notifications, (call) async {
             calls.add(call);
             if (call.method == 'deleteNotificationChannel') {
@@ -288,7 +292,9 @@ void main() {
       );
 
       test('showTestManualNotification handles StateError cleanly', () async {
-        messenger.setMockMethodCallHandler(permissions, (call) async => 35);
+        PigeonMockRegistry.mockPermissions(
+          (method, _) => method == 'getAndroidSdkInt' ? 35 : null,
+        );
         messenger.setMockMethodCallHandler(notifications, (call) async {
           return switch (call.method) {
             'getNotificationAppLaunchDetails' => {
@@ -307,26 +313,29 @@ void main() {
         'inspectHealth reads ringerMode & interruptionFilter and showTestManualNotification targets personal_schedule_v3',
         () async {
           final calls = <MethodCall>[];
-          messenger.setMockMethodCallHandler(permissions, (call) async {
-            if (call.method == 'getAndroidSdkInt') return 35;
-            if (call.method == 'inspectNotificationHealthDetails') {
-              return {
-                'channels': {
-                  'assignment_deadlines': {'exists': true, 'importance': 4},
-                  'personal_schedule_v3': {
-                    'exists': true,
-                    'importance': 4,
-                    'soundMuted': false,
-                    'vibrationEnabled': true,
-                    'lockscreenVisibility': 1,
-                  },
+          PigeonMockRegistry.mockPermissions((method, _) {
+            if (method == 'getAndroidSdkInt') return 35;
+            if (method == 'inspectNotificationHealthDetails') {
+              return NotificationHealthDetailsDto(
+                channels: {
+                  'assignment_deadlines': NotificationChannelHealthDto(
+                    exists: true,
+                    importance: 4,
+                  ),
+                  'personal_schedule_v3': NotificationChannelHealthDto(
+                    exists: true,
+                    importance: 4,
+                    soundMuted: false,
+                    vibrationEnabled: true,
+                    lockscreenVisibility: 1,
+                  ),
                 },
-                'ringerMode': 'vibrate',
-                'interruptionFilter': 'priority',
-                'notificationStreamVolume': 0,
-                'notificationStreamMaxVolume': 7,
-                'notificationStreamMuted': false,
-              };
+                ringerMode: 'vibrate',
+                interruptionFilter: 'priority',
+                notificationStreamVolume: 0,
+                notificationStreamMaxVolume: 7,
+                notificationStreamMuted: false,
+              );
             }
             return null;
           });
@@ -411,7 +420,7 @@ void main() {
             interruptionFilter: 'priority',
           ),
         );
-        final store = JournalTestHarness.createStore(
+        final store = JournalTestHarness.createControllers(
           sessionStore: FakeSecureSessionStore(
             account: 'student-m7',
             password: 'secret',
@@ -424,19 +433,23 @@ void main() {
         await store.restoreSession();
 
         await tester.pumpWidget(
-          MaterialApp(
-            theme: dark ? StudyAssistantTheme.dark : StudyAssistantTheme.light,
-            builder: (context, child) => MediaQuery(
-              data: MediaQuery.of(
-                context,
-              ).copyWith(textScaler: const TextScaler.linear(2.0)),
-              child: child!,
-            ),
-            home: ReminderSettingsScreen(
-              key: ValueKey('m7-settings-$dark'),
-              assignmentStore: store,
-              permissionSettingsService: _RecordingPermissions(events),
-              initialExpandHealth: true,
+          JournalScope(
+            data: store,
+            child: MaterialApp(
+              theme: dark
+                  ? StudyAssistantTheme.dark
+                  : StudyAssistantTheme.light,
+              builder: (context, child) => MediaQuery(
+                data: MediaQuery.of(
+                  context,
+                ).copyWith(textScaler: const TextScaler.linear(2.0)),
+                child: child!,
+              ),
+              home: ReminderSettingsScreen(
+                key: ValueKey('m7-settings-$dark'),
+                permissionSettingsService: _RecordingPermissions(events),
+                initialExpandHealth: true,
+              ),
             ),
           ),
         );
@@ -509,7 +522,7 @@ void main() {
           ),
         ),
       );
-      final store = JournalTestHarness.createStore(
+      final store = JournalTestHarness.createControllers(
         sessionStore: FakeSecureSessionStore(
           account: 'student-m7',
           password: 'secret',
@@ -522,11 +535,11 @@ void main() {
       await store.restoreSession();
 
       await tester.pumpWidget(
-        MaterialApp(
-          theme: StudyAssistantTheme.light,
-          home: ReminderSettingsScreen(
-            assignmentStore: store,
-            initialExpandHealth: true,
+        JournalScope(
+          data: store,
+          child: MaterialApp(
+            theme: StudyAssistantTheme.light,
+            home: ReminderSettingsScreen(initialExpandHealth: true),
           ),
         ),
       );

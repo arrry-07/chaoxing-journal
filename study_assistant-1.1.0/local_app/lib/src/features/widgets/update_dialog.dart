@@ -2,9 +2,7 @@ import 'package:flutter/material.dart';
 import '../../app/app_version.dart';
 import '../../app/journal.dart';
 import '../../app/transient_feedback.dart';
-import '../../services/app_update_controller.dart';
-import '../../services/app_update_service.dart';
-import '../../services/external_link_service.dart';
+import '../../domain/scope/journal_scope.dart';
 import 'journal_buttons.dart';
 import 'journal_expansion_tile.dart';
 import 'journal_grouped_card.dart';
@@ -35,11 +33,13 @@ class UpdateDialog extends StatefulWidget {
     this.controller,
     this.service,
     this.links,
+    this.ignoredVersionStore,
     this.refreshOnOpen = false,
   });
   final AppUpdateController? controller;
   final AppUpdateService? service;
   final ExternalLinkService? links;
+  final IgnoredUpdateVersionStore? ignoredVersionStore;
   final bool refreshOnOpen;
   @override
   State<UpdateDialog> createState() => _UpdateDialogState();
@@ -66,7 +66,14 @@ class _UpdateDialogState extends State<UpdateDialog> {
     super.initState();
     task =
         widget.controller ??
-        AppUpdateController(service: widget.service, links: widget.links);
+        AppUpdateController(
+          service: widget.service,
+          links: widget.links,
+          ignoredVersionStore:
+              widget.ignoredVersionStore ??
+              JournalScope.maybeReadOf(context)?.display ??
+              InMemoryIgnoredUpdateVersionStore(),
+        );
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted &&
           (widget.refreshOnOpen ||

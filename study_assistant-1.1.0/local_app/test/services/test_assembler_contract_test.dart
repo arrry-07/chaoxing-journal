@@ -82,18 +82,25 @@ void main() {
   });
 
   group('JournalTestHarness', () {
-    test('wires configurable fakes into AssignmentStore cleanly', () async {
+    test('wires configurable fakes into JournalControllers cleanly', () async {
       final harness = JournalTestHarness(
         sessionStore: FakeSecureSessionStore(account: 'synth', password: 'pw'),
         seedAutoSyncDisabled: true,
       );
-      final store = harness.buildStore(manageBackgroundSchedule: false);
-      expect(store.sessionStore, same(harness.sessionStore));
-      expect(store.notificationService, same(harness.notificationService));
-      expect(store.widgetSnapshotService, same(harness.widgetSnapshotService));
-      expect(store.chaoxingClient, same(harness.chaoxingClient));
+      final store = harness.buildControllers(manageBackgroundSchedule: false);
+      addTearDown(store.dispose);
+      expect(store.sessionController.sessionStore, same(harness.sessionStore));
       expect(
-        store.backgroundReminderGateway,
+        store.reminderController.notificationService,
+        same(harness.notificationService),
+      );
+      expect(
+        store.sessionController.widgetSnapshotService,
+        same(harness.widgetSnapshotService),
+      );
+      expect(store.syncController.chaoxingClient, same(harness.chaoxingClient));
+      expect(
+        store.syncController.backgroundReminderGateway,
         same(harness.backgroundReminderGateway),
       );
       final prefs = await SharedPreferences.getInstance();

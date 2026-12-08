@@ -103,6 +103,8 @@ def _build_analyze_steps(
     analyze_targets = ["lib", "test"]
     if any((app_dir / "tool").rglob("*.dart")):
         analyze_targets.append("tool")
+    if any((app_dir / "pigeons").rglob("*.dart")):
+        analyze_targets.append("pigeons")
     # CI runs `flutter analyze --no-pub` for local_app, which treats infos as fatal.
     steps.append(
         (
@@ -479,6 +481,14 @@ def main(argv: list[str] | None = None) -> int:
         _run_step(
             "Governance ratchets",
             [py, str(repo / "scripts" / "check_governance_ratchets.py")],
+            repo,
+            env=py_env,
+        )
+
+        # 2.6. Pigeon generated output manifest & byte-for-byte freshness (Ruling P4-2).
+        _run_step(
+            "Pigeon freshness check",
+            [py, str(repo / "scripts" / "verify_pigeon_freshness.py")],
             repo,
             env=py_env,
         )

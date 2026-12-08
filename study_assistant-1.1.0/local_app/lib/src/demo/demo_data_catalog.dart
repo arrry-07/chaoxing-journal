@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:journal_core/journal_core.dart';
+import 'package:journal_data/journal_data.dart';
 
 import '../app/app_version.dart';
 
@@ -17,9 +18,9 @@ enum DemoScenario {
 
 /// Pure data bundle describing one deterministic offline demo scenario.
 ///
-/// Intentionally decoupled from `AssignmentStore` so callers in `main.dart` or
-/// `test/support/` wire these payloads into the store without adding new
-/// `assignment_store.dart` importers under `lib/src/demo/`.
+/// Intentionally decoupled from domain controllers so callers in `main.dart`
+/// or `test/support/` wire these payloads into the bootstrap assembly without
+/// coupling `lib/src/demo/` to runtime coordinators.
 class DemoScenarioData {
   const DemoScenarioData({
     required this.scenario,
@@ -78,34 +79,35 @@ class DemoScenarioData {
   /// offline demo runs and golden captures never schedule background refreshes.
   Map<String, Object> buildInitialPrefs({JournalThemeMode? themeModeOverride}) {
     final values = <String, Object>{
-      'auto_sync_interval_minutes': 0,
-      'last_launched_app_version_code_v1': AppVersion.code,
-      'background_check_enabled_v1': false,
-      'background_check_interval_minutes_v1':
+      StorageKeyRegistry.autoSyncIntervalMinutes: 0,
+      StorageKeyRegistry.lastLaunchedAppVersionCodeV1: AppVersion.code,
+      StorageKeyRegistry.backgroundCheckEnabledV1: false,
+      StorageKeyRegistry.backgroundCheckIntervalMinutesV1:
           DaytimeCheckPolicy.defaultIntervalMinutes,
-      'background_check_legacy_migration_v1': true,
-      'notification_listener_enabled_v1': false,
-      'new_assignment_reminder_enabled_v1': true,
-      'notification_details_v1': showNotificationDetails,
-      'reminder_offsets_minutes': [
+      StorageKeyRegistry.backgroundCheckLegacyMigrationV1: true,
+      StorageKeyRegistry.notificationListenerEnabledV1: false,
+      StorageKeyRegistry.newAssignmentReminderEnabledV1: true,
+      StorageKeyRegistry.notificationDetailsV1: showNotificationDetails,
+      StorageKeyRegistry.reminderOffsetsMinutes: [
         for (final offset in reminderOffsetsMinutes) offset.toString(),
       ],
-      if (accountHash != null) 'journal_account_owner': accountHash!,
-      if (notebook != null) 'notebook_v1': notebook!.encode(),
+      if (accountHash != null)
+        StorageKeyRegistry.journalAccountOwner: accountHash!,
+      if (notebook != null) StorageKeyRegistry.notebookV1: notebook!.encode(),
       if (syncReport != null)
-        'sync_report_v1': jsonEncode(syncReport!.toJson()),
+        StorageKeyRegistry.syncReportV1: jsonEncode(syncReport!.toJson()),
       if (cloudSyncMetadata != null)
-        'cloud_sync_meta_v1': jsonEncode(<String, Object?>{
+        StorageKeyRegistry.cloudSyncMetaV1: jsonEncode(<String, Object?>{
           ...cloudSyncMetadata!.toJson(),
           'alternateKey': false,
         }),
       if (campusStoragePayload != null)
-        'csust_campus_local_v1': jsonEncode(campusStoragePayload),
+        StorageKeyRegistry.csustCampusLocalV1: jsonEncode(campusStoragePayload),
       ...extraInitialPrefs,
     };
     if (themeModeOverride != null) {
       final prefs = DisplayPreferences(themeMode: themeModeOverride);
-      values['display_preferences_v1'] = prefs.encode();
+      values[StorageKeyRegistry.displayPreferencesV1] = prefs.encode();
     }
     return values;
   }

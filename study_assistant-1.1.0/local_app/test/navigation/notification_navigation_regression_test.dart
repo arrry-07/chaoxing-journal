@@ -8,22 +8,41 @@ import 'package:study_assistant_mobile/src/app/app_deep_links.dart';
 import 'package:study_assistant_mobile/src/features/assignment_detail_screen.dart';
 import 'package:study_assistant_mobile/src/features/assignment_list_screen.dart';
 import 'package:study_assistant_mobile/src/features/course_study_hub_screen.dart';
-import 'package:study_assistant_mobile/src/services/assignment_store.dart';
+import 'package:study_assistant_mobile/src/local/local_assignment_repository.dart';
 import 'package:study_assistant_mobile/src/services/local_notification_service.dart';
 import '../support/core_test_fakes.dart' as f;
 
 import '../support/test_assembler.dart';
 
-class _Store extends AssignmentStore {
-  _Store({f.Session? session})
-    : super(
-        sessionStore: session ?? f.Session(),
-        notificationService: f.Notifications(),
-        widgetSnapshotService: f.WidgetService(),
-        chaoxingClient: f.Client(),
-      );
+class _NoAutoSync extends DelegatingSyncStatusFeed {
+  _NoAutoSync(super.base);
+
   @override
   Future<bool> runDueAutoSync({DateTime? now}) async => false;
+}
+
+class _Store {
+  _Store({f.Session? session})
+    : _assembly = f.makeAssembly(session ?? f.Session()) {
+    scope = TestJournalScope.fromControllers(
+      _assembly.controllers,
+      sync: _NoAutoSync.new,
+    );
+  }
+
+  final LocalJournalAssembly _assembly;
+  late final TestJournalScope scope;
+
+  JournalControllers get controllers => _assembly.controllers;
+  LocalAssignmentRepository get repository => _assembly.repository;
+  bool get isAuthenticated => controllers.session.isAuthenticated;
+
+  Assignment? findAssignment(String id) => controllers.home.findAssignment(id);
+  void replaceAssignmentsForTest(List<Assignment> items) =>
+      controllers.replaceAssignmentsForTest(items);
+  Future<void> restoreSession() => controllers.restoreSession();
+  Future<void> refreshAssignments() => controllers.refreshAssignments();
+  void dispose() => controllers.dispose();
 }
 
 class _GatedSession extends f.Session {
@@ -79,7 +98,7 @@ void main() {
       await store.repository.activateAccount('A');
       await store.repository.mergeAndSave([f.sample('restored')]);
       var launched = false;
-      final startup = launchRestoredApp(store, () {
+      final startup = launchRestoredApp(store.controllers, () {
         launched = true;
         expect(store.isAuthenticated, isTrue);
         expect(store.findAssignment(f.sample('restored').id), isNotNull);
@@ -105,7 +124,7 @@ void main() {
       var extraStarted = false;
       var launched = false;
       final startup = launchRestoredApp(
-        store,
+        store.controllers,
         () {
           launched = true;
           expect(store.isAuthenticated, isTrue);
@@ -220,7 +239,7 @@ void main() {
         }
         await tester.pumpWidget(
           StudyAssistantApp(
-            assignmentStore: store,
+            scope: store.scope,
             notificationService: f.Notifications(),
           ),
         );
@@ -269,7 +288,7 @@ void main() {
       var exitCalls = 0;
       await tester.pumpWidget(
         StudyAssistantApp(
-          assignmentStore: store,
+          scope: store.scope,
           notificationService: notifications,
           onExitApp: () async => exitCalls++,
         ),
@@ -306,7 +325,7 @@ void main() {
 
       await tester.pumpWidget(
         StudyAssistantApp(
-          assignmentStore: store,
+          scope: store.scope,
           notificationService: f.Notifications(),
         ),
       );

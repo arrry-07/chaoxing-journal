@@ -1,12 +1,12 @@
 import 'package:journal_core/journal_core.dart';
 
-/// Persisted sync timestamps, report, and server backoff metadata loaded
-/// during account restore.
+/// Persisted sync timestamps and report loaded during account restore.
 typedef SyncMetadataSnapshot = ({
   DateTime? lastSyncAttemptAt,
-  DateTime? lastSyncDataAt,
+  DateTime? rawSyncDataAt,
   SyncReport? report,
-  DateTime? serverBackoffUntil,
+  Object? rawReportPhase,
+  bool reportDamaged,
 });
 
 /// Durable timestamps inspected during external cross-engine reconciliation.
@@ -22,7 +22,6 @@ typedef ExternalSyncTimestamps = ({
 typedef PersistedSyncReportReload = ({
   SyncReport? report,
   DateTime? syncAttemptAt,
-  DateTime? syncDataAt,
   DateTime? serverBackoffUntil,
 });
 
@@ -40,49 +39,57 @@ typedef PersistedSyncReportReload = ({
 /// 3. Report ordering (B7): final sync report persistence completes before
 ///    journal reload and native reminder plan application.
 abstract interface class SyncMetadataRepository {
-  Future<SyncMetadataSnapshot> loadSyncMetadata(
-    String account, {
-    Future<bool> Function()? canCommit,
-  });
+  Future<DateTime?> reloadServerBackoff();
+
+  Future<SyncMetadataSnapshot> loadSyncMetadata([String? account]);
 
   Future<void> saveSyncReport(
-    SyncReport report,
-    String account, {
+    SyncReport report, {
+    String? account,
     Future<bool> Function()? canCommit,
   });
 
-  Future<void> saveSyncAttemptAt(
-    DateTime at,
-    String account, {
+  Future<bool> saveSyncAttemptAt(
+    DateTime at, {
+    String? account,
     Future<bool> Function()? canCommit,
   });
 
-  Future<void> saveSyncDataAt(
-    DateTime at,
-    String account, {
+  Future<bool> saveSyncDataAt(
+    DateTime at, {
+    String? account,
     Future<bool> Function()? canCommit,
   });
 
-  Future<void> updateServerBackoff(
-    DateTime? until,
-    String account, {
+  Future<DateTime?> updateServerBackoff({
+    required DateTime? candidateUntil,
+    required DateTime? Function() inMemoryBackoffUntil,
+    required DateTime Function() clock,
+    String? account,
     Future<bool> Function()? canCommit,
   });
 
-  Future<ExternalSyncTimestamps> loadExternalSyncTimestamps(String account);
+  Future<ExternalSyncTimestamps> loadExternalSyncTimestamps(
+    String account, {
+    bool Function()? isSessionActive,
+  });
 
-  Future<PersistedSyncReportReload?> reloadPersistedSyncReport(String account);
+  Future<PersistedSyncReportReload?> reloadPersistedSyncReport(
+    String account, {
+    bool Function()? isSessionCurrent,
+  });
 
-  Future<List<AssignmentChange>> loadAssignmentChanges(String account);
+  Future<List<AssignmentChange>> loadAssignmentChanges([String? account]);
 
   Future<({List<AssignmentChange> all, List<AssignmentChange> delta})>
   recordAndLoadAssignmentChanges(
     List<Assignment> previous,
     List<Assignment> current,
-    Set<String> observedIds,
-    String account, {
+    Set<String> observedIds, {
+    String? account,
     bool completeSync = true,
     DateTime? at,
+    DateTime Function()? clock,
     Future<bool> Function()? canCommit,
   });
 }

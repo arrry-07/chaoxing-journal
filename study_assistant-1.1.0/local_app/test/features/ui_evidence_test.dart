@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'package:study_assistant_mobile/src/local/local_assignment_repository.dart';
 import 'dart:ui' as ui;
 import 'package:flutter/rendering.dart';
 import 'package:study_assistant_mobile/src/features/help_feedback_screen.dart';
@@ -21,18 +22,19 @@ void main() {
     await (FontLoader(
       Journal.bodyFamily,
     )..addFont(rootBundle.load('assets/type/LXGWWenKaiScreen.ttf'))).load();
-    final s = JournalTestHarness.createStore(
+    final s = JournalTestHarness.createControllers(
       sessionStore: FakeSecureSessionStore(displayName: '样例同学'),
       notificationService: FakeNotificationService(),
       widgetSnapshotService: FakeWidgetSnapshotService(),
     );
     addTearDown(s.dispose);
     TestStorageSeeder.empty();
-    await s.repository.saveCourses([
-      const CourseRef(courseId: '1', clazzId: '2', name: '样例 · 高等数学'),
-      const CourseRef(courseId: '3', clazzId: '4', name: '样例 · 大学物理与天文学'),
-      const CourseRef(courseId: '5', clazzId: '6', name: '样例 · 工程制图'),
-    ]);
+    await (s.accountSessionRepository as LocalAssignmentRepository)
+        .saveCourses([
+          const CourseRef(courseId: '1', clazzId: '2', name: '样例 · 高等数学'),
+          const CourseRef(courseId: '3', clazzId: '4', name: '样例 · 大学物理与天文学'),
+          const CourseRef(courseId: '5', clazzId: '6', name: '样例 · 工程制图'),
+        ]);
     await s.restoreSession();
     final now = DateTime.now();
     s.replaceAssignmentsForTest([
@@ -62,23 +64,26 @@ void main() {
     ) async {
       t.view.physicalSize = Size(width, 760);
       await t.pumpWidget(
-        MaterialApp(
-          theme: StudyAssistantTheme.light,
-          home: MediaQuery(
-            data: MediaQueryData(
-              size: Size(width, 760),
-              textScaler: TextScaler.linear(scale),
-            ),
-            child: Scaffold(
-              body: RepaintBoundary(
-                key: boundary,
-                child: Material(
-                  color: const Color(0xFFF7F5EC),
-                  child: Column(
-                    children: [
-                      const Text('样例数据 · 仅用于布局验收'),
-                      Expanded(child: child),
-                    ],
+        JournalScope(
+          data: s,
+          child: MaterialApp(
+            theme: StudyAssistantTheme.light,
+            home: MediaQuery(
+              data: MediaQueryData(
+                size: Size(width, 760),
+                textScaler: TextScaler.linear(scale),
+              ),
+              child: Scaffold(
+                body: RepaintBoundary(
+                  key: boundary,
+                  child: Material(
+                    color: const Color(0xFFF7F5EC),
+                    child: Column(
+                      children: [
+                        const Text('样例数据 · 仅用于布局验收'),
+                        Expanded(child: child),
+                      ],
+                    ),
                   ),
                 ),
               ),
@@ -112,19 +117,19 @@ void main() {
       for (final w in [320.0, 360.0, 432.0]) {
         await capture(
           'nov-home-${w.toInt()}-$scale',
-          AssignmentListScreen(store: s),
+          AssignmentListScreen(),
           w,
           scale,
         );
         await capture(
           'nov-calendar-${w.toInt()}-$scale',
-          CalendarScreen(store: s),
+          CalendarScreen(),
           w,
           scale,
         );
         await capture(
           'nov-profile-${w.toInt()}-$scale',
-          ProfileScreen(store: s),
+          ProfileScreen(),
           w,
           scale,
         );

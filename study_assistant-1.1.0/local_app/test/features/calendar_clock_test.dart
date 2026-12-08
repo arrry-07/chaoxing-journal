@@ -13,7 +13,7 @@ void main() {
     tester,
   ) async {
     var now = DateTime.utc(2026, 11, 13, 4);
-    final store = JournalTestHarness.createStore(
+    final store = JournalTestHarness.createControllers(
       sessionStore: _Session(),
       notificationService: FakeNotificationService(),
       widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -32,8 +32,9 @@ void main() {
     ]);
 
     await tester.pumpWidget(
-      MaterialApp(
-        home: CalendarScreen(store: store, clock: () => now),
+      JournalScope(
+        data: store,
+        child: MaterialApp(home: CalendarScreen(clock: () => now)),
       ),
     );
     await tester.pumpAndSettle();
@@ -50,7 +51,7 @@ void main() {
     tester,
   ) async {
     var now = DateTime.utc(2026, 11, 13, 4);
-    final store = JournalTestHarness.createStore(
+    final store = JournalTestHarness.createControllers(
       sessionStore: _Session(),
       notificationService: FakeNotificationService(),
       widgetSnapshotService: FakeWidgetSnapshotService(),
@@ -69,8 +70,9 @@ void main() {
     ]);
 
     await tester.pumpWidget(
-      MaterialApp(
-        home: StatsScreen(store: store, clock: () => now),
+      JournalScope(
+        data: store,
+        child: MaterialApp(home: StatsScreen(clock: () => now)),
       ),
     );
     await tester.pumpAndSettle();

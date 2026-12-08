@@ -8,11 +8,7 @@ import '../app/journal.dart';
 import '../app/journal_motion.dart';
 import '../app/transient_feedback.dart';
 import 'package:journal_core/journal_core.dart';
-import '../services/assignment_store.dart';
-import '../services/background_reminder_gateway.dart';
-import '../services/local_notification_service.dart';
-import '../services/permission_settings_service.dart';
-import '../services/reminder_rule_store.dart';
+import '../domain/scope/journal_scope.dart';
 import 'widgets/journal_buttons.dart';
 import 'widgets/journal_expansion_tile.dart';
 import 'widgets/journal_grouped_card.dart';
@@ -20,12 +16,14 @@ import 'widgets/journal_grouped_card.dart';
 class ReminderSettingsScreen extends StatefulWidget {
   const ReminderSettingsScreen({
     super.key,
-    required this.assignmentStore,
+    this.reminders,
+    this.display,
     this.permissionSettingsService = const PermissionSettingsService(),
     this.initialExpandHealth = false,
   });
 
-  final AssignmentStore assignmentStore;
+  final ReminderSettingsActions? reminders;
+  final DisplayPreferencesActions? display;
   final PermissionSettingsService permissionSettingsService;
   final bool initialExpandHealth;
 
@@ -70,51 +68,81 @@ class _ReminderSettingsScreenState extends State<ReminderSettingsScreen>
   int _nativeEpoch = 0;
   int _historyGeneration = 0;
 
+  ReminderSettingsActions? _boundReminders;
+  Listenable? _boundListenable;
+
+  ReminderSettingsActions get _reminders =>
+      _boundReminders ??
+      widget.reminders ??
+      JournalScope.readRemindersOf(context);
+
+  DisplayPreferences get _displayPrefs =>
+      (widget.display ?? JournalScope.maybeReadOf(context)?.display)?.display ??
+      const DisplayPreferences();
+
   (String?, int, int, int) _currentIdentity() => (
-    widget.assignmentStore.accountHash,
-    widget.assignmentStore.accountEpoch,
-    widget.assignmentStore.nativeSessionEpoch,
-    widget.assignmentStore.reminderHistoryGeneration,
+    _reminders.accountHash,
+    _reminders.accountEpoch,
+    _reminders.nativeSessionEpoch,
+    _reminders.reminderHistoryGeneration,
   );
 
-  @override
-  void initState() {
-    super.initState();
+  void _bindReminders(ReminderSettingsActions next, {required bool initial}) {
+    if (identical(_boundReminders, next)) return;
+    _boundListenable?.removeListener(_handleStoreChanged);
+    _boundReminders = next;
+    _boundListenable = next.listenable;
     final id = _currentIdentity();
     _accountHash = id.$1;
     _accountEpoch = id.$2;
     _nativeEpoch = id.$3;
     _historyGeneration = id.$4;
-    _offsets.addAll(widget.assignmentStore.reminderOffsetsMinutes);
-    WidgetsBinding.instance.addObserver(this);
-    widget.assignmentStore.addListener(_handleStoreChanged);
-    unawaited(_refreshListenerGranted());
-    unawaited(_loadHealth(force: true));
-  }
-
-  @override
-  void didUpdateWidget(covariant ReminderSettingsScreen oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (!identical(oldWidget.assignmentStore, widget.assignmentStore)) {
-      oldWidget.assignmentStore.removeListener(_handleStoreChanged);
-      final id = _currentIdentity();
-      _accountHash = id.$1;
-      _accountEpoch = id.$2;
-      _nativeEpoch = id.$3;
-      _historyGeneration = id.$4;
-      _offsets
-        ..clear()
-        ..addAll(widget.assignmentStore.reminderOffsetsMinutes);
-      widget.assignmentStore.addListener(_handleStoreChanged);
+    _offsets
+      ..clear()
+      ..addAll(next.reminderOffsetsMinutes);
+    _boundListenable!.addListener(_handleStoreChanged);
+    if (!initial) {
       unawaited(_refreshListenerGranted());
       unawaited(_loadHealth(force: true));
     }
   }
 
   @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _bindReminders(
+      widget.reminders ?? JournalScope.readRemindersOf(context),
+      initial: true,
+    );
+    unawaited(_refreshListenerGranted());
+    unawaited(_loadHealth(force: true));
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _bindReminders(
+      widget.reminders ?? JournalScope.remindersOf(context),
+      initial: false,
+    );
+  }
+
+  @override
+  void didUpdateWidget(covariant ReminderSettingsScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.reminders, widget.reminders)) {
+      _bindReminders(
+        widget.reminders ?? JournalScope.readRemindersOf(context),
+        initial: false,
+      );
+    }
+  }
+
+  @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
-    widget.assignmentStore.removeListener(_handleStoreChanged);
+    _boundListenable?.removeListener(_handleStoreChanged);
     _customHoursController.dispose();
     _customMinutesController.dispose();
     super.dispose();
@@ -149,7 +177,7 @@ class _ReminderSettingsScreenState extends State<ReminderSettingsScreen>
           _backgroundUnsupported = false;
           _offsets
             ..clear()
-            ..addAll(widget.assignmentStore.reminderOffsetsMinutes);
+            ..addAll(_reminders.reminderOffsetsMinutes);
         });
         unawaited(_loadHealth(force: true));
       }
@@ -157,9 +185,9 @@ class _ReminderSettingsScreenState extends State<ReminderSettingsScreen>
     }
 
     if (!_savingRules &&
-        !ReminderRuleStore.requiresReview(_offsets.toList()) &&
+        !ReminderRulePolicy.requiresReview(_offsets.toList()) &&
         mounted) {
-      final stored = widget.assignmentStore.reminderOffsetsMinutes.toSet();
+      final stored = _reminders.reminderOffsetsMinutes.toSet();
       if (_offsets.length != stored.length ||
           !_offsets.every(stored.contains)) {
         setState(() {
@@ -187,13 +215,12 @@ class _ReminderSettingsScreenState extends State<ReminderSettingsScreen>
     BackgroundReminderHealth? nativeValue;
     String? nativeFailure;
     try {
-      value = await widget.assignmentStore.notificationService.inspectHealth();
+      value = await _reminders.inspectNotificationHealth();
     } catch (_) {
       healthFailure = '系统通知与排期体检暂时无法读取，可重试';
     }
     try {
-      nativeValue = await widget.assignmentStore
-          .inspectBackgroundReminderHealth();
+      nativeValue = await _reminders.inspectBackgroundReminderHealth();
     } catch (_) {
       nativeFailure = '原生后台提醒状态暂时无法读取，可重试';
     }
@@ -320,13 +347,13 @@ class _ReminderSettingsScreenState extends State<ReminderSettingsScreen>
   }
 
   String get _deadlineChannelSummaryText {
-    if (widget.assignmentStore.isUsingV3DeadlineChannel) {
-      return 'v3（${LocalNotificationService.assignmentV3Channel}）';
+    if (_reminders.isUsingV3DeadlineChannel) {
+      return 'v3（${NotificationSchedulePolicy.assignmentV3Channel}）';
     }
-    if (widget.assignmentStore.isUsingV2DeadlineChannel) {
-      return 'v2（${LocalNotificationService.assignmentV2Channel}）';
+    if (_reminders.isUsingV2DeadlineChannel) {
+      return 'v2（${NotificationSchedulePolicy.assignmentV2Channel}）';
     }
-    return 'v1（${LocalNotificationService.assignmentChannel}）';
+    return 'v1（${NotificationSchedulePolicy.assignmentChannel}）';
   }
 
   String get _lockscreenPrivacyText {
@@ -352,12 +379,12 @@ class _ReminderSettingsScreenState extends State<ReminderSettingsScreen>
     if (_saving || _healthBusy) return;
     setState(() => _saving = true);
     try {
-      final saved = await widget.assignmentStore.saveDeadlineChannelId(
-        LocalNotificationService.assignmentV3Channel,
+      final saved = await _reminders.saveDeadlineChannelId(
+        NotificationSchedulePolicy.assignmentV3Channel,
       );
       if (!mounted) return;
       if (saved) {
-        final warnings = widget.assignmentStore.serviceWarnings;
+        final warnings = _reminders.serviceWarnings;
         setState(() {
           _healthMessage = warnings.isNotEmpty
               ? '已启用新版有声截止渠道（v3），但提醒仍需处理：${warnings.first}'
@@ -366,8 +393,7 @@ class _ReminderSettingsScreenState extends State<ReminderSettingsScreen>
         await _loadHealth(force: true);
       } else {
         setState(() {
-          _healthMessage =
-              widget.assignmentStore.operationError ?? '启用新版有声渠道失败，请重试';
+          _healthMessage = _reminders.operationError ?? '启用新版有声渠道失败，请重试';
         });
       }
     } finally {
@@ -381,8 +407,7 @@ class _ReminderSettingsScreenState extends State<ReminderSettingsScreen>
     if (_previewingChime || _healthBusy) return;
     setState(() => _previewingChime = true);
     try {
-      final result = await widget.assignmentStore.notificationService
-          .previewNotificationChime();
+      final result = await _reminders.previewNotificationChime();
       if (!mounted) return;
       setState(() {
         if (!result.supported) {
@@ -420,17 +445,17 @@ class _ReminderSettingsScreenState extends State<ReminderSettingsScreen>
   Future<void> _updateSummary(bool enabled, int hour, int minute) async {
     if (_saving || _healthBusy) return;
     setState(() => _healthBusy = true);
-    final ok = await widget.assignmentStore.savePersonal(
+    final ok = await _reminders.savePersonal(
       (w) => w.withSummary(enabled, hour, minute),
-      widget.assignmentStore.accountEpoch,
+      _reminders.accountEpoch,
     );
     if (!mounted) return;
     setState(() {
       _healthBusy = false;
       _healthMessage = ok
-          ? widget.assignmentStore.error == null
+          ? _reminders.error == null
                 ? '每日摘要设置已保存'
-                : '设置已保存，但提醒仍需处理：${widget.assignmentStore.error}'
+                : '设置已保存，但提醒仍需处理：${_reminders.error}'
           : '保存失败，请重试';
     });
     await _loadHealth(force: true);
@@ -738,7 +763,7 @@ class _ReminderSettingsScreenState extends State<ReminderSettingsScreen>
                         : () async {
                             setState(() => _testingNotification = true);
                             try {
-                              final outcome = await widget.assignmentStore
+                              final outcome = await _reminders
                                   .sendTestDeadlineNotification();
                               if (!mounted) return;
                               setState(() {
@@ -761,7 +786,7 @@ class _ReminderSettingsScreenState extends State<ReminderSettingsScreen>
                             }
                           },
                   ),
-                  if (!widget.assignmentStore.isUsingV3DeadlineChannel)
+                  if (!_reminders.isUsingV3DeadlineChannel)
                     JournalSecondaryButton(
                       key: const ValueKey('enable-v3-deadline-channel'),
                       expanded: false,
@@ -801,8 +826,7 @@ class _ReminderSettingsScreenState extends State<ReminderSettingsScreen>
                           : () async {
                               setState(() => _healthBusy = true);
                               try {
-                                await widget.assignmentStore
-                                    .retryReminderRecovery();
+                                await _reminders.retryReminderRecovery();
                                 if (mounted) {
                                   setState(
                                     () => _healthMessage = '提醒恢复已执行，请核对状态',
@@ -868,9 +892,7 @@ class _ReminderSettingsScreenState extends State<ReminderSettingsScreen>
                         : () async {
                             setState(() => _testingManualNotification = true);
                             try {
-                              final ok = await widget
-                                  .assignmentStore
-                                  .notificationService
+                              final ok = await _reminders
                                   .showTestManualNotification(
                                     delay: const Duration(seconds: 3),
                                   );
@@ -935,7 +957,7 @@ class _ReminderSettingsScreenState extends State<ReminderSettingsScreen>
               ),
               trailing: const Icon(Icons.chevron_right_rounded),
               onTap: () => _openNotificationChannel(
-                widget.assignmentStore.activeDeadlineChannelId,
+                _reminders.activeDeadlineChannelId,
                 '截止提醒通知渠道',
               ),
             ),
@@ -952,7 +974,7 @@ class _ReminderSettingsScreenState extends State<ReminderSettingsScreen>
               ),
               trailing: const Icon(Icons.chevron_right_rounded),
               onTap: () => _openNotificationChannel(
-                LocalNotificationService.assignmentUpdatesV3Channel,
+                NotificationSchedulePolicy.assignmentUpdatesV3Channel,
                 '新增作业通知渠道',
               ),
             ),
@@ -967,7 +989,7 @@ class _ReminderSettingsScreenState extends State<ReminderSettingsScreen>
               ),
               trailing: const Icon(Icons.chevron_right_rounded),
               onTap: () => _openNotificationChannel(
-                LocalNotificationService.summaryV3Channel,
+                NotificationSchedulePolicy.summaryV3Channel,
                 '每日摘要通知渠道',
               ),
             ),
@@ -982,7 +1004,7 @@ class _ReminderSettingsScreenState extends State<ReminderSettingsScreen>
               ),
               trailing: const Icon(Icons.chevron_right_rounded),
               onTap: () => _openNotificationChannel(
-                LocalNotificationService.manualV3Channel,
+                NotificationSchedulePolicy.manualV3Channel,
                 '个人日程通知渠道',
               ),
             ),
@@ -1049,9 +1071,9 @@ class _ReminderSettingsScreenState extends State<ReminderSettingsScreen>
                     '系统通知音量：${_health?.notificationStreamVolume == null ? '未知' : '${_health!.notificationStreamVolume}/${_health?.notificationStreamMaxVolume ?? '?'}'}${_health?.notificationStreamMuted == true ? '（已静音）' : ''} · 锁屏隐私策略：$_lockscreenPrivacyText\n'
                     '原生作业截止事件：${_nativeText((v) => '${v.pendingDeadlineCount} 条')} · 待处理新增作业事件：${_nativeText((v) => '${v.pendingNewCount} 条')}\n'
                     '已安排摘要：${_localCount(_health?.summaryPending)} · 个人提醒：${_localCount(_health?.manualPending)} · 新增基线：$_baselineText\n'
-                    '下次后台检查：${_backgroundHealth?.nextCheckAt == null ? widget.assignmentStore.nextBackgroundCheckAt?.toLocal().toString().substring(0, 16) ?? '未安排' : _backgroundHealth!.nextCheckAt!.toLocal().toString().substring(0, 16)}'
+                    '下次后台检查：${_backgroundHealth?.nextCheckAt == null ? _reminders.nextBackgroundCheckAt?.toLocal().toString().substring(0, 16) ?? '未安排' : _backgroundHealth!.nextCheckAt!.toLocal().toString().substring(0, 16)}'
                     '${_backgroundError != null && _backgroundHealth?.nextCheckAt != null ? '（上次结果）' : ''}\n'
-                    '最近完整同步：${widget.assignmentStore.lastSyncAt?.toLocal().toString().substring(0, 16) ?? '尚无完整同步'}',
+                    '最近完整同步：${_reminders.lastSyncAt?.toLocal().toString().substring(0, 16) ?? '尚无完整同步'}',
                     style: journal.caption,
                   ),
                   if (_backgroundHealth?.migrationPending == true) ...[
@@ -1079,16 +1101,19 @@ class _ReminderSettingsScreenState extends State<ReminderSettingsScreen>
 
   @override
   Widget build(BuildContext context) {
+    final reminders = widget.reminders ?? JournalScope.remindersOf(context);
     return AnimatedBuilder(
-      animation: widget.assignmentStore,
+      animation: reminders.listenable,
       builder: (context, _) {
         final journal = Journal.of(context);
-        final p = widget.assignmentStore.personal;
+        final p = reminders.personal;
         final customOffsets =
             _offsets.where((item) => !_presetOffsets.containsKey(item)).toList()
               ..sort((a, b) => b.compareTo(a));
-        final needsReview = ReminderRuleStore.requiresReview(_offsets.toList());
-        final activePreset = ReminderRuleStore.matchPreset(_offsets);
+        final needsReview = ReminderRulePolicy.requiresReview(
+          _offsets.toList(),
+        );
+        final activePreset = ReminderRulePolicy.matchPreset(_offsets);
 
         return Scaffold(
           backgroundColor: journal.paper,
@@ -1364,9 +1389,7 @@ class _ReminderSettingsScreenState extends State<ReminderSettingsScreen>
                       '默认 23:30 至次日 07:30 静音并提前于 22:30 提醒；开启后仅距截止 ≤1 小时可穿透（仍受系统音量与勿扰限制）',
                       style: journal.metadata,
                     ),
-                    value: widget
-                        .assignmentStore
-                        .allowUrgentDeadlineNightBreakthrough,
+                    value: _reminders.allowUrgentDeadlineNightBreakthrough,
                     onChanged: _saving ? null : _saveNightBreakthrough,
                   ),
                 ],
@@ -1376,7 +1399,7 @@ class _ReminderSettingsScreenState extends State<ReminderSettingsScreen>
                 title: '后台检查与每日摘要',
                 dividerIndent: 16,
                 children: [
-                  if (widget.assignmentStore.notificationPrivacyPending)
+                  if (_reminders.notificationPrivacyPending)
                     Padding(
                       padding: const EdgeInsets.fromLTRB(
                         JournalSpacing.lg,
@@ -1410,28 +1433,26 @@ class _ReminderSettingsScreenState extends State<ReminderSettingsScreen>
                       '开启后可能在锁屏显示课程与作业名称（系统锁屏设置仍会限制）',
                       style: journal.metadata,
                     ),
-                    value: widget.assignmentStore.notificationDetails,
+                    value: _reminders.notificationDetails,
                     onChanged: _saving ? null : _savePrivacy,
                   ),
                   JournalGroupTile(
                     key: const ValueKey('reminder-background-check-link'),
                     icon: Icons.sync_rounded,
                     title: '白天后台检查',
-                    trailingText: widget.assignmentStore.backgroundCheckEnabled
-                        ? (widget
-                                      .assignmentStore
-                                      .backgroundCheckIntervalMinutes ==
+                    trailingText: _reminders.backgroundCheckEnabled
+                        ? (_reminders.backgroundCheckIntervalMinutes ==
                                   DaytimeCheckPolicy.mediumIntervalMinutes
                               ? '中频 · 每 1 小时'
                               : '低频 · 每 4 小时')
                         : '已关闭',
-                    subtitle: widget.assignmentStore.backgroundCheckEnabled
+                    subtitle: _reminders.backgroundCheckEnabled
                         ? '白天 08:00–24:00 定时检查更新（非实时推送），前往同步页调整'
                         : '已关闭白天定时检查，前往同步页开启或调整频率',
                     onTap: () => context.push('/sync'),
                   ),
-                  if (widget.assignmentStore.backgroundCheckEnabled &&
-                      widget.assignmentStore.backgroundCheckIntervalMinutes ==
+                  if (_reminders.backgroundCheckEnabled &&
+                      _reminders.backgroundCheckIntervalMinutes ==
                           DaytimeCheckPolicy.mediumIntervalMinutes &&
                       _health?.ignoringBatteryOptimizations == false)
                     Padding(
@@ -1466,7 +1487,7 @@ class _ReminderSettingsScreenState extends State<ReminderSettingsScreen>
                           : '需单独授予系统通知使用权；默认关闭',
                       style: journal.metadata,
                     ),
-                    value: widget.assignmentStore.notificationListenerEnabled,
+                    value: _reminders.notificationListenerEnabled,
                     onChanged: _saving ? null : _saveNotificationListener,
                   ),
                   SwitchListTile(
@@ -1477,7 +1498,7 @@ class _ReminderSettingsScreenState extends State<ReminderSettingsScreen>
                       '首次完整同步建立基线；单次检查发现多条时合并提醒',
                       style: journal.metadata,
                     ),
-                    value: widget.assignmentStore.newAssignmentReminderEnabled,
+                    value: _reminders.newAssignmentReminderEnabled,
                     onChanged: _saving ? null : _saveNewAssignmentReminder,
                   ),
                   SwitchListTile(
@@ -1542,7 +1563,7 @@ class _ReminderSettingsScreenState extends State<ReminderSettingsScreen>
 
     // Safeguard 2: Legacy out-of-range rules (>32 or >365d) must be trimmed
     // in local state before invoking saveReminderRule.
-    if (ReminderRuleStore.requiresReview(next.toList())) {
+    if (ReminderRulePolicy.requiresReview(next.toList())) {
       setState(() {
         _offsets
           ..clear()
@@ -1562,10 +1583,10 @@ class _ReminderSettingsScreenState extends State<ReminderSettingsScreen>
       _saving = true;
       _savingRules = true;
     });
-    JournalMotion.tap(widget.assignmentStore.display);
+    JournalMotion.tap(_displayPrefs);
 
     try {
-      final saved = await widget.assignmentStore.saveReminderRule(snapshot);
+      final saved = await _reminders.saveReminderRule(snapshot);
       if (!mounted) return;
       if (!saved) {
         setState(() {
@@ -1573,7 +1594,7 @@ class _ReminderSettingsScreenState extends State<ReminderSettingsScreen>
             ..clear()
             ..addAll(previous);
         });
-        final operationError = widget.assignmentStore.operationError;
+        final operationError = _reminders.operationError;
         _showMessage(
           operationError == null
               ? '保存失败，已恢复原提醒时间'
@@ -1581,11 +1602,9 @@ class _ReminderSettingsScreenState extends State<ReminderSettingsScreen>
         );
         return;
       }
-      if (widget.assignmentStore.serviceWarnings.isNotEmpty) {
-        _showMessage(
-          '提醒时间已保存；提醒安排失败：${widget.assignmentStore.serviceWarnings.first}',
-        );
-      } else if (widget.assignmentStore.recoveryWarning != null) {
+      if (_reminders.serviceWarnings.isNotEmpty) {
+        _showMessage('提醒时间已保存；提醒安排失败：${_reminders.serviceWarnings.first}');
+      } else if (_reminders.recoveryWarning != null) {
         _showMessage('提醒时间已保存；提醒恢复仍需检查');
       } else {
         _showMessage('提醒时间已保存，作业通知已更新');
@@ -1615,7 +1634,7 @@ class _ReminderSettingsScreenState extends State<ReminderSettingsScreen>
     if ((checked ?? false) &&
         !_offsets.contains(offset) &&
         _offsets.length >= ReminderRuleLimits.maxRuleCount &&
-        !ReminderRuleStore.requiresReview(_offsets.toList())) {
+        !ReminderRulePolicy.requiresReview(_offsets.toList())) {
       _showMessage('最多保存 32 条提醒规则');
       return;
     }
@@ -1677,8 +1696,7 @@ class _ReminderSettingsScreenState extends State<ReminderSettingsScreen>
 
   Future<void> _requestNotificationPermission() async {
     try {
-      final granted = await widget.assignmentStore.notificationService
-          .requestNotificationsPermission();
+      final granted = await _reminders.requestNotificationsPermission();
       if (!mounted) return;
       if (!granted) {
         await _openPermissionSettings(
@@ -1711,11 +1729,10 @@ class _ReminderSettingsScreenState extends State<ReminderSettingsScreen>
   Future<void> _saveNotificationListener(bool value) async {
     setState(() => _saving = true);
     try {
-      final saved = await widget.assignmentStore
-          .saveNotificationListenerEnabled(value);
+      final saved = await _reminders.saveNotificationListenerEnabled(value);
       if (!mounted) return;
       if (!saved) {
-        _showMessage(widget.assignmentStore.operationError ?? '设置保存失败，请重试');
+        _showMessage(_reminders.operationError ?? '设置保存失败，请重试');
         return;
       }
       if (value && _listenerGranted != true) {
@@ -1743,15 +1760,14 @@ class _ReminderSettingsScreenState extends State<ReminderSettingsScreen>
   Future<void> _saveNewAssignmentReminder(bool value) async {
     setState(() => _saving = true);
     try {
-      final saved = await widget.assignmentStore
-          .saveNewAssignmentReminderEnabled(value);
+      final saved = await _reminders.saveNewAssignmentReminderEnabled(value);
       if (mounted) {
         _showMessage(
           saved
               ? value
                     ? '新增正式作业提醒已开启'
                     : '新增正式作业提醒已关闭；截止提醒仍由原规则控制'
-              : widget.assignmentStore.operationError ?? '设置保存失败，请重试',
+              : _reminders.operationError ?? '设置保存失败，请重试',
         );
       }
     } finally {
@@ -1762,17 +1778,18 @@ class _ReminderSettingsScreenState extends State<ReminderSettingsScreen>
   Future<void> _saveNightBreakthrough(bool value) async {
     setState(() => _saving = true);
     try {
-      final saved = await widget.assignmentStore
-          .saveAllowUrgentDeadlineNightBreakthrough(value);
+      final saved = await _reminders.saveAllowUrgentDeadlineNightBreakthrough(
+        value,
+      );
       if (mounted) {
         _showMessage(
           saved
-              ? widget.assignmentStore.serviceWarnings.isNotEmpty
-                    ? '夜间穿透设置已保存，但提醒仍需处理：${widget.assignmentStore.serviceWarnings.first}'
+              ? _reminders.serviceWarnings.isNotEmpty
+                    ? '夜间穿透设置已保存，但提醒仍需处理：${_reminders.serviceWarnings.first}'
                     : value
                     ? '已允许 ≤1 小时紧急截止在夜间静音时段提醒'
                     : '已关闭夜间静音穿透，23:30–07:30 默认静音'
-              : widget.assignmentStore.operationError ?? '设置保存失败，请重试',
+              : _reminders.operationError ?? '设置保存失败，请重试',
         );
         if (saved) unawaited(_loadHealth(force: true));
       }
@@ -1784,9 +1801,9 @@ class _ReminderSettingsScreenState extends State<ReminderSettingsScreen>
   Future<void> _savePrivacy(bool value) async {
     setState(() => _saving = true);
     try {
-      await widget.assignmentStore.saveNotificationDetails(value);
+      await _reminders.saveNotificationDetails(value);
       if (mounted) {
-        _showMessage(widget.assignmentStore.error ?? '通知隐私已保存，待发提醒已更新');
+        _showMessage(_reminders.error ?? '通知隐私已保存，待发提醒已更新');
       }
     } finally {
       if (mounted) setState(() => _saving = false);

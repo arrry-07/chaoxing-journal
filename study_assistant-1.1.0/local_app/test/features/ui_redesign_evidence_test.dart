@@ -1,4 +1,5 @@
 import 'dart:async';
+import '../support/test_assembler.dart';
 import 'dart:io';
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
@@ -17,22 +18,28 @@ import 'package:study_assistant_mobile/src/features/assignment_detail_screen.dar
 import 'package:study_assistant_mobile/src/features/login_screen.dart';
 import 'package:study_assistant_mobile/src/features/reminder_settings_screen.dart';
 import 'package:study_assistant_mobile/src/features/sync_status_screen.dart';
-import '../support/fakes/test_fakes.dart';
 import 'package:study_assistant_mobile/src/features/widgets/update_dialog.dart';
 import 'package:study_assistant_mobile/src/features/widgets/assignment_card.dart';
 import 'package:journal_core/journal_core.dart';
-import 'package:study_assistant_mobile/src/services/assignment_store.dart';
 import 'package:study_assistant_mobile/src/services/local_notification_service.dart';
 import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
 import 'package:study_assistant_mobile/src/services/widget_snapshot_service.dart';
 
-class _Store extends AssignmentStore {
+class _Store extends TestJournalScope {
   _Store()
-    : super(
+    : super.create(
         sessionStore: SecureSessionStore(),
         notificationService: LocalNotificationService(),
         widgetSnapshotService: WidgetSnapshotService(),
-      );
+      ) {
+    bindOverrides(
+      sync: _EvidenceNoAutoSyncView(controllers!.sync, pulse: pulse),
+    );
+  }
+}
+
+class _EvidenceNoAutoSyncView extends DelegatingSyncStatusFeed {
+  _EvidenceNoAutoSyncView(super.base, {super.pulse});
   @override
   Future<bool> runDueAutoSync({DateTime? now}) async => false;
 }
@@ -135,16 +142,18 @@ void main() {
         ],
       };
       s.replaceAssignmentsForTest(rows);
-      s.syncReport = SyncReport(
-        phase: scene == 'running'
-            ? SyncPhase.running
-            : scene.startsWith('failed')
-            ? SyncPhase.failed
-            : SyncPhase.success,
-        lastDataSuccessAt: scene == 'failed-empty' ? null : now,
-        issues: scene.startsWith('failed')
-            ? [const SyncIssue(SyncIssueKind.network, 'fixture')]
-            : [],
+      s.replaceSyncReportForTest(
+        SyncReport(
+          phase: scene == 'running'
+              ? SyncPhase.running
+              : scene.startsWith('failed')
+              ? SyncPhase.failed
+              : SyncPhase.success,
+          lastDataSuccessAt: scene == 'failed-empty' ? null : now,
+          issues: scene.startsWith('failed')
+              ? [const SyncIssue(SyncIssueKind.network, 'fixture')]
+              : [],
+        ),
       );
       final route = scene.startsWith('stats')
           ? '/stats'
@@ -162,45 +171,27 @@ void main() {
       final router = GoRouter(
         initialLocation: route,
         routes: [
-          GoRoute(
-            path: '/login',
-            builder: (_, __) => LoginScreen(store: s),
-          ),
+          GoRoute(path: '/login', builder: (_, __) => LoginScreen()),
           ShellRoute(
-            builder: (_, __, child) =>
-                AppShell(assignmentStore: s, child: child),
+            builder: (_, __, child) => AppShell(scope: s, child: child),
             routes: [
               GoRoute(
                 path: '/assignments',
-                builder: (_, __) => AssignmentListScreen(store: s),
+                builder: (_, __) => AssignmentListScreen(),
               ),
-              GoRoute(
-                path: '/stats',
-                builder: (_, __) => StatsScreen(store: s),
-              ),
-              GoRoute(
-                path: '/calendar',
-                builder: (_, __) => CalendarScreen(store: s),
-              ),
-              GoRoute(
-                path: '/profile',
-                builder: (_, __) => ProfileScreen(store: s),
-              ),
+              GoRoute(path: '/stats', builder: (_, __) => StatsScreen()),
+              GoRoute(path: '/calendar', builder: (_, __) => CalendarScreen()),
+              GoRoute(path: '/profile', builder: (_, __) => ProfileScreen()),
               GoRoute(
                 path: '/detail',
-                builder: (_, __) => AssignmentDetailScreen(
-                  store: s,
-                  assignmentId: rows.first.id,
-                ),
+                builder: (_, __) =>
+                    AssignmentDetailScreen(assignmentId: rows.first.id),
               ),
               GoRoute(
                 path: '/reminders',
-                builder: (_, __) => ReminderSettingsScreen(assignmentStore: s),
+                builder: (_, __) => ReminderSettingsScreen(),
               ),
-              GoRoute(
-                path: '/sync',
-                builder: (_, __) => SyncStatusScreen(store: s),
-              ),
+              GoRoute(path: '/sync', builder: (_, __) => SyncStatusScreen()),
               GoRoute(path: '/dialog', builder: (_, __) => const SizedBox()),
             ],
           ),
@@ -211,38 +202,41 @@ void main() {
       await t.pumpWidget(
         RepaintBoundary(
           key: boundary,
-          child: MaterialApp.router(
-            debugShowCheckedModeBanner: false,
-            theme: StudyAssistantTheme.light,
-            routerConfig: router,
-            builder: (context, child) => MediaQuery(
-              data: MediaQueryData(
-                size: Size(width, height),
-                padding: const EdgeInsets.only(top: 24, bottom: 16),
-                textScaler: TextScaler.linear(scale),
-              ),
-              child: Column(
-                children: [
-                  Material(
-                    color: const Color(0xFFF7F5EC),
-                    child: SizedBox(
-                      height: 18 * scale,
-                      child: const Center(
-                        child: Text(
-                          '样例数据 · 布局验收',
-                          style: TextStyle(
-                            fontFamily: Journal.bodyFamily,
-                            fontSize: 11,
-                            height: 1.2,
-                            color: Color(0xFF53645A),
-                            decoration: TextDecoration.none,
+          child: JournalScope(
+            data: s,
+            child: MaterialApp.router(
+              debugShowCheckedModeBanner: false,
+              theme: StudyAssistantTheme.light,
+              routerConfig: router,
+              builder: (context, child) => MediaQuery(
+                data: MediaQueryData(
+                  size: Size(width, height),
+                  padding: const EdgeInsets.only(top: 24, bottom: 16),
+                  textScaler: TextScaler.linear(scale),
+                ),
+                child: Column(
+                  children: [
+                    Material(
+                      color: const Color(0xFFF7F5EC),
+                      child: SizedBox(
+                        height: 18 * scale,
+                        child: const Center(
+                          child: Text(
+                            '样例数据 · 布局验收',
+                            style: TextStyle(
+                              fontFamily: Journal.bodyFamily,
+                              fontSize: 11,
+                              height: 1.2,
+                              color: Color(0xFF53645A),
+                              decoration: TextDecoration.none,
+                            ),
                           ),
                         ),
                       ),
                     ),
-                  ),
-                  Expanded(child: child!),
-                ],
+                    Expanded(child: child!),
+                  ],
+                ),
               ),
             ),
           ),

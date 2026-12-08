@@ -5,11 +5,14 @@ import 'dart:math';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
-import 'package:shared_preferences/shared_preferences.dart';
+import 'package:journal_core/journal_core.dart';
+import 'package:journal_data/journal_data.dart';
 import 'package:timezone/data/latest.dart' as timezone_data;
 import 'package:timezone/timezone.dart' as tz;
 
-import 'package:journal_core/journal_core.dart';
+import '../local/shared_prefs_notification_ledger_repository.dart';
+import '../platform/generated/interaction_and_migration.g.dart';
+import '../platform/generated/permissions_and_links.g.dart';
 import 'reminder_rule_store.dart';
 
 part 'local_notification_channels.dart';
@@ -51,14 +54,18 @@ class LocalNotificationService {
   LocalNotificationService({
     NotificationPayloadHandler? onPayload,
     FlutterLocalNotificationsPlugin? plugin,
+    NotificationLedgerRepository? ledgerRepository,
     DateTime Function()? clock,
     tz.Location? location,
   }) : _onPayload = onPayload,
        _plugin = plugin ?? FlutterLocalNotificationsPlugin(),
+       _ledger =
+           ledgerRepository ?? const SharedPrefsNotificationLedgerRepository(),
        _clock = clock ?? DateTime.now,
        _location = location;
 
   final FlutterLocalNotificationsPlugin _plugin;
+  final NotificationLedgerRepository _ledger;
   final DateTime Function() _clock;
   final tz.Location? _location;
   String? lastWarning;
@@ -100,12 +107,8 @@ class LocalNotificationService {
     90,
     180,
   ]);
-  static const _permissionsChannel = MethodChannel(
-    PlatformChannels.permissions,
-  );
-  static const _legacyMigrationChannel = MethodChannel(
-    PlatformChannels.legacyAssignmentMigration,
-  );
+  static final _permissionsApi = PermissionsHostApi();
+  static final _legacyMigrationApi = LegacyAssignmentMigrationHostApi();
 
   static final _androidChannels = _buildAndroidChannels();
   static final _extraChannels = _buildExtraChannels();
@@ -121,9 +124,6 @@ class LocalNotificationService {
     'summary',
   ];
   static const _scheduleCategories = [..._learningScheduleCategories, 'campus'];
-  static const _scheduleJournalPrefix = 'notification_schedule_v2_journal_';
-  static const _scheduleActivePrefix = 'notification_schedule_v2_active_';
-  static const _summaryEvidenceKey = 'notification_summary_evidence_v1';
   NotificationPayloadHandler? _onPayload;
   String? _pendingPayload;
 

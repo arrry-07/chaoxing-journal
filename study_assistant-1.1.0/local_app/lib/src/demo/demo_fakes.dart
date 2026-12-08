@@ -7,19 +7,12 @@ import 'package:chaoxing_client/chaoxing_client.dart';
 import 'package:dio/dio.dart';
 import 'package:journal_core/journal_core.dart';
 
+import '../domain/scope/journal_platform_contracts.dart';
+import '../domain/update/app_update_controller.dart';
 import '../platform/campus_credential_store.dart';
-import '../services/app_log_recorder.dart';
-import '../services/app_update_controller.dart';
-import '../services/app_update_service.dart';
 import '../services/background_reminder_gateway.dart';
-import '../services/backup_service.dart';
 import '../services/cloud_sync_transport.dart';
-import '../services/external_link_service.dart';
-import '../services/feedback_submission_service.dart';
 import '../services/local_notification_service.dart';
-import '../services/manual_attachment_service.dart';
-import '../services/permission_settings_service.dart';
-import '../services/personal_file_service.dart';
 import '../services/secure_session_store.dart';
 import '../services/widget_snapshot_service.dart';
 import 'demo_data_catalog.dart';
@@ -257,7 +250,7 @@ class DemoWidgetSnapshotService extends WidgetSnapshotService {
 }
 
 /// Offline in-memory background reminder gateway for `DEMO_MODE=true`.
-/// Never invokes `PlatformChannels.backgroundReminders`.
+/// Never invokes `BackgroundRemindersHostApi`.
 class DemoBackgroundReminderGateway extends BackgroundReminderGateway {
   DemoBackgroundReminderGateway({DateTime? clockNow})
     : _clockNow = clockNow ?? DemoDataCatalog.fixedNow;
@@ -695,9 +688,12 @@ class DemoAppUpdateController extends AppUpdateController {
   DemoAppUpdateController({
     AppUpdateService? service,
     ExternalLinkService? links,
+    IgnoredUpdateVersionStore? ignoredVersionStore,
   }) : super(
          service: service ?? DemoAppUpdateService(),
          links: links ?? DemoExternalLinkService(),
+         ignoredVersionStore:
+             ignoredVersionStore ?? InMemoryIgnoredUpdateVersionStore(),
        );
 
   @override

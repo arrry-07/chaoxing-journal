@@ -5,7 +5,6 @@ import 'package:study_assistant_mobile/src/features/local_records_screen.dart';
 import 'package:study_assistant_mobile/src/features/profile_screen.dart';
 import 'package:study_assistant_mobile/src/features/stats_screen.dart';
 import 'package:journal_core/journal_core.dart';
-import 'package:study_assistant_mobile/src/services/assignment_store.dart';
 import 'package:study_assistant_mobile/src/services/local_notification_service.dart';
 import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
 import 'package:study_assistant_mobile/src/services/widget_snapshot_service.dart';
@@ -42,7 +41,7 @@ Assignment _exam({
   lastSyncedAt: DateTime.utc(2026, 11, 16, 8),
 );
 
-AssignmentStore _store() => JournalTestHarness.createStore(
+JournalControllers _store() => JournalTestHarness.createControllers(
   sessionStore: SecureSessionStore(),
   notificationService: LocalNotificationService(),
   widgetSnapshotService: WidgetSnapshotService(),
@@ -82,7 +81,10 @@ void main() {
     store.replaceAssignmentsForTest([formal, noticeA, noticeB, work]);
 
     await tester.pumpWidget(
-      MaterialApp(home: LocalRecordsScreen(store: store)),
+      JournalScope(
+        data: store,
+        child: MaterialApp(home: LocalRecordsScreen()),
+      ),
     );
 
     expect(find.text('2 条记录'), findsOneWidget);
@@ -98,8 +100,9 @@ void main() {
     final now = DateTime.utc(2026, 11, 16, 8);
 
     await tester.pumpWidget(
-      MaterialApp(
-        home: StatsScreen(store: store, clock: () => now),
+      JournalScope(
+        data: store,
+        child: MaterialApp(home: StatsScreen(clock: () => now)),
       ),
     );
     await tester.pumpAndSettle();
@@ -115,7 +118,12 @@ void main() {
     addTearDown(store.dispose);
     store.replaceAssignmentsForTest([formal, noticeA, noticeB, work]);
 
-    await tester.pumpWidget(MaterialApp(home: ProfileScreen(store: store)));
+    await tester.pumpWidget(
+      JournalScope(
+        data: store,
+        child: MaterialApp(home: ProfileScreen()),
+      ),
+    );
     await tester.scrollUntilVisible(find.text('学习记录'), 300);
 
     expect(find.text('2 项课业 · 0 条变化'), findsOneWidget);
@@ -130,11 +138,13 @@ void main() {
     store.replaceAssignmentsForTest([formal, noticeA, noticeB, work]);
 
     await tester.pumpWidget(
-      MaterialApp(
-        home: AssignmentDetailScreen(
-          store: store,
-          assignmentId: formal.id,
-          clock: () => DateTime.utc(2026, 11, 16, 8),
+      JournalScope(
+        data: store,
+        child: MaterialApp(
+          home: AssignmentDetailScreen(
+            assignmentId: formal.id,
+            clock: () => DateTime.utc(2026, 11, 16, 8),
+          ),
         ),
       ),
     );
