@@ -880,6 +880,7 @@ class _ProfileScreenState extends State<ProfileScreen>
         controller: controller,
         service: updateService ?? AppUpdateService(),
         links: externalLinkService,
+        deviceSettingsRepository: store.deviceSettings,
       ),
     );
   }

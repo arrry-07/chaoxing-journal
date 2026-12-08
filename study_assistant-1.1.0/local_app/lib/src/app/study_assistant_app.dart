@@ -131,7 +131,11 @@ class _StudyAssistantAppShellState extends State<StudyAssistantAppShell>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    _updates = widget.updateController ?? AppUpdateController();
+    _updates =
+        widget.updateController ??
+        AppUpdateController(
+          deviceSettingsRepository: assignmentStore.deviceSettings,
+        );
     _lastAuthenticated = assignmentStore.isAuthenticated;
     _lastAccountEpoch = assignmentStore.accountEpoch;
     _lastAccountHash = assignmentStore.accountHash;

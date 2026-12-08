@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:journal_data/journal_data.dart';
 import '../../app/app_version.dart';
 import '../../app/journal.dart';
 import '../../app/transient_feedback.dart';
@@ -35,11 +36,13 @@ class UpdateDialog extends StatefulWidget {
     this.controller,
     this.service,
     this.links,
+    this.deviceSettingsRepository,
     this.refreshOnOpen = false,
   });
   final AppUpdateController? controller;
   final AppUpdateService? service;
   final ExternalLinkService? links;
+  final DeviceSettingsAndFenceRepository? deviceSettingsRepository;
   final bool refreshOnOpen;
   @override
   State<UpdateDialog> createState() => _UpdateDialogState();
@@ -66,7 +69,11 @@ class _UpdateDialogState extends State<UpdateDialog> {
     super.initState();
     task =
         widget.controller ??
-        AppUpdateController(service: widget.service, links: widget.links);
+        AppUpdateController(
+          service: widget.service,
+          links: widget.links,
+          deviceSettingsRepository: widget.deviceSettingsRepository,
+        );
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted &&
           (widget.refreshOnOpen ||

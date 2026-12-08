@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "baseline_stage": "P1-ui",
-  "assignment_store_fields_max": 59,
+  "assignment_store_fields_max": 11,
   "assignment_store_lib_importers_max": 37,
   "local_repository_lines_max": 2989,
   "shared_preferences_lib_files_max": 9,
@@ -36,7 +36,7 @@
     "study_assistant-1.1.0/local_app/test/services/storage_capacity_benchmark_test.dart",
     "study_assistant-1.1.0/local_app/test/support/test_assembler.dart"
   ],
-  "silent_catch_underscore_max": 90,
+  "silent_catch_underscore_max": 78,
   "raw_from_environment_outside_config": 0,
   "snapshot_named_tests": 0,
   "ui_spacing_literals_max": 528,

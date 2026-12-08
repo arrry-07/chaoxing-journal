@@ -119,4 +119,17 @@ class HomeFilters {
       return const HomeFilters();
     }
   }
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is HomeFilters &&
+          other.query == query &&
+          other.courseKey == courseKey &&
+          other.deadline == deadline &&
+          other.sortOrder == sortOrder &&
+          other.type == type;
+
+  @override
+  int get hashCode => Object.hash(query, courseKey, deadline, sortOrder, type);
 }

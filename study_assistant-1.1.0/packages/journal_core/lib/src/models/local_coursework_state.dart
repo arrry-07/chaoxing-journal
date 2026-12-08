@@ -349,6 +349,9 @@ class LocalCourseworkState {
   }
 
   @override
-  int get hashCode =>
-      Object.hashAll(entries.entries.map((e) => Object.hash(e.key, e.value)));
+  int get hashCode => Object.hashAllUnordered(
+    entries.entries.map(
+      (MapEntry<String, LocalCourseworkEntry> e) => Object.hash(e.key, e.value),
+    ),
+  );
 }

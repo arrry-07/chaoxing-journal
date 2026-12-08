@@ -1,30 +1,47 @@
 import 'package:journal_core/journal_core.dart';
 
-/// Lightweight campus binding header read before consulting Keystore
-/// credentials or decoding cached datasets.
+/// Opaque single-read payload token captured atomically with
+/// [CampusBindingHeader] so [CampusCacheRepository.decodeCapturedSnapshot]
+/// decodes the exact same storage read without a second I/O after awaiting
+/// Keystore credentials.
+abstract interface class CapturedCampusPayload {
+  const CapturedCampusPayload();
+}
+
+/// Pure value header read before consulting Keystore credentials or decoding
+/// cached campus datasets.
 class CampusBindingHeader {
   const CampusBindingHeader({
     required this.epoch,
     required this.owner,
     required this.unbindingPending,
     required this.showSchedule,
-    CampusLocalSnapshot? Function()? snapshotDecoder,
-  }) : _snapshotDecoder = snapshotDecoder;
+  });
 
   final int epoch;
   final String? owner;
   final bool unbindingPending;
   final bool showSchedule;
-  final CampusLocalSnapshot? Function()? _snapshotDecoder;
 
-  /// Whether this header carries a single-read captured payload decoder.
-  bool get hasCapturedSource => _snapshotDecoder != null;
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is CampusBindingHeader &&
+          other.epoch == epoch &&
+          other.owner == owner &&
+          other.unbindingPending == unbindingPending &&
+          other.showSchedule == showSchedule;
 
-  /// Lazily decodes the full [CampusLocalSnapshot] from the exact payload
-  /// captured when this header was read, avoiding a second storage read after
-  /// awaiting credentials.
-  CampusLocalSnapshot? decodeCapturedSnapshot() => _snapshotDecoder?.call();
+  @override
+  int get hashCode => Object.hash(epoch, owner, unbindingPending, showSchedule);
 }
+
+/// Single-read capture pairing [header] with the repository's opaque
+/// [CapturedCampusPayload] handle from that exact read.
+typedef CapturedCampusHeader = ({
+  CampusBindingHeader header,
+  CapturedCampusPayload payload,
+});
 
 /// Persisted CSUST campus local snapshot payload.
 class CampusLocalSnapshot {
@@ -60,6 +77,12 @@ class CampusLocalSnapshot {
 /// 2. Credentials isolation: campus passwords/cookies stay in Android Keystore
 ///    (`CampusCredentialStore`) and never enter this snapshot.
 abstract interface class CampusCacheRepository {
+  Future<CapturedCampusHeader> captureCampusHeader();
+
+  CampusLocalSnapshot? decodeCapturedSnapshot(
+    covariant CapturedCampusPayload payload,
+  );
+
   Future<CampusBindingHeader> loadCampusHeader();
 
   Future<CampusLocalSnapshot?> loadCampusLocalSnapshot();

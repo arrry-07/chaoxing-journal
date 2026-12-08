@@ -1,12 +1,17 @@
+import 'package:campus_client/campus_client.dart';
 import 'package:chaoxing_client/chaoxing_client.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:journal_core/journal_core.dart';
 import 'package:journal_data/journal_data.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:study_assistant_mobile/src/domain/campus/campus_controller.dart';
+import 'package:study_assistant_mobile/src/domain/cloud_sync/cloud_sync_controller.dart';
+import 'package:study_assistant_mobile/src/domain/personal/personal_controller.dart';
 import 'package:study_assistant_mobile/src/domain/reminders/reminder_controller.dart';
 import 'package:study_assistant_mobile/src/domain/serial_operation_queue.dart';
 import 'package:study_assistant_mobile/src/domain/session/session_controller.dart';
 import 'package:study_assistant_mobile/src/domain/sync/sync_controller.dart';
+import 'package:study_assistant_mobile/src/domain/update/app_update_controller.dart';
 import 'package:study_assistant_mobile/src/local/local_assignment_repository.dart';
 import 'package:study_assistant_mobile/src/local/native_shared_prefs_adapter.dart';
 import 'package:study_assistant_mobile/src/local/shared_prefs_campus_cache_repository.dart';
@@ -15,6 +20,9 @@ import 'package:study_assistant_mobile/src/local/shared_prefs_notification_ledge
 import 'package:study_assistant_mobile/src/local/shared_prefs_personal_state_direct_writes_repository.dart';
 import 'package:study_assistant_mobile/src/local/shared_prefs_reminder_settings_direct_writes_repository.dart';
 import 'package:study_assistant_mobile/src/local/shared_prefs_sync_metadata_repository.dart';
+import 'package:study_assistant_mobile/src/platform/campus_credential_store.dart';
+import 'package:study_assistant_mobile/src/services/app_update_service.dart';
+import 'package:study_assistant_mobile/src/services/external_link_service.dart';
 import 'package:study_assistant_mobile/src/services/personal_file_service.dart';
 import 'package:study_assistant_mobile/src/services/app_log_recorder.dart';
 import 'package:study_assistant_mobile/src/services/assignment_store.dart';
@@ -598,4 +606,142 @@ class JournalTestHarness {
       hooks: hooks,
     );
   }
+
+  /// Factory for constructing a standalone [DisplayPreferencesController]
+  /// without instantiating `AssignmentStore` or unrelated domains (`C3.4`).
+  static DisplayPreferencesController createDisplayPreferencesController({
+    required SessionReadPort session,
+    DeviceSettingsAndFenceRepository? deviceSettings,
+    WidgetSnapshotService? widgetSnapshotService,
+    DateTime Function()? clock,
+    DisplayPreferencesCollaborationHooks hooks =
+        const DisplayPreferencesCollaborationHooks(),
+  }) => DisplayPreferencesController(
+    session: session,
+    deviceSettings:
+        deviceSettings ?? const SharedPrefsDeviceSettingsRepository(),
+    widgetSnapshotService: widgetSnapshotService ?? FakeWidgetSnapshotService(),
+    clock: clock,
+    hooks: hooks,
+  );
+
+  /// Factory for constructing a standalone [PersonalController] paired with a
+  /// [SessionReadPort] in domain unit tests without instantiating
+  /// `AssignmentStore` or unrelated domains (`C3.4`).
+  static PersonalController createPersonalController({
+    required SessionReadPort session,
+    PersonalStateRepository? personalStateRepository,
+    PersonalStateDirectWritesRepository? personalStateDirectWrites,
+    CourseworkRepository? courseworkRepository,
+    AccountSessionRepository? accountSessionRepository,
+    ManualAttachmentService? manualAttachmentService,
+    BackgroundReminderGateway backgroundReminderGateway =
+        const BackgroundReminderGateway(),
+    bool manageBackgroundSchedule = true,
+    DateTime Function()? clock,
+    SerialOperationQueue? operationQueue,
+    PreviewAssignmentsMerger? mergePreviewAssignments,
+    PersonalWarningLogger? warningLogger,
+    PersonalCollaborationHooks hooks = const PersonalCollaborationHooks(),
+  }) {
+    final fallbackRepo =
+        personalStateRepository == null ||
+            personalStateDirectWrites == null ||
+            courseworkRepository == null ||
+            accountSessionRepository == null
+        ? LocalAssignmentRepository(
+            backgroundReminderGateway: backgroundReminderGateway,
+            clock: clock,
+          )
+        : null;
+    return PersonalController(
+      session: session,
+      personalStateRepository: personalStateRepository ?? fallbackRepo!,
+      personalStateDirectWrites:
+          personalStateDirectWrites ??
+          SharedPrefsPersonalStateDirectWritesRepository(
+            repository: fallbackRepo!,
+          ),
+      courseworkRepository: courseworkRepository ?? fallbackRepo!,
+      accountSessionRepository: accountSessionRepository ?? fallbackRepo!,
+      manualAttachmentService: manualAttachmentService,
+      backgroundReminderGateway: backgroundReminderGateway,
+      manageBackgroundSchedule: manageBackgroundSchedule,
+      clock: clock,
+      operationQueue: operationQueue,
+      mergePreviewAssignments:
+          mergePreviewAssignments ?? LocalAssignmentRepository.mergeAssignments,
+      warningLogger: warningLogger,
+      hooks: hooks,
+    );
+  }
+
+  /// Factory for constructing a standalone [CloudSyncController] paired with a
+  /// [SessionReadPort] in domain unit tests without instantiating
+  /// `AssignmentStore` or unrelated domains (`C3.4`).
+  static CloudSyncController createCloudSyncController({
+    required SessionReadPort session,
+    CloudSyncRepository? cloudSyncRepository,
+    PersonalStateRepository? personalStateRepository,
+    AccountSessionRepository? accountSessionRepository,
+    SecureSessionStore? sessionStore,
+    CloudSyncTransport? cloudSyncTransport,
+    CloudSyncTransport? cloudSettingsTransport,
+    bool manageBackgroundSchedule = true,
+    DateTime Function()? clock,
+    SerialOperationQueue? operationQueue,
+    CloudSyncWarningLogger? warningLogger,
+    CloudSyncCollaborationHooks hooks = const CloudSyncCollaborationHooks(),
+  }) {
+    final fallbackRepo =
+        cloudSyncRepository == null ||
+            personalStateRepository == null ||
+            accountSessionRepository == null
+        ? LocalAssignmentRepository(clock: clock)
+        : null;
+    return CloudSyncController(
+      session: session,
+      cloudSyncRepository: cloudSyncRepository ?? fallbackRepo!,
+      personalStateRepository: personalStateRepository ?? fallbackRepo!,
+      accountSessionRepository: accountSessionRepository ?? fallbackRepo!,
+      sessionStore: sessionStore ?? FakeSecureSessionStore(),
+      cloudSyncTransport: cloudSyncTransport,
+      cloudSettingsTransport: cloudSettingsTransport,
+      manageBackgroundSchedule: manageBackgroundSchedule,
+      clock: clock,
+      operationQueue: operationQueue,
+      warningLogger: warningLogger,
+      hooks: hooks,
+    );
+  }
+
+  /// Factory for constructing a standalone [CampusController] without
+  /// `src/local/` coupling in domain code (`C3.4`).
+  static CampusController createCampusController({
+    CampusCredentialStore credentials = const CampusCredentialStore(),
+    CampusCacheRepository? cacheRepository,
+    CampusHttp Function()? createHttp,
+    CampusNotificationWriter? writeNotifications,
+    DateTime Function()? clock,
+  }) => CampusController(
+    credentials: credentials,
+    cacheRepository:
+        cacheRepository ?? const SharedPrefsCampusCacheRepository(),
+    createHttp: createHttp,
+    writeNotifications: writeNotifications,
+    clock: clock,
+  );
+
+  /// Factory for constructing a standalone [AppUpdateController] backed by
+  /// [SharedPrefsDeviceSettingsRepository] by default (`C3.4`).
+  static AppUpdateController createAppUpdateController({
+    AppUpdateService? service,
+    ExternalLinkService? links,
+    DeviceSettingsAndFenceRepository? deviceSettingsRepository,
+  }) => AppUpdateController(
+    service: service,
+    links: links,
+    deviceSettingsRepository:
+        deviceSettingsRepository ?? const SharedPrefsDeviceSettingsRepository(),
+  );
 }

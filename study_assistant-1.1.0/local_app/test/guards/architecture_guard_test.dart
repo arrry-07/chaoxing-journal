@@ -261,7 +261,11 @@ void main() {
             !dst.startsWith('src/local/') &&
             !dst.startsWith('src/platform/') &&
             !dst.startsWith('src/services/') &&
-            !(src == 'src/services/assignment_store.dart' &&
+            !(const <String>{
+                  'src/services/assignment_store.dart',
+                  'src/services/campus_store.dart',
+                  'src/services/app_update_controller.dart',
+                }.contains(src) &&
                 dst.startsWith('src/domain/')) &&
             dst != 'src/app/app_version.dart') {
           violations.add('services forbidden edge: $src -> $dst');

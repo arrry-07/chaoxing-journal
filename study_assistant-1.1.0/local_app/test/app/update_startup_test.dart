@@ -227,7 +227,9 @@ void main() {
     'real app shows available release on startup and ignore closes it',
     (t) async {
       final source = Releases();
-      final task = AppUpdateController(service: source);
+      final task = JournalTestHarness.createAppUpdateController(
+        service: source,
+      );
       final store = JournalTestHarness.createStore(
         sessionStore: SecureSessionStore(),
         notificationService: LocalNotificationService(),
@@ -250,7 +252,9 @@ void main() {
       await t.pumpWidget(const SizedBox.shrink());
       task.dispose();
       store.dispose();
-      final restarted = AppUpdateController(service: source);
+      final restarted = JournalTestHarness.createAppUpdateController(
+        service: source,
+      );
       expect(await restarted.checkOnStartup(), isFalse);
       restarted.dispose();
     },
@@ -259,11 +263,15 @@ void main() {
     'ignore survives controller restart but manual check and newer version work',
     () async {
       final source = Releases();
-      final first = AppUpdateController(service: source);
+      final first = JournalTestHarness.createAppUpdateController(
+        service: source,
+      );
       await first.check();
       expect(await first.ignoreCurrentVersion(), isTrue);
       first.dispose();
-      final second = AppUpdateController(service: source);
+      final second = JournalTestHarness.createAppUpdateController(
+        service: source,
+      );
       expect(await second.checkOnStartup(), isFalse);
       await second.check();
       expect(second.update, next);
@@ -276,7 +284,9 @@ void main() {
         apkDownloadUrl: 'https://example.org/new.apk',
         releaseNotes: '',
       );
-      final third = AppUpdateController(service: source);
+      final third = JournalTestHarness.createAppUpdateController(
+        service: source,
+      );
       addTearDown(third.dispose);
       expect(await third.checkOnStartup(), isTrue);
     },

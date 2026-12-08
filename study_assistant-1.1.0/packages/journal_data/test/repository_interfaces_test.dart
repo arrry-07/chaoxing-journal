@@ -49,8 +49,16 @@ void main() {
         unbindingPending: false,
         showSchedule: true,
       );
+      final sameHeader = CampusBindingHeader(
+        epoch: int.parse('3'),
+        owner: 'hash-${0}',
+        unbindingPending: false,
+        showSchedule: true,
+      );
       expect(header.epoch, 3);
       expect(header.owner, 'hash-0');
+      expect(header, equals(sameHeader));
+      expect(header.hashCode, equals(sameHeader.hashCode));
 
       const dataset = CampusDataset(entries: <CampusEntry>[]);
       final now = DateTime.utc(2026, 12, 7);

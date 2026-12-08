@@ -4,38 +4,69 @@ import 'package:journal_core/journal_core.dart';
 import 'package:journal_data/journal_data.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+class _CapturedSharedPrefsCampusPayload implements CapturedCampusPayload {
+  const _CapturedSharedPrefsCampusPayload(this.config);
+
+  final Map<String, dynamic>? config;
+}
+
 /// [SharedPreferences]-backed implementation of [CampusCacheRepository].
 class SharedPrefsCampusCacheRepository implements CampusCacheRepository {
   const SharedPrefsCampusCacheRepository();
 
   static const String _campusPref = StorageKeyRegistry.csustCampusLocalV1;
 
+  static const CapturedCampusHeader _emptyCapture = (
+    header: CampusBindingHeader(
+      epoch: 0,
+      owner: null,
+      unbindingPending: false,
+      showSchedule: true,
+    ),
+    payload: _CapturedSharedPrefsCampusPayload(null),
+  );
+
   @override
-  Future<CampusBindingHeader> loadCampusHeader() async {
+  Future<CapturedCampusHeader> captureCampusHeader() async {
     final prefs = await SharedPreferences.getInstance();
     final raw = prefs.getString(_campusPref);
     if (raw == null) {
-      return CampusBindingHeader(
-        epoch: 0,
-        owner: null,
-        unbindingPending: false,
-        showSchedule: true,
-        snapshotDecoder: () => null,
-      );
+      return _emptyCapture;
     }
     final config = jsonDecode(raw) as Map<String, dynamic>;
-    return CampusBindingHeader(
-      epoch: config['epoch'] as int? ?? 0,
-      owner: config['owner'] is String ? config['owner'] as String : null,
-      unbindingPending: config['campusUnbindingPending'] == true,
-      showSchedule: config['showSchedule'] != false,
-      snapshotDecoder: () => _decodeConfigSnapshot(config),
+    return (
+      header: CampusBindingHeader(
+        epoch: config['epoch'] as int? ?? 0,
+        owner: config['owner'] is String ? config['owner'] as String : null,
+        unbindingPending: config['campusUnbindingPending'] == true,
+        showSchedule: config['showSchedule'] != false,
+      ),
+      payload: _CapturedSharedPrefsCampusPayload(config),
     );
   }
 
   @override
-  Future<CampusLocalSnapshot?> loadCampusLocalSnapshot() async =>
-      (await loadCampusHeader()).decodeCapturedSnapshot();
+  CampusLocalSnapshot? decodeCapturedSnapshot(CapturedCampusPayload payload) {
+    if (payload is! _CapturedSharedPrefsCampusPayload) {
+      throw ArgumentError.value(
+        payload,
+        'payload',
+        'Expected payload captured by SharedPrefsCampusCacheRepository',
+      );
+    }
+    final config = payload.config;
+    return config == null ? null : _decodeConfigSnapshot(config);
+  }
+
+  @override
+  Future<CampusBindingHeader> loadCampusHeader() async =>
+      (await captureCampusHeader()).header;
+
+  @override
+  Future<CampusLocalSnapshot?> loadCampusLocalSnapshot() async {
+    final captured = await captureCampusHeader();
+    return decodeCapturedSnapshot(captured.payload);
+  }
 
   CampusLocalSnapshot _decodeConfigSnapshot(Map<String, dynamic> config) {
     final cached =
