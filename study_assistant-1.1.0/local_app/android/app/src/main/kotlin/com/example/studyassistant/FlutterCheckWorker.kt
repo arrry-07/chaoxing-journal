@@ -46,6 +46,7 @@ class FlutterCheckWorker(
     )
     @Volatile private var activeLatch: CountDownLatch? = null
     @Volatile private var stopped = false
+    @Volatile private var runCancelled = false
     @Volatile private var activeClaim: NotificationSignalClaim? = null
 
     override fun doWork(): Result {
@@ -217,7 +218,7 @@ class FlutterCheckWorker(
                     messenger,
                     object : BackgroundWorkerHostApi {
                         override fun ready() {
-                            if (!stopped) {
+                            if (!stopped && !runCancelled) {
                                 workerFlutterApi.run(payload) { result ->
                                     result.exceptionOrNull()?.let { error ->
                                         Log.w(TAG, "flutter_run_failed:${error.javaClass.simpleName}")
@@ -283,6 +284,7 @@ class FlutterCheckWorker(
         activeLatch = null
         val received = finished && completed.get()
         if (!received) {
+            runCancelled = true
             requestDartCancellation()
             claim?.let { settleUnconfirmed(it) }
         }
@@ -439,6 +441,7 @@ class FlutterCheckWorker(
 
     override fun onStopped() {
         stopped = true
+        runCancelled = true
         activeLatch?.countDown()
         activeClaim?.let { settleUnconfirmed(it) }
         requestDartCancellation()

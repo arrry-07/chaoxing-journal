@@ -4,9 +4,9 @@ import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Coordinates cancellation and teardown for a single headless [FlutterCheckWorker]
- * engine so a stop/timeout event always gets to deliver `BackgroundWorkerFlutterApi.cancel`
- * before the engine is destroyed, while still guaranteeing bounded single-execution
- * teardown if Dart never responds.
+ * engine so a stop/timeout event always invokes `BackgroundWorkerFlutterApi.cancel`
+ * on the main thread before any reply timeout or engine destruction can take effect,
+ * while guaranteeing bounded single-execution teardown if Dart never responds.
  */
 internal class HeadlessWorkerShutdownCoordinator(
     private val dispatch: (() -> Unit) -> Unit,
@@ -23,12 +23,11 @@ internal class HeadlessWorkerShutdownCoordinator(
     private val monitor = Any()
     private var attached: AttachedEngine? = null
     private var cancelRequested = false
-    private var cancelDispatched = false
+    private var cancelSent = false
     private var cancelCompleted = false
     private var cleanupRequested = false
     private var timeoutArmed = false
     private var cancelTimeoutHandle: (() -> Unit)? = null
-    private var destroyDispatched = false
     private var destroyed = false
 
     /**
@@ -44,9 +43,8 @@ internal class HeadlessWorkerShutdownCoordinator(
         val rejected = synchronized(monitor) {
             if (attached != null) {
                 true
-            } else if (cancelRequested || cleanupRequested || destroyed || destroyDispatched) {
+            } else if (cancelRequested || cleanupRequested || destroyed) {
                 destroyed = true
-                destroyDispatched = true
                 cancelCompleted = true
                 timeoutToCancel = cancelTimeoutHandle
                 cancelTimeoutHandle = null
@@ -75,10 +73,9 @@ internal class HeadlessWorkerShutdownCoordinator(
             cancelCompleted = true
             timeoutToCancel = cancelTimeoutHandle
             cancelTimeoutHandle = null
-            if (destroyed || destroyDispatched) {
+            if (destroyed) {
                 null
             } else {
-                destroyDispatched = true
                 destroyed = true
                 attached.also { attached = null }
             }
@@ -92,61 +89,123 @@ internal class HeadlessWorkerShutdownCoordinator(
      * any thread and safe to call repeatedly.
      */
     fun requestCancellation() {
-        val shouldDispatchCancel = synchronized(monitor) {
-            if (destroyed || destroyDispatched) {
+        val shouldSchedule = synchronized(monitor) {
+            if (destroyed) {
                 false
             } else {
                 cancelRequested = true
-                if (attached != null && !cancelDispatched && !cancelCompleted) {
-                    cancelDispatched = true
-                    true
-                } else {
-                    false
-                }
+                attached != null && !cancelSent && !cancelCompleted
             }
         }
-        if (shouldDispatchCancel) {
-            dispatch { executeCancelOnMain() }
+        if (shouldSchedule) {
+            dispatch { advanceOnMain() }
         }
     }
 
     /**
-     * Requests teardown of the headless engine. If a cancellation is already in flight
-     * for an attached engine, teardown waits for either the cancellation reply or the
-     * bounded [cancelTimeoutMs] fallback before destroying the engine strictly once.
+     * Requests teardown of the headless engine. Main-thread execution drives any
+     * unsent cancellation first and only arms the bounded [cancelTimeoutMs] fallback
+     * after `cancel` has actually been attempted, so a stalled caller thread can
+     * never let the timeout expire before cancellation is sent.
      */
     fun requestCleanup() {
-        var shouldDispatchDestroy = false
-        var shouldArmTimeout = false
-        synchronized(monitor) {
+        val shouldSchedule = synchronized(monitor) {
             cleanupRequested = true
-            if (destroyed || destroyDispatched) {
-                return
-            }
-            if (attached != null && cancelRequested && !cancelCompleted) {
-                if (!timeoutArmed) {
-                    timeoutArmed = true
-                    shouldArmTimeout = true
-                }
-            } else {
-                destroyDispatched = true
-                shouldDispatchDestroy = true
-            }
+            !destroyed
         }
-        if (shouldArmTimeout) {
-            armCancelTimeout()
-        }
-        if (shouldDispatchDestroy) {
-            dispatch { executeDestroyOnMain() }
+        if (shouldSchedule) {
+            dispatch { advanceOnMain() }
         }
     }
 
-    private fun armCancelTimeout() {
+    private fun advanceOnMain() {
+        var engineToCancel: AttachedEngine? = null
+        var shouldArmTimeout = false
+        var engineToDestroy: AttachedEngine? = null
+        var runUnattached = false
+        var timeoutToCancel: (() -> Unit)? = null
+
+        synchronized(monitor) {
+            if (destroyed) {
+                return
+            }
+            val current = attached
+            if (current == null) {
+                if (cleanupRequested) {
+                    destroyed = true
+                    timeoutToCancel = cancelTimeoutHandle
+                    cancelTimeoutHandle = null
+                    runUnattached = true
+                }
+            } else if (cancelRequested && !cancelSent && !cancelCompleted) {
+                cancelSent = true
+                engineToCancel = current
+                if (cleanupRequested && !timeoutArmed) {
+                    timeoutArmed = true
+                    shouldArmTimeout = true
+                }
+            } else if (cancelRequested && !cancelCompleted) {
+                if (cleanupRequested && !timeoutArmed) {
+                    timeoutArmed = true
+                    shouldArmTimeout = true
+                }
+            } else if (cleanupRequested) {
+                destroyed = true
+                timeoutToCancel = cancelTimeoutHandle
+                cancelTimeoutHandle = null
+                engineToDestroy = current
+                attached = null
+            }
+        }
+
+        timeoutToCancel?.invoke()
+
+        val cancelTarget = engineToCancel
+        if (cancelTarget != null) {
+            val settled = AtomicBoolean(false)
+            val complete: () -> Unit = {
+                if (settled.compareAndSet(false, true)) {
+                    onCancelSettled()
+                }
+            }
+            try {
+                cancelTarget.cancel(complete)
+            } catch (error: RuntimeException) {
+                onCancelFailure(error)
+                complete()
+            }
+            armCancelTimeoutIfNeeded(shouldArmTimeout)
+            return
+        }
+
+        if (shouldArmTimeout) {
+            armCancelTimeoutIfNeeded(true)
+            return
+        }
+
+        val destroyTarget = engineToDestroy
+        if (destroyTarget != null) {
+            destroyTarget.destroy()
+        } else if (runUnattached) {
+            onUnattachedCleanup()
+        }
+    }
+
+    private fun armCancelTimeoutIfNeeded(requested: Boolean) {
+        if (!requested) {
+            return
+        }
+        val stillNeeded = synchronized(monitor) {
+            !destroyed && !cancelCompleted && cleanupRequested && cancelTimeoutHandle == null
+        }
+        if (!stillNeeded) {
+            return
+        }
         val handle = scheduleTimeout(cancelTimeoutMs) {
             onCancelSettled()
         }
         val cancelImmediately = synchronized(monitor) {
-            if (destroyed || destroyDispatched || cancelCompleted || cancelTimeoutHandle != null) {
+            if (destroyed || cancelCompleted || cancelTimeoutHandle != null) {
                 true
             } else {
                 cancelTimeoutHandle = handle
@@ -158,68 +217,17 @@ internal class HeadlessWorkerShutdownCoordinator(
         }
     }
 
-    private fun executeCancelOnMain() {
-        val engine = synchronized(monitor) {
-            if (destroyed || destroyDispatched || cancelCompleted) {
-                return
-            }
-            attached ?: return
-        }
-        val settled = AtomicBoolean(false)
-        val complete: () -> Unit = {
-            if (settled.compareAndSet(false, true)) {
-                onCancelSettled()
-            }
-        }
-        try {
-            engine.cancel(complete)
-        } catch (error: RuntimeException) {
-            onCancelFailure(error)
-            complete()
-        }
-    }
-
     private fun onCancelSettled() {
         var timeoutToCancel: (() -> Unit)? = null
-        var shouldDispatchDestroy = false
-        synchronized(monitor) {
+        val shouldSchedule = synchronized(monitor) {
             cancelCompleted = true
             timeoutToCancel = cancelTimeoutHandle
             cancelTimeoutHandle = null
-            if (cleanupRequested && !destroyed && !destroyDispatched) {
-                destroyDispatched = true
-                shouldDispatchDestroy = true
-            }
+            cleanupRequested && !destroyed
         }
         timeoutToCancel?.invoke()
-        if (shouldDispatchDestroy) {
-            dispatch { executeDestroyOnMain() }
-        }
-    }
-
-    private fun executeDestroyOnMain() {
-        var timeoutToCancel: (() -> Unit)? = null
-        var engineToDestroy: AttachedEngine? = null
-        var runUnattached = false
-        synchronized(monitor) {
-            if (destroyed) {
-                return
-            }
-            destroyed = true
-            timeoutToCancel = cancelTimeoutHandle
-            cancelTimeoutHandle = null
-            engineToDestroy = attached
-            attached = null
-            if (engineToDestroy == null) {
-                runUnattached = true
-            }
-        }
-        timeoutToCancel?.invoke()
-        val engine = engineToDestroy
-        if (engine != null) {
-            engine.destroy()
-        } else if (runUnattached) {
-            onUnattachedCleanup()
+        if (shouldSchedule) {
+            dispatch { advanceOnMain() }
         }
     }
 
