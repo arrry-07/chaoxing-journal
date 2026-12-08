@@ -487,14 +487,31 @@ class AssignmentStore extends ChangeNotifier {
   bool get _authenticated => _sessionController.isAuthenticated;
   bool get _loading => _operationQueue.isBusy;
   bool get _agreementAccepted => _sessionController.agreementAccepted;
-  ({String? message, int source}) _facadeError = (message: null, source: 0);
-  String? get _error => switch (_facadeError.source) {
-    1 => _sessionController.errorMessage,
-    2 => _syncController.errorMessage,
-    _ => _facadeError.message,
-  };
+  ({String? message, int source, String? pinError}) _facadeError = (
+    message: null,
+    source: 0,
+    pinError: null,
+  );
+  String? get pinSaveError => _facadeError.pinError;
+  String? get _error {
+    final primary = switch (_facadeError.source) {
+      1 => _sessionController.errorMessage,
+      2 => _syncController.errorMessage,
+      _ => _facadeError.message,
+    };
+    return primary ?? _facadeError.pinError;
+  }
+
   set _error(String? value) {
-    _facadeError = (message: value, source: 0);
+    _facadeError = (message: value, source: 0, pinError: _facadeError.pinError);
+  }
+
+  void _setPinSaveError(String? value) {
+    _facadeError = (
+      message: _facadeError.message,
+      source: _facadeError.source,
+      pinError: value,
+    );
   }
 
   String? get _account => _sessionController.account;
@@ -1092,10 +1109,18 @@ class AssignmentStore extends ChangeNotifier {
     hasAnyWarningBuckets: () => _warningBuckets.isNotEmpty,
     hasWidgetWarningOnly: () => hasWidgetWarningOnly,
     onSyncErrorUpdated: (next) {
-      _facadeError = (message: null, source: next != null ? 2 : 0);
+      _facadeError = (
+        message: null,
+        source: next != null ? 2 : 0,
+        pinError: _facadeError.pinError,
+      );
     },
     onQueuedOperationStart: () {
-      _facadeError = (message: null, source: 0);
+      _facadeError = (
+        message: null,
+        source: 0,
+        pinError: _facadeError.pinError,
+      );
     },
     onPublish: notifyListeners,
   );
@@ -1219,6 +1244,7 @@ class AssignmentStore extends ChangeNotifier {
       _cloudPauseRequested = false;
       _lastCloudResult = null;
       _lastCloudSettingsStatus = null;
+      _setPinSaveError(null);
       _syncController.handleLogoutImmediateReset();
       _acknowledgedDeadlineChangeIds = <String>{};
     },
@@ -1237,10 +1263,18 @@ class AssignmentStore extends ChangeNotifier {
       _lastCloudSettingsStatus = null;
     },
     onSessionErrorUpdated: (next) {
-      _facadeError = (message: null, source: next != null ? 1 : 0);
+      _facadeError = (
+        message: null,
+        source: next != null ? 1 : 0,
+        pinError: _facadeError.pinError,
+      );
     },
     onQueuedOperationStart: () {
-      _facadeError = (message: null, source: 0);
+      _facadeError = (
+        message: null,
+        source: 0,
+        pinError: _facadeError.pinError,
+      );
     },
     onQueuedOperationFinally:
         _syncController.clearActiveSyncAndPreviewOnQueueFinally,

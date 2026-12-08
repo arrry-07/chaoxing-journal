@@ -491,6 +491,58 @@ void main() {
   );
 
   test(
+    'pin save failure survives subsequent failing and succeeding syncs until cleared by a pin operation (P3 §2.4)',
+    () async {
+      TestStorageSeeder.autoSyncDisabled();
+      final repository = _FailingPinSaveRepository();
+      await repository.activateAccount('student');
+      final targetWork = _assignment(id: 'cx:work:1:2:3', title: '新作业');
+      await repository.mergeAndSave(<Assignment>[targetWork]);
+      final client = _MutableSyncClient(<Assignment>[targetWork]);
+      final store = JournalTestHarness.createStore(
+        sessionStore: FakeSecureSessionStore(
+          account: 'student',
+          password: 'pw',
+        ),
+        notificationService: FakeNotificationService(),
+        widgetSnapshotService: FakeWidgetSnapshotService(),
+        repository: repository,
+        chaoxingClient: client,
+        manageBackgroundSchedule: true,
+        clock: () => DateTime(2026, 5, 26, 12),
+      );
+      addTearDown(store.dispose);
+      await store.restoreSession();
+      expect(store.canTogglePin(targetWork), isTrue);
+
+      repository.failPinSaves = true;
+      expect(await store.togglePin(targetWork), isFalse);
+      expect(store.pinSaveError, '置顶更改未保存，请稍后重试');
+      expect(store.operationError, '置顶更改未保存，请稍后重试');
+
+      // 1. Failing sync shows sync failure while keeping pinSaveError intact.
+      client.shouldFail = true;
+      await store.syncAssignments();
+      expect(store.syncController.errorMessage, '模拟读取失败');
+      expect(store.operationError, '模拟读取失败');
+      expect(store.pinSaveError, '置顶更改未保存，请稍后重试');
+
+      // 2. Subsequent successful sync clears sync error; pin save failure resurfaces!
+      client.shouldFail = false;
+      await store.syncAssignments();
+      expect(store.syncController.error, isNull);
+      expect(store.pinSaveError, '置顶更改未保存，请稍后重试');
+      expect(store.operationError, '置顶更改未保存，请稍后重试');
+
+      // 3. Only a pin-domain operation clears the pin save error.
+      repository.failPinSaves = false;
+      expect(await store.togglePin(targetWork), isTrue);
+      expect(store.pinSaveError, isNull);
+      expect(store.operationError, isNull);
+    },
+  );
+
+  test(
     'course notice cache save failure is partial after homework save',
     () async {
       TestStorageSeeder.empty();
@@ -1733,6 +1785,22 @@ class _FailingNoticeSaveRepository extends LocalAssignmentRepository {
   ) async {
     noticeSaveAttempts++;
     throw StateError('通知缓存写入失败');
+  }
+}
+
+class _FailingPinSaveRepository extends LocalAssignmentRepository {
+  bool failPinSaves = false;
+
+  @override
+  Future<void> savePinnedAssignments(
+    PinnedAssignments pins,
+    String account, {
+    Future<bool> Function()? canCommit,
+  }) async {
+    if (failPinSaves) {
+      throw StateError('模拟置顶保存失败');
+    }
+    await super.savePinnedAssignments(pins, account, canCommit: canCommit);
   }
 }
 

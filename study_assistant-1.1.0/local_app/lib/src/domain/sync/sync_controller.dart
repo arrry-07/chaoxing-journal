@@ -366,10 +366,19 @@ class SyncController extends ChangeNotifier {
     syncStateNotifierOnly();
   }
 
+  static SyncReport _freezeReport(SyncReport report) => report.copyWith(
+    issues: List<SyncIssue>.unmodifiable(report.issues),
+    sourceResults: List<SyncSourceResult>.unmodifiable(report.sourceResults),
+  );
+
+  void _assignSyncReport(SyncReport next) {
+    _syncReport = _freezeReport(next);
+  }
+
   SyncReport get syncReport => _syncReport;
 
   set syncReport(SyncReport value) {
-    _syncReport = value;
+    _assignSyncReport(value);
     syncStateNotifierOnly();
   }
 
@@ -635,7 +644,9 @@ class SyncController extends ChangeNotifier {
     _lastSyncAttemptAt = null;
     _serverBackoffUntil = null;
     _pendingVersionUpgradeRefresh = false;
-    _syncReport = const SyncReport();
+    _assignSyncReport(const SyncReport());
+    _error = null;
+    _hooks.onSyncErrorUpdated?.call(null);
     invalidateHomeDisplayIndex();
     syncStateNotifierOnly();
   }
@@ -659,7 +670,7 @@ class SyncController extends ChangeNotifier {
     var reportNeedsRepair = reportDamaged;
     if (snapshot.report != null) {
       final rawPhase = snapshot.rawReportPhase;
-      _syncReport = snapshot.report!;
+      _assignSyncReport(snapshot.report!);
       final reportAttempt = _syncReport.attemptedAt;
       if (reportAttempt != null &&
           (_lastSyncAttemptAt == null ||
@@ -673,19 +684,21 @@ class SyncController extends ChangeNotifier {
             rawPhase == 'running' ||
             _syncReport.attemptedAt == null ||
             dataAt.isAfter(_syncReport.attemptedAt!);
-        _syncReport = _syncReport.copyWith(
-          phase: interruptedAfterDataSave ? SyncPhase.partial : null,
-          lastDataSuccessAt: dataAt.toLocal(),
-          issues: interruptedAfterDataSave
-              ? [
-                  ..._syncReport.issues,
-                  const SyncIssue(
-                    SyncIssueKind.storage,
-                    '上次同步已写入作业数据，但在保存最终同步报告前中断；请重新同步核对',
-                    stage: 'persistence',
-                  ),
-                ]
-              : null,
+        _assignSyncReport(
+          _syncReport.copyWith(
+            phase: interruptedAfterDataSave ? SyncPhase.partial : null,
+            lastDataSuccessAt: dataAt.toLocal(),
+            issues: interruptedAfterDataSave
+                ? [
+                    ..._syncReport.issues,
+                    const SyncIssue(
+                      SyncIssueKind.storage,
+                      '上次同步已写入作业数据，但在保存最终同步报告前中断；请重新同步核对',
+                      stage: 'persistence',
+                    ),
+                  ]
+                : null,
+          ),
         );
         reportNeedsRepair = true;
       }
@@ -696,11 +709,13 @@ class SyncController extends ChangeNotifier {
       } on Object catch (error) {
         _hooks.addRecoveryWarning?.call('完整同步时间暂时无法从作业仓库读取：$error');
       }
-      _syncReport = AssignmentSessionCoordinator.recoverMissingSyncReport(
-        attemptedAt: _lastSyncAttemptAt,
-        dataAt: dataAt,
-        durableFullAt: durableFullAt,
-        reportDamaged: reportDamaged,
+      _assignSyncReport(
+        AssignmentSessionCoordinator.recoverMissingSyncReport(
+          attemptedAt: _lastSyncAttemptAt,
+          dataAt: dataAt,
+          durableFullAt: durableFullAt,
+          reportDamaged: reportDamaged,
+        ),
       );
       reportNeedsRepair = _syncReport.phase != SyncPhase.idle;
     }
@@ -742,6 +757,8 @@ class SyncController extends ChangeNotifier {
   void handleLoginStarting() {
     cancelSynchronization();
     returnCheckTracker.resetForAccountOrLogout();
+    _error = null;
+    _hooks.onSyncErrorUpdated?.call(null);
     syncStateNotifierOnly();
   }
 
@@ -751,6 +768,8 @@ class SyncController extends ChangeNotifier {
     clearHomePreview(notify: true);
     returnCheckTracker.resetForAccountOrLogout();
     _changes = const <AssignmentChange>[];
+    _error = null;
+    _hooks.onSyncErrorUpdated?.call(null);
     _hooks.onDerivedCachesInvalidated?.call();
     syncStateNotifierOnly();
   }
@@ -1545,31 +1564,37 @@ class SyncController extends ChangeNotifier {
           dataTimestampMissingOrStale ||
           interruptedAfterFullSave ||
           reportMissingForDurableData) {
-        _syncReport = _syncReport.copyWith(
-          phase: interruptedAfterFullSave || reportMissingForDurableData
-              ? SyncPhase.partial
-              : null,
-          lastDataSuccessAt: dataTimestampMissingOrStale ? durableSyncAt : null,
-          lastFullSuccessAt: fullTimestampMissingOrStale ? durableSyncAt : null,
-          issues: interruptedAfterFullSave
-              ? [
-                  ..._syncReport.issues,
-                  const SyncIssue(
-                    SyncIssueKind.storage,
-                    '本机作业数据已完成保存，但最终同步报告中断；已从数据仓库恢复时间记录',
-                    stage: 'persistence',
-                  ),
-                ]
-              : reportMissingForDurableData
-              ? [
-                  ..._syncReport.issues,
-                  const SyncIssue(
-                    SyncIssueKind.storage,
-                    '本机作业数据存在，但同步结果报告缺失或损坏；已从数据仓库恢复时间记录',
-                    stage: 'persistence',
-                  ),
-                ]
-              : null,
+        _assignSyncReport(
+          _syncReport.copyWith(
+            phase: interruptedAfterFullSave || reportMissingForDurableData
+                ? SyncPhase.partial
+                : null,
+            lastDataSuccessAt: dataTimestampMissingOrStale
+                ? durableSyncAt
+                : null,
+            lastFullSuccessAt: fullTimestampMissingOrStale
+                ? durableSyncAt
+                : null,
+            issues: interruptedAfterFullSave
+                ? [
+                    ..._syncReport.issues,
+                    const SyncIssue(
+                      SyncIssueKind.storage,
+                      '本机作业数据已完成保存，但最终同步报告中断；已从数据仓库恢复时间记录',
+                      stage: 'persistence',
+                    ),
+                  ]
+                : reportMissingForDurableData
+                ? [
+                    ..._syncReport.issues,
+                    const SyncIssue(
+                      SyncIssueKind.storage,
+                      '本机作业数据存在，但同步结果报告缺失或损坏；已从数据仓库恢复时间记录',
+                      stage: 'persistence',
+                    ),
+                  ]
+                : null,
+          ),
         );
         reportReconciled = true;
       }
@@ -1662,7 +1687,7 @@ class SyncController extends ChangeNotifier {
       account,
       isSessionCurrent: () => _session.isSessionCurrent(session),
     );
-    if (reloaded == null) return false;
+    if (reloaded == null || !_session.isSessionCurrent(session)) return false;
     final nextAttempt = reloaded.syncAttemptAt;
     if (nextAttempt != null &&
         (_lastSyncAttemptAt == null ||
@@ -1671,7 +1696,7 @@ class SyncController extends ChangeNotifier {
     }
     _serverBackoffUntil = reloaded.serverBackoffUntil;
     if (reloaded.report != null) {
-      _syncReport = reloaded.report!;
+      _assignSyncReport(reloaded.report!);
     }
     syncStateNotifierOnly();
     return true;
@@ -2077,13 +2102,15 @@ class SyncController extends ChangeNotifier {
         _assignments.isNotEmpty || _hiddenAssignments.isNotEmpty;
     _lastSyncAttemptAt = attempted;
     timing?.reportStarted = true;
-    _syncReport = SyncReport(
-      phase: SyncPhase.running,
-      attemptedAt: attempted,
-      lastDataSuccessAt: _syncReport.lastDataSuccessAt,
-      lastCurrentSuccessAt: priorCurrentSuccessAt,
-      lastFullSuccessAt: priorFullSuccessAt,
-      syncScope: requestedScope,
+    _assignSyncReport(
+      SyncReport(
+        phase: SyncPhase.running,
+        attemptedAt: attempted,
+        lastDataSuccessAt: _syncReport.lastDataSuccessAt,
+        lastCurrentSuccessAt: priorCurrentSuccessAt,
+        lastFullSuccessAt: priorFullSuccessAt,
+        syncScope: requestedScope,
+      ),
     );
     syncStateNotifierOnly();
     try {
@@ -2187,11 +2214,13 @@ class SyncController extends ChangeNotifier {
       } finally {
         if (_session.isSessionCurrent(syncSession)) {
           _lastSyncEvidence = chaoxingClient.evidenceProbes;
-          _syncReport = _syncReport.copyWith(
-            courseListShape: chaoxingClient.courseListShape,
-            clearCourseListShape: chaoxingClient.courseListShape == null,
-            reusedWorkDetails: chaoxingClient.reusedWorkDetails,
-            reusedWorkLists: chaoxingClient.reusedWorkLists,
+          _assignSyncReport(
+            _syncReport.copyWith(
+              courseListShape: chaoxingClient.courseListShape,
+              clearCourseListShape: chaoxingClient.courseListShape == null,
+              reusedWorkDetails: chaoxingClient.reusedWorkDetails,
+              reusedWorkLists: chaoxingClient.reusedWorkLists,
+            ),
           );
           syncStateNotifierOnly();
         }
@@ -2488,30 +2517,34 @@ class SyncController extends ChangeNotifier {
     final nextFullSuccessAt = (cleanSuccess && isFullCoverage)
         ? dataSuccessAt
         : priorFullSuccessAt;
-    _syncReport = SyncReport(
-      phase:
-          warning == null &&
-              !timestampMirrorFailed &&
-              !watermarkSaveFailed &&
-              !courseNoticeReadFailed &&
-              !courseNoticeSaveFailed
-          ? SyncPhase.success
-          : SyncPhase.partial,
-      attemptedAt: attempted,
-      lastDataSuccessAt: dataSuccessAt,
-      lastCurrentSuccessAt: nextCurrentSuccessAt,
-      lastFullSuccessAt: nextFullSuccessAt,
-      syncScope: effectiveScope,
-      plannedCourses: plannedCount,
-      skippedCourses: skippedCount,
-      skippedEndedCourses: skippedEndedCount,
-      courseListShape: courseListShape,
-      reusedWorkDetails: reusedWorkDetails,
-      reusedWorkLists: reusedWorkLists,
-      succeededCourses: clientSucceededCourses,
-      failedCourses: clientFailedCourses,
-      sourceResults: capturedSourceResults,
-      issues: reportIssues,
+    _assignSyncReport(
+      SyncReport(
+        phase:
+            warning == null &&
+                !timestampMirrorFailed &&
+                !watermarkSaveFailed &&
+                !courseNoticeReadFailed &&
+                !courseNoticeSaveFailed
+            ? SyncPhase.success
+            : SyncPhase.partial,
+        attemptedAt: attempted,
+        lastDataSuccessAt: dataSuccessAt,
+        lastCurrentSuccessAt: nextCurrentSuccessAt,
+        lastFullSuccessAt: nextFullSuccessAt,
+        syncScope: effectiveScope,
+        plannedCourses: plannedCount,
+        skippedCourses: skippedCount,
+        skippedEndedCourses: skippedEndedCount,
+        courseListShape: courseListShape,
+        reusedWorkDetails: reusedWorkDetails,
+        reusedWorkLists: reusedWorkLists,
+        succeededCourses: clientSucceededCourses,
+        failedCourses: clientFailedCourses,
+        sourceResults: List<SyncSourceResult>.unmodifiable(
+          capturedSourceResults,
+        ),
+        issues: List<SyncIssue>.unmodifiable(reportIssues),
+      ),
     );
     syncStateNotifierOnly();
     try {
@@ -2549,16 +2582,18 @@ class SyncController extends ChangeNotifier {
     } on StaleSessionWriteException {
       return;
     } on Object {
-      _syncReport = _syncReport.copyWith(
-        phase: SyncPhase.partial,
-        issues: [
-          ..._syncReport.issues,
-          const SyncIssue(
-            SyncIssueKind.storage,
-            '作业数据已保存，但同步结果记录未能保存；请重新同步核对',
-            stage: 'persistence',
-          ),
-        ],
+      _assignSyncReport(
+        _syncReport.copyWith(
+          phase: SyncPhase.partial,
+          issues: [
+            ..._syncReport.issues,
+            const SyncIssue(
+              SyncIssueKind.storage,
+              '作业数据已保存，但同步结果记录未能保存；请重新同步核对',
+              stage: 'persistence',
+            ),
+          ],
+        ),
       );
       setError(const SyncReportPersistFailedError());
     }
@@ -2616,16 +2651,18 @@ class SyncController extends ChangeNotifier {
       return;
     } on Object catch (error) {
       localRefreshFailed = true;
-      _syncReport = _syncReport.copyWith(
-        phase: SyncPhase.partial,
-        issues: [
-          ..._syncReport.issues,
-          SyncIssue(
-            SyncIssueKind.storage,
-            '作业数据已保存，但同步后的本机状态刷新未完成：$error',
-            stage: 'persistence',
-          ),
-        ],
+      _assignSyncReport(
+        _syncReport.copyWith(
+          phase: SyncPhase.partial,
+          issues: [
+            ..._syncReport.issues,
+            SyncIssue(
+              SyncIssueKind.storage,
+              '作业数据已保存，但同步后的本机状态刷新未完成：$error',
+              stage: 'persistence',
+            ),
+          ],
+        ),
       );
       setError(const SyncLocalRefreshFailedError());
     }
@@ -2825,7 +2862,7 @@ class SyncController extends ChangeNotifier {
         'reschedule': {...?round['reschedule'], ...committed},
       });
     }
-    _syncReport = _syncReport.copyWith(timingSummary: summary);
+    _assignSyncReport(_syncReport.copyWith(timingSummary: summary));
     syncStateNotifierOnly();
     if (kDebugMode || BuildEnvConfig.perfDiagnostics) {
       debugPrint('[SyncPerf] ${jsonEncode(summary.toJson())}');
@@ -2942,11 +2979,13 @@ class SyncController extends ChangeNotifier {
         return;
       }
       setError(const SyncCancelledError());
-      _syncReport = AssignmentSyncCoordinator.cancelledReport(
-        _syncReport,
-        lastFullSuccessAt: _lastSyncAt,
-        succeededCourses: chaoxingClient.succeededCourses,
-        failedCourses: chaoxingClient.failedCourses,
+      _assignSyncReport(
+        AssignmentSyncCoordinator.cancelledReport(
+          _syncReport,
+          lastFullSuccessAt: _lastSyncAt,
+          succeededCourses: chaoxingClient.succeededCourses,
+          failedCourses: chaoxingClient.failedCourses,
+        ),
       );
       _attachSyncTiming();
       if (SyncTimingRecorder.current?.reportStarted == true) {
@@ -2974,13 +3013,15 @@ class SyncController extends ChangeNotifier {
     setError(typedError);
     if (_syncReport.phase == SyncPhase.running) {
       final described = DomainErrorMessages.describe(typedError);
-      _syncReport = AssignmentSyncCoordinator.failedReport(
-        _syncReport,
-        lastAttemptAt: _lastSyncAttemptAt,
-        lastFullSuccessAt: _lastSyncAt,
-        readIssues: chaoxingClient.issues,
-        error: error,
-        message: described,
+      _assignSyncReport(
+        AssignmentSyncCoordinator.failedReport(
+          _syncReport,
+          lastAttemptAt: _lastSyncAttemptAt,
+          lastFullSuccessAt: _lastSyncAt,
+          readIssues: chaoxingClient.issues,
+          error: error,
+          message: described,
+        ),
       );
       _attachSyncTiming();
       if (SyncTimingRecorder.current?.reportStarted == true) {

@@ -934,6 +934,7 @@ extension _AssignmentStoreSession on AssignmentStore {
     _courseworkCloudSyncDropped = 0;
     _courseworkCloudSyncUnabsorbed = 0;
     _pinsNeedSave = false;
+    _setPinSaveError(null);
     _journalRestoreFailed = false;
     _reminderOffsetsMinutes = ReminderRulePolicy.defaultOffsetsMinutes;
     _allowUrgentDeadlineNightBreakthrough = false;

@@ -997,7 +997,7 @@ extension _AssignmentStorePersonal on AssignmentStore {
         _isSessionCurrent(session) && _pendingPinChanges.contains(change);
     final sessionGate = _scopedWriteGateFor(session);
     _pendingPinChanges.add(change);
-    if (_error == AssignmentStore._pinSaveError) _error = null;
+    if (_facadeError.pinError != null) _setPinSaveError(null);
     final write = _enqueueOperation(() async {
       try {
         if (!current() ||
@@ -1029,7 +1029,7 @@ extension _AssignmentStorePersonal on AssignmentStore {
             'Local pin change could not be saved',
             stack,
           );
-          _error = AssignmentStore._pinSaveError;
+          _setPinSaveError(AssignmentStore._pinSaveError);
         }
         return false;
       } finally {

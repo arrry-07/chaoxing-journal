@@ -106,7 +106,7 @@ class SyncStateSnapshot {
     hadCacheBeforeLastSync,
     homeSyncProgress,
     Object.hashAll(homePreviewAssignments),
-    Object.hashAll(homePendingDeadlineIds),
+    Object.hashAllUnordered(homePendingDeadlineIds),
     Object.hashAll(changes),
     lastQuickRefreshDiscovery,
     returnCheck,

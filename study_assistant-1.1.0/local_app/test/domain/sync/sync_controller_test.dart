@@ -35,6 +35,8 @@ class _ControllableSyncClient extends ChaoxingLocalClient {
   Completer<void>? fetchStarted;
   Completer<List<Assignment>>? fetchCompleter;
   List<Assignment> cannedAssignments = const <Assignment>[];
+  List<SyncIssue> cannedIssues = const <SyncIssue>[];
+  String? cannedWarning;
   Assignment? returnedWork;
   int fetchCalls = 0;
   final Map<String, Future<CourseChapterSnapshot> Function()> chapterHandlers =
@@ -63,15 +65,15 @@ class _ControllableSyncClient extends ChaoxingLocalClient {
     if (fetchCompleter != null) {
       return fetchCompleter!.future;
     }
-    sourceResults = const <SyncSourceResult>[
-      SyncSourceResult(
+    sourceResults = <SyncSourceResult>[
+      const SyncSourceResult(
         source: 'courseWork',
         phase: SyncSourcePhase.success,
         succeededCourses: 1,
       ),
     ];
-    issues = const <SyncIssue>[];
-    lastSyncWarning = null;
+    issues = List<SyncIssue>.of(cannedIssues);
+    lastSyncWarning = cannedWarning;
     return cannedAssignments;
   }
 
@@ -101,6 +103,8 @@ class _CountingRepository extends LocalAssignmentRepository {
   _CountingRepository({super.backgroundReminderGateway, super.clock});
 
   int mergeAndSaveCalls = 0;
+  int loadCourseworkStateCalls = 0;
+  int loadJournalCalls = 0;
   Future<void> Function()? onBeforeLoadCourseworkState;
 
   @override
@@ -122,8 +126,15 @@ class _CountingRepository extends LocalAssignmentRepository {
     String account, {
     Future<bool> Function()? canCommit,
   }) async {
+    loadCourseworkStateCalls++;
     await onBeforeLoadCourseworkState?.call();
     return super.loadCourseworkState(account, canCommit: canCommit);
+  }
+
+  @override
+  Future<List<Assignment>> loadJournal() {
+    loadJournalCalls++;
+    return super.loadJournal();
   }
 }
 
@@ -131,8 +142,10 @@ class _StubSyncMetadataRepository extends SharedPrefsSyncMetadataRepository {
   _StubSyncMetadataRepository({required super.repository});
 
   ExternalSyncTimestamps? externalTimestampsOverride;
+  PersistedSyncReportReload? Function()? reloadPersistedReportOverride;
   Future<void> Function()? onLoadExternalTimestamps;
   Future<void> Function()? onReloadPersistedReport;
+  bool failNonRunningReportSaves = false;
   int savedCancelledReports = 0;
 
   @override
@@ -141,6 +154,9 @@ class _StubSyncMetadataRepository extends SharedPrefsSyncMetadataRepository {
     String? account,
     Future<bool> Function()? canCommit,
   }) async {
+    if (failNonRunningReportSaves && report.phase != SyncPhase.running) {
+      throw StateError('模拟最终报告写入失败');
+    }
     await super.saveSyncReport(report, account: account, canCommit: canCommit);
     if (report.phase == SyncPhase.cancelled) {
       savedCancelledReports++;
@@ -168,6 +184,9 @@ class _StubSyncMetadataRepository extends SharedPrefsSyncMetadataRepository {
     bool Function()? isSessionCurrent,
   }) async {
     await onReloadPersistedReport?.call();
+    if (reloadPersistedReportOverride != null) {
+      return reloadPersistedReportOverride!();
+    }
     return super.reloadPersistedSyncReport(
       account,
       isSessionCurrent: isSessionCurrent,
@@ -372,6 +391,124 @@ void main() {
         expect(persistedChapters.byCourse.keys, <String>['101:202']);
       },
     );
+
+    test(
+      'account-A sync/chapter error is cleared on logout and remains clear after switching to account-B',
+      () async {
+        TestStorageSeeder.empty();
+        final h = _assembleStandaloneSync();
+        addTearDown(() {
+          h.sync.dispose();
+          h.session.dispose();
+          h.queue.dispose();
+        });
+        await h.repo.activateAccount('account-a');
+        await h.repo.saveCourses(const <CourseRef>[
+          CourseRef(courseId: '101', clazzId: '202', name: '甲账号机密高等数学'),
+        ], account: 'account-a');
+        await h.session.loginChaoxing(
+          account: 'account-a',
+          password: 'pw',
+          agreementAccepted: true,
+        );
+        h.client.chapterHandlers['101:202'] = () async {
+          throw StateError('甲账号专属章节鉴权失败');
+        };
+
+        expect(await h.sync.syncCourseChapters(), isFalse);
+        expect(h.sync.errorMessage, contains('甲账号机密高等数学'));
+        expect(
+          h.sync.stateListenable.value.errorMessage,
+          contains('甲账号专属章节鉴权失败'),
+        );
+
+        await h.session.logout();
+        expect(h.sync.error, isNull);
+        expect(h.sync.errorMessage, isNull);
+        expect(h.sync.stateListenable.value.error, isNull);
+        expect(h.sync.stateListenable.value.errorMessage, isNull);
+
+        await h.session.loginChaoxing(
+          account: 'account-b',
+          password: 'pw',
+          agreementAccepted: true,
+        );
+        expect(h.sync.error, isNull);
+        expect(h.sync.stateListenable.value.error, isNull);
+      },
+    );
+
+    test(
+      'SyncStateSnapshot exposes unmodifiable SyncReport collections so subscribers cannot mutate persisted or future reports, and final report save failure sets typed SyncReportPersistFailedError',
+      () async {
+        TestStorageSeeder.empty();
+        final h = _assembleStandaloneSync();
+        addTearDown(() {
+          h.sync.dispose();
+          h.session.dispose();
+          h.queue.dispose();
+        });
+        await h.repo.activateAccount('student-1');
+        await h.session.restoreSession();
+
+        h.client.cannedAssignments = <Assignment>[_homework('801')];
+        h.client.cannedIssues = <SyncIssue>[
+          const SyncIssue(SyncIssueKind.partial, '单门课程超时'),
+        ];
+        h.client.cannedWarning = '单门课程超时';
+        SyncStateSnapshot? observedSnapshot;
+        var sourceMutationBlocked = false;
+        var issueClearBlocked = false;
+        var issueAddBlocked = false;
+        h.sync.stateListenable.addListener(() {
+          final snap = h.sync.stateListenable.value;
+          if (snap.syncReport.sourceResults.isNotEmpty &&
+              snap.syncReport.issues.isNotEmpty) {
+            observedSnapshot = snap;
+            try {
+              snap.syncReport.sourceResults.clear();
+            } on UnsupportedError {
+              sourceMutationBlocked = true;
+            }
+            try {
+              snap.syncReport.issues.clear();
+            } on UnsupportedError {
+              issueClearBlocked = true;
+            }
+            try {
+              snap.syncReport.issues.add(
+                const SyncIssue(SyncIssueKind.network, '篡改注入'),
+              );
+            } on UnsupportedError {
+              issueAddBlocked = true;
+            }
+          }
+        });
+
+        await h.sync.syncAssignments();
+        expect(observedSnapshot, isNotNull);
+        expect(sourceMutationBlocked, isTrue);
+        expect(issueClearBlocked, isTrue);
+        expect(issueAddBlocked, isTrue);
+        expect(observedSnapshot!.syncReport.sourceResults, hasLength(1));
+        expect(observedSnapshot!.syncReport.issues, hasLength(1));
+        expect(h.sync.syncReport.sourceResults, hasLength(1));
+        expect(h.sync.syncReport.issues, hasLength(1));
+        final diskReport = (await h.syncMeta.loadSyncMetadata(
+          'student-1',
+        )).report!;
+        expect(diskReport.sourceResults, hasLength(1));
+        expect(diskReport.issues, hasLength(1));
+
+        // Typed SyncReportPersistFailedError on final report write failure.
+        h.client.cannedIssues = const <SyncIssue>[];
+        h.client.cannedWarning = null;
+        h.syncMeta.failNonRunningReportSaves = true;
+        await h.sync.syncAssignments();
+        expect(h.sync.error, const SyncReportPersistFailedError());
+        expect(observedSnapshot!.syncReport.issues, hasLength(1));
+      },
+    );
   });
 
   group(
@@ -468,7 +605,7 @@ void main() {
           ]);
           expect(h.sync.syncReport.phase, SyncPhase.success);
 
-          // Branch 6: session rotates inside _runSyncOperation after report reload -> aborts cleanly.
+          // Branch 6a: first timestamp read succeeds, second report reload hits checkpoint/owner mismatch (returns null) -> zero coursework/journal load or stale publish.
           final workerTime2 = DateTime.utc(2026, 12, 8, 11, 0);
           await h.repo.mergeAndSave(<Assignment>[
             _homework('501'),
@@ -476,13 +613,75 @@ void main() {
           ]);
           await h.syncMeta.saveSyncAttemptAt(workerTime2, account: 'student-1');
           await h.syncMeta.saveSyncDataAt(workerTime2, account: 'student-1');
+          final courseworkCallsBefore6a = h.repo.loadCourseworkStateCalls;
+          final journalCallsBefore6a = h.repo.loadJournalCalls;
+          final attemptBefore6a = h.sync.lastSyncAttemptAt;
+          final reportBefore6a = h.sync.syncReport;
+          expect(attemptBefore6a?.isAtSameMomentAs(workerTime), isTrue);
+          final observed6aSnapshots = <SyncStateSnapshot>[];
+          void record6aSnapshots() {
+            observed6aSnapshots.add(h.sync.stateListenable.value);
+          }
+
+          h.sync.stateListenable.addListener(record6aSnapshots);
+          h.syncMeta.reloadPersistedReportOverride = () => null;
+          expect(await h.sync.reconcileExternalSyncState(), isFalse);
+          h.sync.stateListenable.removeListener(record6aSnapshots);
+          expect(
+            observed6aSnapshots.every(
+              (s) =>
+                  s.lastSyncAttemptAt == attemptBefore6a &&
+                  s.syncReport == reportBefore6a,
+            ),
+            isTrue,
+          );
+          expect(h.repo.loadCourseworkStateCalls, courseworkCallsBefore6a);
+          expect(h.repo.loadJournalCalls, journalCallsBefore6a);
+          expect(h.sync.lastSyncAttemptAt, attemptBefore6a);
+          expect(h.sync.assignments.map((a) => a.id), <String>[
+            'cx:work:101:202:501',
+          ]);
+          h.syncMeta.reloadPersistedReportOverride = null;
+
+          // Branch 6b: session rotates right at reloadPersistedSyncReport boundary while repository returns non-null old-session report -> neither written nor published.
+          final staleReport = SyncReport(
+            phase: SyncPhase.partial,
+            attemptedAt: workerTime2,
+            lastDataSuccessAt: workerTime2,
+            issues: const <SyncIssue>[
+              SyncIssue(SyncIssueKind.partial, '旧会话残留报告'),
+            ],
+          );
+          final observedSnapshots = <SyncStateSnapshot>[];
+          void recordSnapshots() {
+            observedSnapshots.add(h.sync.stateListenable.value);
+          }
+
+          h.sync.stateListenable.addListener(recordSnapshots);
           Future<void>? logoutInFlight;
-          h.repo.onBeforeLoadCourseworkState = () async {
-            h.repo.onBeforeLoadCourseworkState = null;
+          h.syncMeta.reloadPersistedReportOverride = () {
             logoutInFlight = h.session.logout();
+            return (
+              report: staleReport,
+              syncAttemptAt: workerTime2,
+              serverBackoffUntil: workerTime2.add(const Duration(minutes: 30)),
+            );
           };
           expect(await h.sync.reconcileExternalSyncState(), isFalse);
           await logoutInFlight;
+          h.sync.stateListenable.removeListener(recordSnapshots);
+          expect(
+            observedSnapshots.any(
+              (s) =>
+                  (s.lastSyncAttemptAt?.isAtSameMomentAs(workerTime2) ??
+                      false) ||
+                  s.syncReport.issues.any((i) => i.message == '旧会话残留报告'),
+            ),
+            isFalse,
+          );
+          expect(h.sync.lastSyncAttemptAt, isNull);
+          expect(h.sync.serverBackoffUntil, isNull);
+          expect(h.sync.syncReport.phase, SyncPhase.idle);
         },
       );
 

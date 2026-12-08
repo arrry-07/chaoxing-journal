@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "baseline_stage": "P1-ui",
-  "assignment_store_fields_max": 79,
+  "assignment_store_fields_max": 78,
   "assignment_store_lib_importers_max": 37,
   "local_repository_lines_max": 2989,
   "shared_preferences_lib_files_max": 9,
