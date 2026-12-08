@@ -198,6 +198,14 @@ if ($LASTEXITCODE -ne 0) { throw 'L9 预检未通过' }
 
 [离线对比入口](../../../../scripts/compare_l9_catalog.mjs)同时校验 CHECK 约束、扩展位置、迁移账本与 `recent_hashes` 列。合成回归在独立回环 PG16 建空库 `l9_catalog_test`，设 `L9_TEST_PGPORT` 后运行 `node --test supabase/tests/l9_catalog_test.mjs`。
 
+## Lessons from v2.6.0
+
+See the [release retrospective](../../../../docs/reviews/2026-12-08-v2.6.0-发布复盘与防再犯清单.md).
+
+- Keep `scripts/verify_local_gate.py`'s `dart analyze --fatal-infos` directory list strictly aligned with CI's `flutter analyze --no-pub` (including `pigeons/` and any new top-level Dart folders), because code generators like Pigeon 27.3.0 can silently ignore undefined annotation parameters that break CI static analysis.
+- When verifying critical device interactions (such as `发送测试有声提醒`), match exact button labels in automation scripts and have an independent read-only visual QA pass verify the resulting UI feedback text rather than relying on script exit code alone.
+- Confirm `git merge-base --is-ancestor origin/main HEAD` before freezing or setting `ARCHITECTURE.md` baseline commit so `check_docs_freshness.py` sees released Tag ancestry with zero warnings and freeze PRs merge cleanly.
+
 ## Lessons from v2.5.0
 
 See the [release retrospective](../../../../docs/reviews/2026-12-08-v2.5.0-发布复盘与防再犯清单.md).
@@ -208,7 +216,7 @@ See the [release retrospective](../../../../docs/reviews/2026-12-08-v2.5.0-发�
 
 ## Lessons from v2.4.0
 
-See the [release retrospective](../../../../docs/reviews/2026-12-06-v2.4.0-发布复盘与防再犯清单.md).
+See the [release retrospective](../../../../docs/archive/reviews/2026-12-06-v2.4.0-发布复盘与防再犯清单.md).
 
 - When parsing school timetable/calendar grids or rendering week-date headers, read weekday column order dynamically from table headers (never hardcode column 0 as Monday), test both Monday-first and Sunday-first term anchors (`firstDay` on Sunday), and include a versioned one-time idempotent cache migration (`weekdaySchema`) so existing users upgrade accurately without manual refresh.
 - During pre-tag device visual QA, explicitly cross-check system date/weekday against rendered week-grid date headers, today highlight, and real course placement; any misalignment blocks tagging and returns to `dev` via a clean PR before rebuilding the final APK.

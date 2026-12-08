@@ -2,16 +2,16 @@
 
 <a id="dev-当前迭代进度"></a>
 
-## 当前迭代进度（正式版 2.5.0+176）
+## 当前迭代进度（正式版 2.6.0+177）
 
-- **2.5.0+176** 已在 GitHub 公开为 latest，Gitee 稳定与手动清单均为 2.5.0+176，使用 Gitee 镜像主链和 GitHub 备用链。两处匿名下载的完整 APK 与官网 `release.json` 一致。交付构建与 CI 拆分、测试装配、界面基础件及 P2 第一部分存储接口与契约测试。原签正式包经 MuMu 和华为保数据覆盖验证。[正式验收记录](../reviews/2026-12-08-v2.5.0-工程治理正式发布验收记录.md) · [dev 本地状态](DEV_STATE.md)
-- 复盘记录通知测试日期过期、Windows 实际时区证据和 Git 导出校验。问题 b 按本版授权留待后续修复，详见验收记录。[发布复盘](../reviews/2026-12-08-v2.5.0-发布复盘与防再犯清单.md)
-- **在途 `dev` 治理进度**：P2（C2）与 P3（C3，代码 `a2c5b34b`、`C3.1`–`C3.5` 5 轮跨厂商复审全过、华为/MuMu/隔离 AVD 验收通过，缺测试身份的 `.xxtbackup` 实导与 AVD 旧多账号直升顺延记账）已完成并合入 `origin/dev`，现按全量发布授权进入 P4（Pigeon 通道化 + 原生提醒库拆表）→ P5 → 新正式版发布。[P3 交接单](handoffs/2026-12-08-v2.5.1-P3状态层重构收口与续接交接单.md) · [治理方案摘要](../plans/2026-12-07-v2.4.1-工程治理与架构重构执行方案.md)
+- **2.6.0+177** 已在 GitHub 公开为 latest，Gitee 稳定与手动双清单均为 2.6.0+177（Gitee 镜像主链 + GitHub 备用链），两处匿名完整下载 APK 与官网 `release.json` 一致。完成 Route A 工程治理终态收口：P2 声明式 `StorageKeyRegistry` 与存储收口、P3 领域控制器去上帝类、P4 全量 11 通道 / 88 方法 Pigeon 27.3.0 化（含 `HeadlessWorkerShutdownCoordinator` 与 7 文件单锁 `ReminderDatabase` 拆分）、P5 ADR-0007–0011/棘轮封顶/架构图刷新。原签正式包经华为真机、MuMu 保数据覆装、隔离 AVD `2.4.0→2.6.0` 直升与 11 类 Android 仪器测试（82/82）验证，12 张终版原图质检 `PASS`。[正式验收记录](../reviews/2026-12-08-v2.6.0-工程治理终态正式发布验收记录.md) · [dev 本地状态](DEV_STATE.md)
+- 复盘记录本地 `pigeons/` 分析缺口对齐 CI、跨厂商复审拦截并发竞态与测试接缝、视觉 QA 纠偏测试按钮误点及 `main` 祖先回并四项防再犯。[发布复盘](../reviews/2026-12-08-v2.6.0-发布复盘与防再犯清单.md)
+- 原 `2.4.0` 验收/复盘、已完工治理方案与 P3 交接单已滚动归档；问题 b 独立分支（`b5bd70cd`）与 P0.0 英文路径搬迁留待后续专项处理。
 
 ## 最近 2 个正式发布版本
 
-- **2.5.0+176（2026-12-08）**。冻结 PR #106 合入 `8988fdef`，附注 Tag `v2.5.0` 与正式包绑定该提交。[GitHub Release](https://github.com/arrry-07/chaoxing-journal/releases/tag/v2.5.0)
-- **2.4.0+175（2026-12-06）**。PR #102/#103 合入 `a77bf3a6`，Tag 与正式包绑定该提交。[正式验收记录](../reviews/2026-12-06-v2.4.0-多页视觉周课表升级与更新通道全版本直达正式发布验收记录.md) · [GitHub Release](https://github.com/arrry-07/chaoxing-journal/releases/tag/v2.4.0)
+- **2.6.0+177（2026-12-08）**。冻结 PR #108 合入 `f5394b57`，附注 Tag `v2.6.0`（`b4c5ad7a`）与正式包绑定该提交。[GitHub Release](https://github.com/arrry-07/chaoxing-journal/releases/tag/v2.6.0)
+- **2.5.0+176（2026-12-08）**。冻结 PR #106 合入 `8988fdef`，附注 Tag `v2.5.0` 与正式包绑定该提交。[正式验收记录](../reviews/2026-12-08-v2.5.0-工程治理正式发布验收记录.md) · [GitHub Release](https://github.com/arrry-07/chaoxing-journal/releases/tag/v2.5.0)
 
 ## 待补证与按需入口
 
