@@ -385,6 +385,10 @@ void main() {
       () async {
         TestStorageSeeder.empty();
         final service = _StubUpdateService();
+        expect(
+          () => AppUpdateController(service: service),
+          throwsArgumentError,
+        );
         final first = createLocalAppUpdateController(service: service);
         expect(await first.checkOnStartup(), isTrue);
         first.dialogIsOpen = true;

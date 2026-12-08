@@ -20,7 +20,15 @@ import 'serial_operation_queue.dart';
 import 'session/session_controller.dart';
 import 'sync/sync_controller.dart';
 
-enum _DomainSource { session, sync, reminders, display, personal, cloudSync }
+enum _DomainSource {
+  session,
+  sync,
+  reminders,
+  display,
+  personal,
+  homeFilters,
+  cloudSync,
+}
 
 /// Pure-domain coordinator composing the 6 focused domain controllers
 /// (`SessionController`, `SyncController`, `ReminderController`,
@@ -483,26 +491,25 @@ class JournalControllers implements JournalScopeData {
         manualSaveWarnings: reminderController.manualSaveWarnings,
       );
 
-  CourseCatalogSnapshot _buildCourseCatalogSnapshot({int? revision}) =>
-      CourseCatalogSnapshot(
-        revision: revision ?? _coursesRevision,
-        accountEpoch: sessionController.epoch,
-        account: sessionController.account,
-        accountHash: sessionController.accountHash,
-        isAuthenticated: sessionController.isAuthenticated,
-        isLoading: operationQueue.isBusy,
-        courses: syncController.courses,
-        unfollowedCourseKeys: personalController.unfollowedCourseKeys,
-        courseTermPreferences: personalController.courseTermPreferences,
-        courseNotices: personalController.courseNotices,
-        courseChapters: personalController.courseChapters,
-        operationError: _operationError,
-        error: _combinedError,
-      );
+  CourseCatalogSnapshot _buildCourseCatalogSnapshot() => CourseCatalogSnapshot(
+    revision: _coursesRevision,
+    accountEpoch: sessionController.epoch,
+    account: sessionController.account,
+    accountHash: sessionController.accountHash,
+    isAuthenticated: sessionController.isAuthenticated,
+    isLoading: operationQueue.isBusy,
+    courses: syncController.courses,
+    unfollowedCourseKeys: personalController.unfollowedCourseKeys,
+    courseTermPreferences: personalController.courseTermPreferences,
+    courseNotices: personalController.courseNotices,
+    courseChapters: personalController.courseChapters,
+    operationError: _operationError,
+    error: _combinedError,
+  );
 
-  ManualNotebookSnapshot _buildManualNotebookSnapshot({int? revision}) =>
+  ManualNotebookSnapshot _buildManualNotebookSnapshot() =>
       ManualNotebookSnapshot(
-        revision: revision ?? _notebookRevision,
+        revision: _notebookRevision,
         accountEpoch: sessionController.epoch,
         account: sessionController.account,
         accountHash: sessionController.accountHash,
@@ -521,31 +528,13 @@ class JournalControllers implements JournalScopeData {
         error: _combinedError,
       );
 
-  void _publishCoursesIfChanged() {
-    final candidate = _buildCourseCatalogSnapshot(revision: _coursesRevision);
-    if (candidate == _coursesFeedNotifier.value) return;
-    _coursesRevision++;
-    _coursesFeedNotifier.value = _buildCourseCatalogSnapshot(
-      revision: _coursesRevision,
-    );
-  }
-
-  void _publishNotebookIfChanged() {
-    final candidate = _buildManualNotebookSnapshot(revision: _notebookRevision);
-    if (candidate == _notebookFeedNotifier.value) return;
-    _notebookRevision++;
-    _notebookFeedNotifier.value = _buildManualNotebookSnapshot(
-      revision: _notebookRevision,
-    );
-  }
-
   void _onOperationQueueBusyChanged() {
     if (isDisposed) return;
     _syncFeedNotifier.value = _buildSyncStatusSnapshot();
     _reminderFeedNotifier.value = _buildReminderScopeSnapshot();
     _homeFeedNotifier.value = _buildHomeCourseworkSnapshot();
-    _publishCoursesIfChanged();
-    _publishNotebookIfChanged();
+    _coursesFeedNotifier.value = _buildCourseCatalogSnapshot();
+    _notebookFeedNotifier.value = _buildManualNotebookSnapshot();
   }
 
   void _onDomainPublished(_DomainSource source) {
@@ -553,29 +542,37 @@ class JournalControllers implements JournalScopeData {
     switch (source) {
       case _DomainSource.session:
         _homeRevision++;
+        _coursesRevision++;
+        _notebookRevision++;
         _syncFeedNotifier.value = _buildSyncStatusSnapshot();
         _reminderFeedNotifier.value = _buildReminderScopeSnapshot();
         _homeFeedNotifier.value = _buildHomeCourseworkSnapshot();
-        _publishCoursesIfChanged();
-        _publishNotebookIfChanged();
+        _coursesFeedNotifier.value = _buildCourseCatalogSnapshot();
+        _notebookFeedNotifier.value = _buildManualNotebookSnapshot();
       case _DomainSource.sync:
         _homeRevision++;
+        _coursesRevision++;
         _syncFeedNotifier.value = _buildSyncStatusSnapshot();
         _reminderFeedNotifier.value = _buildReminderScopeSnapshot();
         _homeFeedNotifier.value = _buildHomeCourseworkSnapshot();
-        _publishCoursesIfChanged();
+        _coursesFeedNotifier.value = _buildCourseCatalogSnapshot();
       case _DomainSource.personal:
         _homeRevision++;
+        _coursesRevision++;
+        _notebookRevision++;
         _homeFeedNotifier.value = _buildHomeCourseworkSnapshot();
-        _publishCoursesIfChanged();
-        _publishNotebookIfChanged();
+        _coursesFeedNotifier.value = _buildCourseCatalogSnapshot();
+        _notebookFeedNotifier.value = _buildManualNotebookSnapshot();
         _reminderFeedNotifier.value = _buildReminderScopeSnapshot();
         _syncFeedNotifier.value = _buildSyncStatusSnapshot();
+      case _DomainSource.homeFilters:
+        _homeRevision++;
+        _homeFeedNotifier.value = _buildHomeCourseworkSnapshot();
       case _DomainSource.reminders:
         _reminderFeedNotifier.value = _buildReminderScopeSnapshot();
         _syncFeedNotifier.value = _buildSyncStatusSnapshot();
         _homeFeedNotifier.value = _buildHomeCourseworkSnapshot();
-        _publishNotebookIfChanged();
+        _notebookFeedNotifier.value = _buildManualNotebookSnapshot();
       case _DomainSource.display:
         // DisplayPreferencesController already updated displayListenable;
         // zero unrelated domain feeds rebuild.
@@ -584,9 +581,11 @@ class JournalControllers implements JournalScopeData {
         if (_pendingPersonalProjectionBump) {
           _pendingPersonalProjectionBump = false;
           _homeRevision++;
+          _coursesRevision++;
+          _notebookRevision++;
           _homeFeedNotifier.value = _buildHomeCourseworkSnapshot();
-          _publishCoursesIfChanged();
-          _publishNotebookIfChanged();
+          _coursesFeedNotifier.value = _buildCourseCatalogSnapshot();
+          _notebookFeedNotifier.value = _buildManualNotebookSnapshot();
         }
     }
     sessionController.notifyAuthIfChanged();
@@ -778,6 +777,8 @@ class JournalControllers implements JournalScopeData {
         onQueuedOperationFinally:
             syncController.clearActiveSyncAndPreviewOnQueueFinally,
         onPublish: () => _onDomainPublished(_DomainSource.personal),
+        onHomeFiltersPublished: () =>
+            _onDomainPublished(_DomainSource.homeFilters),
       );
 
   CloudSyncCollaborationHooks _buildCloudSyncHooks() =>

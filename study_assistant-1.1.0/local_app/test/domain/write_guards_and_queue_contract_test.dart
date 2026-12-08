@@ -1202,6 +1202,95 @@ void main() {
           () => store.home.courses.single.teacherNames.clear(),
           throwsUnsupportedError,
         );
+
+        // Public SyncStateSnapshot and SessionContext constructors must also
+        // defensive-copy and freeze collection parameters on direct construction.
+        final callerChanges = <AssignmentChange>[
+          AssignmentChange(
+            kind: AssignmentChangeKind.published,
+            assignmentId: 'cx:work:303:404:1',
+            courseName: '操作系统',
+            title: '进程调度实验',
+            at: now,
+            before: '',
+            after: '新发布',
+          ),
+        ];
+        final callerPendingIds = <String>{'cx:work:303:404:1'};
+        final syncSnapshot = SyncStateSnapshot(
+          changes: callerChanges,
+          homePendingDeadlineIds: callerPendingIds,
+        );
+        callerChanges.clear();
+        callerPendingIds.clear();
+        expect(syncSnapshot.changes, hasLength(1));
+        expect(syncSnapshot.homePendingDeadlineIds, <String>{
+          'cx:work:303:404:1',
+        });
+        expect(() => syncSnapshot.changes.clear(), throwsUnsupportedError);
+        expect(
+          () => syncSnapshot.homePendingDeadlineIds.clear(),
+          throwsUnsupportedError,
+        );
+
+        final callerWarnings = <String>['恢复告警1'];
+        final sessionCtx = SessionContext(recoveryWarnings: callerWarnings);
+        callerWarnings.add('外部篡改告警');
+        expect(sessionCtx.recoveryWarnings, <String>['恢复告警1']);
+        expect(
+          () => sessionCtx.recoveryWarnings.clear(),
+          throwsUnsupportedError,
+        );
+
+        // Derived CourseTermCatalog notification check: mutating a manual
+        // deadline on a past-term course transitions `isCourseActive` to true
+        // (recalled) and MUST notify `courses.listenable`!
+        final pastUnscheduled = Assignment(
+          id: 'cx:work:909:808:55',
+          courseName: '往期信号处理',
+          title: '补交课程报告',
+          deadlineAt: null,
+          deadlineTrusted: false,
+          requirementsText: '',
+          status: 'pending',
+          lastSyncedAt: now,
+        );
+        await assembly.repository.saveCourses(<CourseRef>[
+          const CourseRef(
+            courseId: '303',
+            clazzId: '404',
+            name: '操作系统',
+            folderName: '2026年秋',
+          ),
+          const CourseRef(
+            courseId: '909',
+            clazzId: '808',
+            name: '往期信号处理',
+            folderName: '2025年春',
+          ),
+        ]);
+        await assembly.repository.mergeAndSave(<Assignment>[pastUnscheduled]);
+        final recallStore = harness.buildControllers(
+          repository: assembly.repository,
+          clock: () => now,
+        );
+        addTearDown(recallStore.dispose);
+        await recallStore.restoreSession();
+        expect(recallStore.courses.isCourseActive('909:808'), isFalse);
+
+        var courseCatalogNotifications = 0;
+        recallStore.courses.listenable.addListener(
+          () => courseCatalogNotifications++,
+        );
+        expect(
+          await recallStore.home.setManualDeadline(
+            pastUnscheduled,
+            now.add(const Duration(days: 2)),
+          ),
+          isTrue,
+        );
+        expect(courseCatalogNotifications, greaterThanOrEqualTo(1));
+        expect(recallStore.courses.isCourseActive('909:808'), isTrue);
       },
     );
   });

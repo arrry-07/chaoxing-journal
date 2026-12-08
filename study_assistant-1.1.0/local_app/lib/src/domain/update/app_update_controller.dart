@@ -65,14 +65,26 @@ class AppUpdateController extends ChangeNotifier {
     IgnoredUpdateVersionStore? ignoredVersionStore,
   }) : service = service ?? AppUpdateService.withGiteeDefaults(),
        links = links ?? ExternalLinkService(),
-       _ignoredVersionStore =
-           ignoredVersionStore ??
-           (deviceSettingsRepository != null
-               ? _DeviceSettingsIgnoredUpdateVersionStore(
-                   deviceSettingsRepository,
-                 )
-               : InMemoryIgnoredUpdateVersionStore()) {
+       _ignoredVersionStore = _resolveIgnoredVersionStore(
+         ignoredVersionStore: ignoredVersionStore,
+         deviceSettingsRepository: deviceSettingsRepository,
+       ) {
     syncNotifierOnly();
+  }
+
+  static IgnoredUpdateVersionStore _resolveIgnoredVersionStore({
+    required IgnoredUpdateVersionStore? ignoredVersionStore,
+    required DeviceSettingsAndFenceRepository? deviceSettingsRepository,
+  }) {
+    if (ignoredVersionStore != null) return ignoredVersionStore;
+    if (deviceSettingsRepository != null) {
+      return _DeviceSettingsIgnoredUpdateVersionStore(deviceSettingsRepository);
+    }
+    throw ArgumentError(
+      'AppUpdateController requires an explicit ignoredVersionStore or '
+      'deviceSettingsRepository (use createLocalAppUpdateController() for '
+      'SharedPreferences persistence).',
+    );
   }
 
   final AppUpdateService service;

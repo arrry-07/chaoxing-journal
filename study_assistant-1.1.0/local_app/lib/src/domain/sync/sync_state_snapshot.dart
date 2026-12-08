@@ -15,7 +15,7 @@ typedef QuickRefreshDiscovery = ({
 /// `ValueListenable<SyncStateSnapshot>` subscribers.
 @immutable
 class SyncStateSnapshot {
-  const SyncStateSnapshot({
+  SyncStateSnapshot({
     this.isSyncing = false,
     this.isAutoSyncRunning = false,
     this.isChapterSyncing = false,
@@ -29,15 +29,44 @@ class SyncStateSnapshot {
     this.pendingVersionUpgradeRefresh = false,
     this.hadCacheBeforeLastSync = false,
     this.homeSyncProgress,
-    this.homePreviewAssignments = const <Assignment>[],
-    this.homePendingDeadlineIds = const <String>{},
-    this.changes = const <AssignmentChange>[],
+    List<Assignment> homePreviewAssignments = const <Assignment>[],
+    Set<String> homePendingDeadlineIds = const <String>{},
+    List<AssignmentChange> changes = const <AssignmentChange>[],
     this.lastQuickRefreshDiscovery,
     this.returnCheck = ReturnCheckState.empty,
     this.error,
-  });
+  }) : homePreviewAssignments = homePreviewAssignments.isEmpty
+           ? const <Assignment>[]
+           : List<Assignment>.unmodifiable(homePreviewAssignments),
+       homePendingDeadlineIds = homePendingDeadlineIds.isEmpty
+           ? const <String>{}
+           : Set<String>.unmodifiable(homePendingDeadlineIds),
+       changes = changes.isEmpty
+           ? const <AssignmentChange>[]
+           : List<AssignmentChange>.unmodifiable(changes);
 
-  static const SyncStateSnapshot empty = SyncStateSnapshot();
+  const SyncStateSnapshot._()
+    : isSyncing = false,
+      isAutoSyncRunning = false,
+      isChapterSyncing = false,
+      chapterSyncProgressText = null,
+      syncReport = const SyncReport(),
+      syncSummary = '',
+      lastSyncAt = null,
+      effectiveLastSyncAt = null,
+      lastSyncAttemptAt = null,
+      serverBackoffUntil = null,
+      pendingVersionUpgradeRefresh = false,
+      hadCacheBeforeLastSync = false,
+      homeSyncProgress = null,
+      homePreviewAssignments = const <Assignment>[],
+      homePendingDeadlineIds = const <String>{},
+      changes = const <AssignmentChange>[],
+      lastQuickRefreshDiscovery = null,
+      returnCheck = ReturnCheckState.empty,
+      error = null;
+
+  static const SyncStateSnapshot empty = SyncStateSnapshot._();
 
   final bool isSyncing;
   final bool isAutoSyncRunning;

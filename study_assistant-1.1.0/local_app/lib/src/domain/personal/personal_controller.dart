@@ -105,6 +105,7 @@ class PersonalCollaborationHooks {
     this.onQueuedOperationStart,
     this.onQueuedOperationFinally,
     this.onPublish,
+    this.onHomeFiltersPublished,
   });
 
   final bool Function()? readIsAuthenticated;
@@ -173,6 +174,7 @@ class PersonalCollaborationHooks {
   final VoidCallback? onQueuedOperationStart;
   final VoidCallback? onQueuedOperationFinally;
   final VoidCallback? onPublish;
+  final VoidCallback? onHomeFiltersPublished;
 }
 
 /// Domain controller owning personal workspace, manual study notebook, home
@@ -1026,9 +1028,14 @@ class PersonalController extends ChangeNotifier {
       )) {
         return false;
       }
+      final hadError = error != null;
       clearError();
       _homeFilters = HomeFilters.decode(encoded);
-      _publish();
+      if (!hadError && _hooks.onHomeFiltersPublished != null) {
+        _publishHomeFiltersOnly();
+      } else {
+        _publish();
+      }
       return true;
     });
     _filterWrites = write.then<void>((_) {}, onError: (Object _) {});
@@ -2291,6 +2298,13 @@ class PersonalController extends ChangeNotifier {
     syncNotifiersOnly();
     super.notifyListeners();
     _hooks.onPublish?.call();
+  }
+
+  void _publishHomeFiltersOnly() {
+    if (isDisposed) return;
+    syncNotifiersOnly();
+    super.notifyListeners();
+    _hooks.onHomeFiltersPublished?.call();
   }
 
   void markDisposing() {

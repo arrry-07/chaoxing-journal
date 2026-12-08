@@ -57,7 +57,7 @@ class SessionSnapshot {
 /// Immutable read-only projection of the current account session state.
 @immutable
 class SessionContext {
-  const SessionContext({
+  SessionContext({
     this.epoch = 0,
     this.isAuthenticated = false,
     this.isLoginRunning = false,
@@ -69,11 +69,28 @@ class SessionContext {
     this.avatarUrl,
     this.nativeReminderAvailable = false,
     this.journalRestoreFailed = false,
-    this.recoveryWarnings = const <String>[],
+    List<String> recoveryWarnings = const <String>[],
     this.error,
-  });
+  }) : recoveryWarnings = recoveryWarnings.isEmpty
+           ? const <String>[]
+           : List<String>.unmodifiable(recoveryWarnings);
 
-  static const SessionContext empty = SessionContext();
+  const SessionContext._()
+    : epoch = 0,
+      isAuthenticated = false,
+      isLoginRunning = false,
+      agreementAccepted = false,
+      account = null,
+      accountHash = null,
+      nativeSessionEpoch = 0,
+      displayName = null,
+      avatarUrl = null,
+      nativeReminderAvailable = false,
+      journalRestoreFailed = false,
+      recoveryWarnings = const <String>[],
+      error = null;
+
+  static const SessionContext empty = SessionContext._();
 
   final int epoch;
   final bool isAuthenticated;

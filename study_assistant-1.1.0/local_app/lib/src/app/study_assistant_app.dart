@@ -189,7 +189,7 @@ class _StudyAssistantAppShellState extends State<StudyAssistantAppShell>
       _boundScopeListenable.removeListener(_handleScopeChanged);
       _bindScopeListenable(widget.scope);
       _routerAuthRelay.rebind(widget.scope.session.authListenable);
-      _handleScopeChanged();
+      _handleScopeChanged(forceScopeReplacement: true);
     }
   }
 
@@ -199,13 +199,13 @@ class _StudyAssistantAppShellState extends State<StudyAssistantAppShell>
   int _lastAccountEpoch = 0;
   String? _lastAccountHash;
 
-  void _handleScopeChanged() {
+  void _handleScopeChanged({bool forceScopeReplacement = false}) {
     final display = scope.display.display;
     final mode = display.themeMode;
     if (_themeMode != mode) setState(() => _themeMode = mode);
     final fontChoice = display.fontChoice;
     if (_fontChoice != fontChoice) setState(() => _fontChoice = fontChoice);
-    _handleSessionIdentityChanged();
+    _handleSessionIdentityChanged(forceScopeReplacement: forceScopeReplacement);
     _updateCampusNoticePolicy();
   }
 
@@ -233,11 +233,12 @@ class _StudyAssistantAppShellState extends State<StudyAssistantAppShell>
 
   /// Account replacement must invalidate the old dialog/approval before a new
   /// page can inherit it. Other domain notifications leave the guard alone.
-  void _handleSessionIdentityChanged() {
+  void _handleSessionIdentityChanged({bool forceScopeReplacement = false}) {
     final authenticated = scope.session.isAuthenticated;
     final epoch = scope.session.accountEpoch;
     final accountHash = scope.session.accountHash;
-    if (authenticated == _lastAuthenticated &&
+    if (!forceScopeReplacement &&
+        authenticated == _lastAuthenticated &&
         epoch == _lastAccountEpoch &&
         accountHash == _lastAccountHash) {
       return;

@@ -100,7 +100,6 @@ GoRouter createAppRouter(StudyAssistantRouterBindings bindings) {
       GoRoute(
         path: '/login',
         builder: (_, state) => LoginScreen(
-          session: scope().session,
           returnTo: state.uri.queryParameters['from'],
           campusAvailable: campusController != null,
         ),
@@ -130,7 +129,6 @@ GoRouter createAppRouter(StudyAssistantRouterBindings bindings) {
       ShellRoute(
         observers: [bindings.shellNavObserver],
         builder: (_, __, child) => AppShell(
-          scope: scope(),
           leaveGuard: leaveGuard,
           clock: bindings.clock,
           onExitApp: bindings.onExitApp,
@@ -141,21 +139,15 @@ GoRouter createAppRouter(StudyAssistantRouterBindings bindings) {
           GoRoute(
             path: '/agenda',
             onExit: (_, __) => leaveGuard.confirmLeave(routeScope: '/agenda'),
-            builder: (_, __) => ManualAgendaScreen(
-              notebook: scope().notebook,
-              display: scope().display,
-              clock: bindings.clock,
-            ),
+            builder: (_, __) => ManualAgendaScreen(clock: bindings.clock),
           ),
           GoRoute(
             path: '/terms',
-            builder: (_, __) => TermArchivesScreen(notebook: scope().notebook),
+            builder: (_, __) => const TermArchivesScreen(),
           ),
           GoRoute(
             path: '/plan',
             builder: (_, state) => DailyPlanScreen(
-              home: scope().home,
-              display: scope().display,
               focusAssignmentId: state.uri.queryParameters['focus'],
             ),
           ),
@@ -163,8 +155,6 @@ GoRouter createAppRouter(StudyAssistantRouterBindings bindings) {
             path: '/personal/:id',
             onExit: (_, __) => leaveGuard.confirmLeave(routeScope: '/personal'),
             builder: (_, s) => PersonalWorkScreen(
-              notebook: scope().notebook,
-              display: scope().display,
               assignmentId: s.pathParameters['id']!,
               externalLinkService: bindings.externalLinkService,
             ),
@@ -172,13 +162,11 @@ GoRouter createAppRouter(StudyAssistantRouterBindings bindings) {
           GoRoute(path: '/reminder-health', redirect: (_, __) => '/reminders'),
           GoRoute(
             path: '/reminder-history',
-            builder: (_, __) =>
-                ReminderHistoryScreen(reminders: scope().reminders),
+            builder: (_, __) => const ReminderHistoryScreen(),
           ),
           GoRoute(
             path: '/reminder-status/:kind/:id',
             builder: (_, state) => ReminderStatusScreen(
-              reminders: scope().reminders,
               kind: state.pathParameters['kind']!,
               id: state.pathParameters['id']!,
               hasUnsavedEdits: state.uri.queryParameters['unsaved'] == '1',
@@ -189,18 +177,15 @@ GoRouter createAppRouter(StudyAssistantRouterBindings bindings) {
           ),
           GoRoute(
             path: '/changes',
-            builder: (_, __) => AssignmentChangesScreen(sync: scope().sync),
+            builder: (_, __) => const AssignmentChangesScreen(),
           ),
           GoRoute(
             path: '/backup',
-            builder: (_, __) => BackupScreen(
-              session: scope().session,
-              service: bindings.backupService,
-            ),
+            builder: (_, __) => BackupScreen(service: bindings.backupService),
           ),
           GoRoute(
             path: '/settings/cloud-sync',
-            builder: (_, __) => CloudSyncScreen(cloudSync: scope().cloudSync),
+            builder: (_, __) => const CloudSyncScreen(),
           ),
           GoRoute(
             path: '/assignments',
@@ -214,12 +199,6 @@ GoRouter createAppRouter(StudyAssistantRouterBindings bindings) {
                   home: true,
                 ),
                 child: AssignmentListScreen(
-                  home: scope().home,
-                  notebook: scope().notebook,
-                  sync: scope().sync,
-                  cloudSync: scope().cloudSync,
-                  display: scope().display,
-                  reminders: scope().reminders,
                   campusController: campusController,
                   clock: bindings.clock,
                   externalLinkService: bindings.externalLinkService,
@@ -232,9 +211,6 @@ GoRouter createAppRouter(StudyAssistantRouterBindings bindings) {
             onExit: (_, __) =>
                 leaveGuard.confirmLeave(routeScope: '/assignments'),
             builder: (_, state) => ManualEntryEditor(
-              notebook: scope().notebook,
-              reminders: scope().reminders,
-              display: scope().display,
               initialCourse: state.uri.queryParameters['course'],
               initialKind: state.uri.queryParameters['kind'],
               routeScope: '/assignments',
@@ -245,9 +221,6 @@ GoRouter createAppRouter(StudyAssistantRouterBindings bindings) {
             onExit: (_, __) =>
                 leaveGuard.confirmLeave(routeScope: '/assignments'),
             builder: (_, state) => ManualEntryEditor(
-              notebook: scope().notebook,
-              reminders: scope().reminders,
-              display: scope().display,
               entryId: state.pathParameters['id'],
               routeScope: '/assignments',
             ),
@@ -255,9 +228,6 @@ GoRouter createAppRouter(StudyAssistantRouterBindings bindings) {
           GoRoute(
             path: '/assignments/manual/:id',
             builder: (_, state) => ManualEntryDetailScreen(
-              notebook: scope().notebook,
-              reminders: scope().reminders,
-              display: scope().display,
               entryId: state.pathParameters['id']!,
               clock: bindings.clock,
             ),
@@ -265,9 +235,6 @@ GoRouter createAppRouter(StudyAssistantRouterBindings bindings) {
           GoRoute(
             path: '/assignments/:id',
             builder: (_, state) => AssignmentDetailScreen(
-              home: scope().home,
-              sync: scope().sync,
-              display: scope().display,
               assignmentId: state.pathParameters['id']!,
               clock: bindings.clock,
               externalLinkService: bindings.externalLinkService,
@@ -280,11 +247,6 @@ GoRouter createAppRouter(StudyAssistantRouterBindings bindings) {
               context,
               state,
               CalendarScreen(
-                home: scope().home,
-                notebook: scope().notebook,
-                sync: scope().sync,
-                display: scope().display,
-                reminders: scope().reminders,
                 campusController: campusController,
                 clock: bindings.clock,
               ),
@@ -294,9 +256,6 @@ GoRouter createAppRouter(StudyAssistantRouterBindings bindings) {
             path: '/calendar/new',
             onExit: (_, __) => leaveGuard.confirmLeave(routeScope: '/calendar'),
             builder: (_, state) => ManualEntryEditor(
-              notebook: scope().notebook,
-              reminders: scope().reminders,
-              display: scope().display,
               initialDay: parseDayQuery(state.uri.queryParameters['day']),
               initialKind: state.uri.queryParameters['kind'],
               routeScope: '/calendar',
@@ -307,29 +266,18 @@ GoRouter createAppRouter(StudyAssistantRouterBindings bindings) {
             pageBuilder: (context, state) => _buildPrimaryTabPage(
               context,
               state,
-              StatsScreen(
-                home: scope().home,
-                courses: scope().courses,
-                sync: scope().sync,
-                display: scope().display,
-                clock: bindings.clock,
-              ),
+              StatsScreen(clock: bindings.clock),
             ),
           ),
           GoRoute(
             path: '/sync',
             builder: (_, state) => SyncStatusScreen(
-              sync: scope().sync,
-              reminders: scope().reminders,
-              display: scope().display,
               expandIssues: state.uri.queryParameters['expand'] == 'issues',
             ),
           ),
           GoRoute(
             path: '/reminders',
             builder: (_, __) => ReminderSettingsScreen(
-              reminders: scope().reminders,
-              display: scope().display,
               permissionSettingsService:
                   bindings.permissionSettingsService ??
                   const PermissionSettingsService(),
@@ -338,7 +286,6 @@ GoRouter createAppRouter(StudyAssistantRouterBindings bindings) {
           GoRoute(
             path: '/help',
             builder: (_, __) => HelpFeedbackScreen(
-              sync: scope().sync,
               links: bindings.externalLinkService,
               submissionService: bindings.feedbackSubmissionService,
               diagnosticsLoader: bindings.feedbackDiagnosticsLoader,
@@ -347,8 +294,6 @@ GoRouter createAppRouter(StudyAssistantRouterBindings bindings) {
           GoRoute(
             path: '/records',
             builder: (_, state) => LocalRecordsScreen(
-              home: scope().home,
-              display: scope().display,
               initialFilter: LocalRecordFilterSpec.fromQueryParameters(
                 state.uri.queryParameters,
               ),
@@ -357,11 +302,7 @@ GoRouter createAppRouter(StudyAssistantRouterBindings bindings) {
           ),
           GoRoute(
             path: '/courses',
-            builder: (_, __) => CourseListScreen(
-              courses: scope().courses,
-              display: scope().display,
-              clock: bindings.clock,
-            ),
+            builder: (_, __) => CourseListScreen(clock: bindings.clock),
           ),
           GoRoute(
             path: '/profile',
@@ -369,12 +310,6 @@ GoRouter createAppRouter(StudyAssistantRouterBindings bindings) {
               context,
               state,
               ProfileScreen(
-                session: scope().session,
-                display: scope().display,
-                sync: scope().sync,
-                cloudSync: scope().cloudSync,
-                courses: scope().courses,
-                notebook: scope().notebook,
                 campusController: campusController,
                 updateService: bindings.updateService,
                 externalLinkService: bindings.externalLinkService,
@@ -383,12 +318,11 @@ GoRouter createAppRouter(StudyAssistantRouterBindings bindings) {
           ),
           GoRoute(
             path: '/profile/records',
-            builder: (_, __) =>
-                ProfileRecordsScreen(home: scope().home, sync: scope().sync),
+            builder: (_, __) => const ProfileRecordsScreen(),
           ),
           GoRoute(
             path: '/profile/display',
-            builder: (_, __) => DisplaySettingsScreen(display: scope().display),
+            builder: (_, __) => const DisplaySettingsScreen(),
           ),
           GoRoute(
             path: '/open-source',
@@ -397,11 +331,6 @@ GoRouter createAppRouter(StudyAssistantRouterBindings bindings) {
           GoRoute(
             path: '/course-hub',
             builder: (_, state) => CourseStudyHubScreen(
-              courses: scope().courses,
-              sync: scope().sync,
-              home: scope().home,
-              notebook: scope().notebook,
-              display: scope().display,
               initialTab: state.uri.queryParameters['tab'],
               initialCourseKey: state.uri.queryParameters['courseKey'],
             ),

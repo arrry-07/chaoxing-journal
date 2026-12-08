@@ -172,4 +172,114 @@ void main() {
       expect(find.text('替换根作用域后的课业项'), findsOneWidget);
     },
   );
+
+  testWidgets(
+    'StudyAssistantApp rebinds mounted /assignments screen on same-route, same-theme authenticated scope replacement and ignores old scope notifications',
+    (tester) async {
+      final now = DateTime(2026, 12, 7, 10, 0);
+      final authScopeA = StubJournalScope(
+        clock: () => now,
+        isAuthenticated: true,
+        accountEpoch: 1,
+        account: 'student-a',
+        accountHash: 'hash-a',
+        initialAssignments: <Assignment>[
+          Assignment(
+            id: 'cx:work:1:2:a1',
+            courseName: '计算机网络',
+            title: '账号A当前课业',
+            deadlineAt: DateTime(2026, 12, 12, 18, 0),
+            requirementsText: '',
+            status: 'pending',
+            lastSyncedAt: now,
+          ),
+        ],
+      );
+      addTearDown(authScopeA.dispose);
+
+      final authScopeB = StubJournalScope(
+        clock: () => now,
+        isAuthenticated: true,
+        accountEpoch: 1,
+        account: 'student-b',
+        accountHash: 'hash-b',
+        initialAssignments: <Assignment>[
+          Assignment(
+            id: 'cx:work:3:4:b1',
+            courseName: '编译原理',
+            title: '账号B当前课业',
+            deadlineAt: DateTime(2026, 12, 13, 18, 0),
+            requirementsText: '',
+            status: 'pending',
+            lastSyncedAt: now,
+          ),
+        ],
+      );
+      addTearDown(authScopeB.dispose);
+
+      final notifications = FakeNotificationService();
+      final updates = AppUpdateController(
+        ignoredVersionStore: InMemoryIgnoredUpdateVersionStore(),
+      );
+      addTearDown(updates.dispose);
+
+      await tester.pumpWidget(
+        StudyAssistantApp(
+          scope: authScopeA,
+          notificationService: notifications,
+          updateController: updates,
+          clock: () => now,
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('账号A当前课业'), findsOneWidget);
+      expect(find.text('账号B当前课业'), findsNothing);
+
+      // Replace authenticated scopeA with authenticated scopeB in-place on the
+      // same `/assignments` route and identical theme/font (zero GoRouter
+      // redirect). Mounted AssignmentListScreen must rebind to scopeB!
+      await tester.pumpWidget(
+        StudyAssistantApp(
+          scope: authScopeB,
+          notificationService: notifications,
+          updateController: updates,
+          clock: () => now,
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('账号A当前课业'), findsNothing);
+      expect(find.text('账号B当前课业'), findsOneWidget);
+
+      // Subsequent notifications from retired scopeA must NOT update the page,
+      // whereas notifications from active scopeB must render immediately.
+      authScopeA.setAssignments(<Assignment>[
+        Assignment(
+          id: 'cx:work:1:2:a2',
+          courseName: '计算机网络',
+          title: '账号A过期后续推送课业',
+          deadlineAt: DateTime(2026, 12, 14, 18, 0),
+          requirementsText: '',
+          status: 'pending',
+          lastSyncedAt: now,
+        ),
+      ]);
+      await tester.pumpAndSettle();
+      expect(find.text('账号A过期后续推送课业'), findsNothing);
+      expect(find.text('账号B当前课业'), findsOneWidget);
+
+      authScopeB.setAssignments(<Assignment>[
+        Assignment(
+          id: 'cx:work:3:4:b2',
+          courseName: '编译原理',
+          title: '账号B后续实时更新课业',
+          deadlineAt: DateTime(2026, 12, 15, 18, 0),
+          requirementsText: '',
+          status: 'pending',
+          lastSyncedAt: now,
+        ),
+      ]);
+      await tester.pumpAndSettle();
+      expect(find.text('账号B后续实时更新课业'), findsOneWidget);
+    },
+  );
 }
