@@ -29,8 +29,21 @@ class FlutterCheckWorker(
 ) : Worker(appContext, params) {
     private val mainHandler = Handler(Looper.getMainLooper())
     private val owner = "worker:${UUID.randomUUID()}"
-    private val engineRef = AtomicReference<FlutterEngine?>(null)
-    @Volatile private var flutterApi: BackgroundWorkerFlutterApi? = null
+    private val shutdown = HeadlessWorkerShutdownCoordinator(
+        dispatch = { action -> mainHandler.post(action) },
+        scheduleTimeout = { delayMs, action ->
+            val runnable = Runnable { action() }
+            mainHandler.postDelayed(runnable, delayMs)
+            val cancel: () -> Unit = { mainHandler.removeCallbacks(runnable) }
+            cancel
+        },
+        onUnattachedCleanup = {
+            BackgroundExecutionCoordinator.releaseAllForOwner(owner)
+        },
+        onCancelFailure = { error ->
+            Log.w(TAG, "flutter_cancel_failed:${error.javaClass.simpleName}")
+        },
+    )
     @Volatile private var activeLatch: CountDownLatch? = null
     @Volatile private var stopped = false
     @Volatile private var activeClaim: NotificationSignalClaim? = null
@@ -177,6 +190,8 @@ class FlutterCheckWorker(
                 latch.countDown()
                 return@post
             }
+            var createdEngine: FlutterEngine? = null
+            var attachedToShutdown = false
             try {
                 val loader = FlutterInjector.instance().flutterLoader()
                 loader.startInitialization(applicationContext)
@@ -186,8 +201,10 @@ class FlutterCheckWorker(
                     return@post
                 }
                 val flutterEngine = FlutterEngine(applicationContext)
-                if (stopped || !engineRef.compareAndSet(null, flutterEngine)) {
+                createdEngine = flutterEngine
+                if (stopped) {
                     flutterEngine.destroy()
+                    createdEngine = null
                     latch.countDown()
                     return@post
                 }
@@ -196,7 +213,6 @@ class FlutterCheckWorker(
                 CloudSyncKeyStore.attach(applicationContext, messenger)
                 BackgroundReminderBridge.attach(flutterEngine, applicationContext)
                 val workerFlutterApi = BackgroundWorkerFlutterApi(messenger)
-                flutterApi = workerFlutterApi
                 BackgroundWorkerHostApi.setUp(
                     messenger,
                     object : BackgroundWorkerHostApi {
@@ -220,6 +236,27 @@ class FlutterCheckWorker(
                         }
                     },
                 )
+                val attached = shutdown.attach(
+                    cancel = { onComplete ->
+                        workerFlutterApi.cancel { result ->
+                            result.exceptionOrNull()?.let { error ->
+                                Log.w(TAG, "flutter_cancel_failed:${error.javaClass.simpleName}")
+                            }
+                            onComplete()
+                        }
+                    },
+                    destroy = {
+                        BackgroundExecutionCoordinator.releaseAllForOwner(owner)
+                        BackgroundWorkerHostApi.setUp(messenger, null)
+                        flutterEngine.destroy()
+                    },
+                )
+                if (!attached) {
+                    createdEngine = null
+                    latch.countDown()
+                    return@post
+                }
+                attachedToShutdown = true
                 flutterEngine.dartExecutor.executeDartEntrypoint(
                     DartExecutor.DartEntrypoint(
                         loader.findAppBundlePath(),
@@ -228,6 +265,15 @@ class FlutterCheckWorker(
                 )
             } catch (error: Exception) {
                 Log.w(TAG, "flutter_engine_start_failed:${error.javaClass.simpleName}")
+                if (attachedToShutdown) {
+                    shutdown.abortAttachedStartup()
+                } else {
+                    createdEngine?.let { engine ->
+                        BackgroundExecutionCoordinator.releaseAllForOwner(owner)
+                        BackgroundWorkerHostApi.setUp(engine.dartExecutor.binaryMessenger, null)
+                        engine.destroy()
+                    }
+                }
                 completed.set(false)
                 latch.countDown()
             }
@@ -401,17 +447,7 @@ class FlutterCheckWorker(
     }
 
     private fun requestDartCancellation() {
-        mainHandler.post {
-            try {
-                flutterApi?.cancel { result ->
-                    result.exceptionOrNull()?.let { error ->
-                        Log.w(TAG, "flutter_cancel_failed:${error.javaClass.simpleName}")
-                    }
-                }
-            } catch (error: RuntimeException) {
-                Log.w(TAG, "flutter_cancel_failed:${error.javaClass.simpleName}")
-            }
-        }
+        shutdown.requestCancellation()
     }
 
     private fun settleUnconfirmed(claim: NotificationSignalClaim) {
@@ -443,15 +479,7 @@ class FlutterCheckWorker(
 
     private fun cleanup() {
         activeLatch = null
-        val current = engineRef.getAndSet(null)
-        flutterApi = null
-        mainHandler.post {
-            BackgroundExecutionCoordinator.releaseAllForOwner(owner)
-            current?.dartExecutor?.binaryMessenger?.let { messenger ->
-                BackgroundWorkerHostApi.setUp(messenger, null)
-            }
-            current?.destroy()
-        }
+        shutdown.requestCleanup()
     }
 
     private fun nextTarget(intervalMinutes: Int): Long {

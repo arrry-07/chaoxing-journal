@@ -72,7 +72,6 @@ object BackgroundReminderBridge {
             object : FlutterEngine.EngineLifecycleListener {
                 override fun onPreEngineRestart() {
                     leaseRequests.destroy()
-                    BackgroundRemindersHostApi.setUp(messenger, null)
                 }
 
                 override fun onEngineWillDestroy() {
