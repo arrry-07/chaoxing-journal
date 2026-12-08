@@ -30,7 +30,6 @@ import com.example.studyassistant.pigeon.VerificationCookieSeedDto
 import com.example.studyassistant.pigeon.VerificationSessionResultDto
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.embedding.android.FlutterActivity
-import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterActivity() {
     private var interactionSoundBridge: InteractionSoundBridge? = null
@@ -101,14 +100,9 @@ class MainActivity : FlutterActivity() {
         CampusCredentialVault.attach(applicationContext, flutterEngine.dartExecutor.binaryMessenger)
         interactionSoundBridge = InteractionSoundBridge(this, flutterEngine.dartExecutor.binaryMessenger)
         BackgroundReminderBridge.attach(flutterEngine, this)
-        personalFileBridge = PersonalFileBridge(
-            this,
-            MethodChannel(flutterEngine.dartExecutor.binaryMessenger, PlatformChannels.PERSONAL_FILES),
-            MethodChannel(flutterEngine.dartExecutor.binaryMessenger, PlatformChannels.MANUAL_ATTACHMENTS),
-        )
-        backupBridge = BackupBridge(this,
-            MethodChannel(flutterEngine.dartExecutor.binaryMessenger, PlatformChannels.BACKUP))
         val messenger = flutterEngine.dartExecutor.binaryMessenger
+        personalFileBridge = PersonalFileBridge(this, messenger)
+        backupBridge = BackupBridge(this, messenger)
         ExternalLinksHostApi.setUp(
             messenger,
             object : ExternalLinksHostApi {

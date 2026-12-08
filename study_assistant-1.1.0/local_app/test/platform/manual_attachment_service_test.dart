@@ -5,8 +5,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:study_assistant_mobile/src/local/local_assignment_repository.dart';
 import 'package:journal_core/journal_core.dart';
+import 'package:study_assistant_mobile/src/platform/generated/files_and_backup.g.dart';
 
 import '../support/core_test_fakes.dart' as core;
+import '../support/pigeon_test_helper.dart';
 import '../support/test_assembler.dart';
 
 ManualAttachment _att(String id, {String kind = ManualAttachment.kindImage}) =>
@@ -71,24 +73,18 @@ class _StaleSaveRepo extends LocalAssignmentRepository {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  tearDown(() {
-    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(ManualAttachmentService.channel, null);
-  });
+  tearDown(() => PigeonMockRegistry.mockManualAttachments(null));
 
   group('ManualAttachmentService channel bridge', () {
     test(
       'getAttachmentRoot caches root and resolveLocalFile prevents escape',
       () async {
         var calls = 0;
-        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-            .setMockMethodCallHandler(ManualAttachmentService.channel, (
-              call,
-            ) async {
-              calls++;
-              expect(call.method, 'getAttachmentRoot');
-              return '/data/user/0/app/files/manual_attachments';
-            });
+        PigeonMockRegistry.mockManualAttachments((method, args) {
+          calls++;
+          expect(method, 'getAttachmentRoot');
+          return '/data/user/0/app/files/manual_attachments';
+        });
         final service = ManualAttachmentService();
         expect(
           await service.getAttachmentRoot(),
@@ -116,52 +112,49 @@ void main() {
       () async {
         final nowMs = DateTime.utc(2026, 11, 25, 6, 0).millisecondsSinceEpoch;
         final recordedArgs = <String, dynamic>{};
-        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-            .setMockMethodCallHandler(ManualAttachmentService.channel, (
-              call,
-            ) async {
-              switch (call.method) {
-                case 'capturePhoto':
-                  return {
-                    'id': 'att_cam',
-                    'kind': 'image',
-                    'name': '拍照_att_cam.jpg',
-                    'relativePath': 'manual_attachments/att_cam.jpg',
-                    'mimeType': 'image/jpeg',
-                    'sizeBytes': 4096,
-                    'addedAtMs': nowMs,
-                  };
-                case 'pickImages':
-                  recordedArgs['pickImages'] = call.arguments;
-                  return {
-                    'items': [
-                      {
-                        'id': 'att_img1',
-                        'kind': 'image',
-                        'name': 'a.png',
-                        'relativePath': 'manual_attachments/att_img1.png',
-                        'mimeType': 'image/png',
-                        'sizeBytes': 8192,
-                        'addedAtMs': nowMs,
-                      },
-                    ],
-                    'skippedTooLarge': 1,
-                    'skippedFailed': 0,
-                  };
-                case 'pickAttachmentFile':
-                  throw PlatformException(
-                    code: 'file_too_large',
-                    message: '单个文件不能超过 20 MB',
-                  );
-                case 'openAttachment':
-                  return 'no_app';
-                case 'deleteAttachmentFiles':
-                  recordedArgs['deleted'] = call.arguments;
-                  return 1;
-                default:
-                  return null;
-              }
-            });
+        PigeonMockRegistry.mockManualAttachments((method, args) {
+          switch (method) {
+            case 'capturePhoto':
+              return ChannelAttachmentPayloadDto(
+                id: 'att_cam',
+                kind: 'image',
+                name: '拍照_att_cam.jpg',
+                relativePath: 'manual_attachments/att_cam.jpg',
+                mimeType: 'image/jpeg',
+                sizeBytes: 4096,
+                addedAtMs: nowMs,
+              );
+            case 'pickImages':
+              recordedArgs['pickImages'] = {'maxCount': args[0]};
+              return PickedImagesPayloadDto(
+                items: [
+                  ChannelAttachmentPayloadDto(
+                    id: 'att_img1',
+                    kind: 'image',
+                    name: 'a.png',
+                    relativePath: 'manual_attachments/att_img1.png',
+                    mimeType: 'image/png',
+                    sizeBytes: 8192,
+                    addedAtMs: nowMs,
+                  ),
+                ],
+                skippedTooLarge: 1,
+                skippedFailed: 0,
+              );
+            case 'pickAttachmentFile':
+              throw PlatformException(
+                code: 'file_too_large',
+                message: '单个文件不能超过 20 MB',
+              );
+            case 'openAttachment':
+              return 'no_app';
+            case 'deleteAttachmentFiles':
+              recordedArgs['deleted'] = {'relativePaths': args[0]};
+              return 1;
+            default:
+              return null;
+          }
+        });
 
         final service = ManualAttachmentService();
         final photo = await service.capturePhoto();

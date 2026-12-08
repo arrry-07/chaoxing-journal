@@ -4,29 +4,24 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:study_assistant_mobile/src/local/local_assignment_repository.dart';
 import 'package:journal_core/journal_core.dart';
+import 'package:study_assistant_mobile/src/platform/generated/files_and_backup.g.dart';
 import 'package:study_assistant_mobile/src/services/local_notification_service.dart';
 import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
+import '../support/pigeon_test_helper.dart';
 import '../support/test_assembler.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
-  final messenger =
-      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
-  tearDown(
-    () => messenger.setMockMethodCallHandler(PersonalFileService.channel, null),
-  );
+  tearDown(() => PigeonMockRegistry.mockPersonalFiles(null));
 
   test('cancelled picker leaves no file association', () async {
-    messenger.setMockMethodCallHandler(
-      PersonalFileService.channel,
-      (_) async => null,
-    );
+    PigeonMockRegistry.mockPersonalFiles((_, _) => null);
     expect(await PersonalFileService().pick(), isNull);
   });
   test('file reference must be a provider content URI', () async {
-    messenger.setMockMethodCallHandler(
-      PersonalFileService.channel,
-      (_) async => {'label': 'sample', 'url': 'file:///private/sample'},
+    PigeonMockRegistry.mockPersonalFiles(
+      (_, _) =>
+          PersonalFilePickDto(label: 'sample', url: 'file:///private/sample'),
     );
     await expectLater(PersonalFileService().pick(), throwsFormatException);
     expect(await PersonalFileService().open('https://example.org'), isFalse);
@@ -35,11 +30,12 @@ void main() {
     'valid selected document can be opened, revoked grant returns false',
     () async {
       var available = true;
-      messenger.setMockMethodCallHandler(PersonalFileService.channel, (
-        call,
-      ) async {
-        if (call.method == 'pick') {
-          return {'label': 'sample', 'url': 'content://documents/sample'};
+      PigeonMockRegistry.mockPersonalFiles((method, args) {
+        if (method == 'pick') {
+          return PersonalFilePickDto(
+            label: 'sample',
+            url: 'content://documents/sample',
+          );
         }
         if (!available) throw PlatformException(code: 'unavailable');
         return true;
@@ -57,15 +53,13 @@ void main() {
     'releaseAll returns false when the platform fails or is unavailable',
     () async {
       final service = PersonalFileService();
-      messenger.setMockMethodCallHandler(PersonalFileService.channel, (
-        call,
-      ) async {
-        expect(call.method, 'releaseAll');
+      PigeonMockRegistry.mockPersonalFiles((method, args) {
+        expect(method, 'releaseAll');
         throw PlatformException(code: 'grant_cleanup_unavailable');
       });
       expect(await service.releaseAll(), isFalse);
 
-      messenger.setMockMethodCallHandler(PersonalFileService.channel, null);
+      PigeonMockRegistry.mockPersonalFiles(null);
       expect(await service.releaseAll(), isFalse);
     },
   );
@@ -94,18 +88,16 @@ void main() {
       );
       final calls = <String>[];
       var grantHeld = true;
-      messenger.setMockMethodCallHandler(PersonalFileService.channel, (
-        call,
-      ) async {
-        calls.add(call.method);
-        switch (call.method) {
+      PigeonMockRegistry.mockPersonalFiles((method, args) {
+        calls.add(method);
+        switch (method) {
           case 'open':
-            return grantHeld && call.arguments['uri'] == file.url;
+            return grantHeld && args[0] == file.url;
           case 'releaseAll':
             grantHeld = false;
             return true;
           default:
-            throw MissingPluginException(call.method);
+            throw MissingPluginException(method);
         }
       });
       final session = SecureSessionStore();

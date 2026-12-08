@@ -20,6 +20,7 @@ import 'package:study_assistant_mobile/src/services/local_notification_service.d
 import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
 import 'package:study_assistant_mobile/src/services/widget_snapshot_service.dart';
 
+import '../support/pigeon_test_helper.dart';
 import '../support/test_assembler.dart';
 
 class _MemSessionStore extends SecureSessionStore {
@@ -727,14 +728,10 @@ void main() {
       service = PersonalFileService();
       releases = [];
       var grantHeld = true;
-      final messenger =
-          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
-      messenger.setMockMethodCallHandler(PersonalFileService.channel, (
-        call,
-      ) async {
-        switch (call.method) {
+      PigeonMockRegistry.mockPersonalFiles((method, args) {
+        switch (method) {
           case 'open':
-            return grantHeld && call.arguments['uri'] == file.url;
+            return grantHeld && args[0] == file.url;
           case 'releaseAll':
             releases.add((
               credentials: session.account,
@@ -744,15 +741,10 @@ void main() {
             grantHeld = false;
             return true;
           default:
-            throw MissingPluginException(call.method);
+            throw MissingPluginException(method);
         }
       });
-      addTearDown(
-        () => messenger.setMockMethodCallHandler(
-          PersonalFileService.channel,
-          null,
-        ),
-      );
+      addTearDown(() => PigeonMockRegistry.mockPersonalFiles(null));
       store = JournalTestHarness.createControllers(
         sessionStore: session,
         repository: repo,
@@ -844,19 +836,9 @@ void main() {
 
   group('Batch 1B P1-05: CourseStudyHub notice sheet & StudyNotebook isolation', () {
     setUp(() {
-      final messenger =
-          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
       // Widget tests await account switches inside FakeAsync.
-      messenger.setMockMethodCallHandler(
-        PersonalFileService.channel,
-        (_) async => true,
-      );
-      addTearDown(
-        () => messenger.setMockMethodCallHandler(
-          PersonalFileService.channel,
-          null,
-        ),
-      );
+      PigeonMockRegistry.mockPersonalFiles((_, _) => true);
+      addTearDown(() => PigeonMockRegistry.mockPersonalFiles(null));
     });
 
     test(
