@@ -483,6 +483,14 @@ def main(argv: list[str] | None = None) -> int:
             env=py_env,
         )
 
+        # 2.6. Pigeon generated output manifest & byte-for-byte freshness (Ruling P4-2).
+        _run_step(
+            "Pigeon freshness check",
+            [py, str(repo / "scripts" / "verify_pigeon_freshness.py")],
+            repo,
+            env=py_env,
+        )
+
         # 3. Release metadata check
         meta_cmd = [py, str(app_dir / "tool" / "check_release_metadata.py")]
         if _should_allow_dev_metadata(repo, args.release):
