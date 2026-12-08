@@ -17,6 +17,7 @@ import 'package:study_assistant_mobile/src/features/profile_screen.dart';
 import 'package:study_assistant_mobile/src/features/widgets/journal_grouped_card.dart';
 import 'package:journal_core/journal_core.dart';
 import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
+import '../support/pigeon_test_helper.dart';
 import '../support/test_assembler.dart';
 
 void main() {
@@ -562,7 +563,6 @@ void main() {
       addTearDown(store.dispose);
       final copied = <String>[];
       final feedbackCalls = <Map<Object?, Object?>>[];
-      const soundChannel = MethodChannel('study_assistant/interaction_sound');
       t.binding.defaultBinaryMessenger.setMockMethodCallHandler(
         SystemChannels.platform,
         (call) async {
@@ -572,11 +572,13 @@ void main() {
           return null;
         },
       );
-      t.binding.defaultBinaryMessenger.setMockMethodCallHandler(soundChannel, (
-        call,
-      ) async {
-        if (call.method == 'feedback' && call.arguments is Map) {
-          feedbackCalls.add(Map<Object?, Object?>.from(call.arguments as Map));
+      PigeonMockRegistry.mockInteractionSound((method, args) {
+        if (method == 'feedback') {
+          feedbackCalls.add({
+            'kind': args[0],
+            'sound': args[1],
+            'haptics': args[2],
+          });
         }
         return null;
       });
@@ -585,10 +587,7 @@ void main() {
           SystemChannels.platform,
           null,
         );
-        t.binding.defaultBinaryMessenger.setMockMethodCallHandler(
-          soundChannel,
-          null,
-        );
+        PigeonMockRegistry.mockInteractionSound(null);
       });
       await t.pumpWidget(
         JournalScope(

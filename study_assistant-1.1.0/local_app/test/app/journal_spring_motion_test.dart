@@ -1,6 +1,6 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
+import '../support/pigeon_test_helper.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:study_assistant_mobile/src/app/app_shell.dart';
 import 'package:study_assistant_mobile/src/app/journal_motion.dart';
@@ -999,13 +999,13 @@ void main() {
         addTearDown(tester.view.reset);
 
         debugDefaultTargetPlatformOverride = TargetPlatform.android;
-        final calls = <MethodCall>[];
-        const channel = MethodChannel(PlatformChannels.interactionSound);
-        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-            .setMockMethodCallHandler(channel, (call) async {
-              calls.add(call);
-              return null;
-            });
+        final calls = <Map<String, Object?>>[];
+        PigeonMockRegistry.mockInteractionSound((method, args) {
+          if (method == 'feedback') {
+            calls.add({'kind': args[0], 'sound': args[1], 'haptics': args[2]});
+          }
+          return null;
+        });
         InteractionFeedback.debugReset();
         try {
           var rightTriggered = 0;
@@ -1060,22 +1060,14 @@ void main() {
           await swipeLeft.up();
           await tester.pumpAndSettle();
           expect(leftTriggered, 1);
-          final swipeCalls = calls
-              .where((c) => c.method == 'feedback')
-              .map((c) => Map<String, Object?>.from(c.arguments as Map))
-              .toList();
-          expect(swipeCalls, isNotEmpty);
-          expect(
-            swipeCalls.last['kind'],
-            InteractionSoundKind.swipeThreshold.name,
-          );
-          expect(swipeCalls.last['sound'], isFalse);
-          expect(swipeCalls.last['haptics'], isTrue);
+          expect(calls, isNotEmpty);
+          expect(calls.last['kind'], InteractionSoundKind.swipeThreshold.name);
+          expect(calls.last['sound'], isFalse);
+          expect(calls.last['haptics'], isTrue);
         } finally {
           debugDefaultTargetPlatformOverride = null;
           InteractionFeedback.debugReset();
-          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-              .setMockMethodCallHandler(channel, null);
+          PigeonMockRegistry.mockInteractionSound(null);
         }
       },
     );

@@ -2,6 +2,7 @@ package com.example.studyassistant
 
 import android.content.BroadcastReceiver
 import android.util.Log
+import com.example.studyassistant.pigeon.FlutterError
 import io.flutter.plugin.common.MethodChannel
 import java.util.concurrent.Executor
 import java.util.concurrent.Executors
@@ -64,6 +65,41 @@ internal class NativeReminderTasks(
     private val worker: Executor,
     private val dispatch: (() -> Unit) -> Unit,
 ) {
+    fun <T> executePigeon(
+        callback: (Result<T>) -> Unit,
+        operation: () -> T,
+    ) {
+        val completed = AtomicBoolean(false)
+        fun deliver(result: Result<T>) {
+            if (completed.compareAndSet(false, true)) {
+                dispatch { callback(result) }
+            }
+        }
+        try {
+            worker.execute {
+                try {
+                    deliver(Result.success(operation()))
+                } catch (error: ReminderHistoryException) {
+                    deliver(Result.failure(FlutterError(error.code, error.message, null)))
+                } catch (error: FlutterError) {
+                    deliver(Result.failure(error))
+                } catch (error: Exception) {
+                    deliver(
+                        Result.failure(
+                            FlutterError("background_reminder_error", error.message, null),
+                        ),
+                    )
+                }
+            }
+        } catch (error: Exception) {
+            deliver(
+                Result.failure(
+                    FlutterError("background_reminder_error", error.message, null),
+                ),
+            )
+        }
+    }
+
     fun execute(result: MethodChannel.Result, operation: (MethodChannel.Result) -> Unit) {
         val once = reply(result)
         try {

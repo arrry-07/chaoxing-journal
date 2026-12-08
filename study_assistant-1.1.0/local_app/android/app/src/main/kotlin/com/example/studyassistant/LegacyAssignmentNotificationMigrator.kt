@@ -9,8 +9,9 @@ import android.os.Handler
 import android.os.Looper
 import android.util.Log
 import androidx.core.app.NotificationManagerCompat
+import com.example.studyassistant.pigeon.LegacyAssignmentMigrationHostApi
+import com.example.studyassistant.pigeon.LegacyMigrationOutcomeDto
 import io.flutter.embedding.engine.FlutterEngine
-import io.flutter.plugin.common.MethodChannel
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
@@ -21,7 +22,6 @@ import java.util.concurrent.atomic.AtomicReference
  * never ownership. Cache RMW follows the plugin's main-thread boundary; disk
  * barriers and notification scans run off main without holding deliveryLock. */
 object LegacyAssignmentNotificationMigrator {
-    const val CHANNEL = PlatformChannels.LEGACY_ASSIGNMENT_MIGRATION
     val deliveryLock = Any()
     private const val TAG = "LegacyAssignmentMigrator"
     private const val PLUGIN_PREFS = "scheduled_notifications"
@@ -45,24 +45,34 @@ object LegacyAssignmentNotificationMigrator {
     fun attach(engine: FlutterEngine, context: Context) {
         val appContext = context.applicationContext
         val tasks = NativeReminderTasks(worker) { action -> mainHandler.post(action) }
-        MethodChannel(engine.dartExecutor.binaryMessenger, CHANNEL).setMethodCallHandler { call, result ->
-            when (call.method) {
-                "isMigrationComplete" -> tasks.execute(result) {
-                    it.success(isMigrationComplete(appContext))
+        LegacyAssignmentMigrationHostApi.setUp(
+            engine.dartExecutor.binaryMessenger,
+            object : LegacyAssignmentMigrationHostApi {
+                override fun isMigrationComplete(callback: (Result<Boolean>) -> Unit) {
+                    tasks.executePigeon(callback) { isMigrationComplete(appContext) }
                 }
-                "retireLegacyAssignments" -> {
-                    val owned = (call.argument<List<*>>("ownedIds") ?: emptyList<Any>())
-                        .mapNotNull { (it as? Number)?.toInt() }.toSet()
-                    val excluded = (call.argument<List<*>>("excludeIds") ?: emptyList<Any>())
-                        .mapNotNull { (it as? Number)?.toInt() }.toSet()
-                    tasks.execute(result) {
+
+                override fun retireLegacyAssignments(
+                    ownedIds: List<Long>,
+                    excludeIds: List<Long>,
+                    callback: (Result<LegacyMigrationOutcomeDto>) -> Unit,
+                ) {
+                    val owned = ownedIds.map { it.toInt() }.toSet()
+                    val excluded = excludeIds.map { it.toInt() }.toSet()
+                    tasks.executePigeon(callback) {
                         val database = ReminderDatabase.get(appContext)
-                        it.success(retireAndConfirm(appContext, database, owned, excluded).toMap())
+                        val outcome = retireAndConfirm(appContext, database, owned, excluded)
+                        LegacyMigrationOutcomeDto(
+                            completed = outcome.completed,
+                            retiredIds = outcome.retiredIds.map { it.toLong() },
+                            preservedUnknownIds = outcome.preservedUnknownIds.map { it.toLong() },
+                            cacheChanged = outcome.cacheChanged,
+                            warning = outcome.warning,
+                        )
                     }
                 }
-                else -> result.notImplemented()
-            }
-        }
+            },
+        )
     }
 
     /** Public protocol's durable outcome, also exercised by instrumented tests. */
@@ -209,13 +219,6 @@ object LegacyAssignmentNotificationMigrator {
         DeadlineChannelPolicy.CHANNEL_UPDATES_V2,
         DeadlineChannelPolicy.CHANNEL_UPDATES_V3,
         DeadlineChannelPolicy.CHANNEL_SILENT,
-    )
-
-    private fun Outcome.toMap(): Map<String, Any?> = mapOf(
-        "completed" to completed,
-        "retiredIds" to retiredIds,
-        "preservedUnknownIds" to preservedUnknownIds,
-        "warning" to warning,
     )
 
     private fun isPluginOwned(context: Context, notification: Notification, id: Int): Boolean {

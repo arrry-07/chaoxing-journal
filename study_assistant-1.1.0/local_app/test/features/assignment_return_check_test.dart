@@ -13,6 +13,7 @@ import 'package:journal_core/journal_core.dart';
 import 'package:study_assistant_mobile/src/services/interaction_feedback_service.dart';
 import '../support/core_test_fakes.dart' as f;
 
+import '../support/pigeon_test_helper.dart';
 import '../support/test_assembler.dart';
 
 class TargetClient extends f.Client {
@@ -383,23 +384,14 @@ void main() {
       addTearDown(InteractionFeedback.debugReset);
       debugDefaultTargetPlatformOverride = TargetPlatform.android;
       try {
-        const channel = MethodChannel('study_assistant/interaction_sound');
         final played = <String>[];
-        tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
-          channel,
-          (call) async {
-            if (call.method == 'feedback') {
-              played.add((call.arguments as Map)['kind'] as String);
-            }
-            return null;
-          },
-        );
-        addTearDown(
-          () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
-            channel,
-            null,
-          ),
-        );
+        PigeonMockRegistry.mockInteractionSound((method, args) {
+          if (method == 'feedback' && args[0] is String) {
+            played.add(args[0]! as String);
+          }
+          return null;
+        });
+        addTearDown(() => PigeonMockRegistry.mockInteractionSound(null));
 
         final client = TargetClient()..targetStatus = 'pending';
         final store = f.makeControllers(f.Session(), client: client);

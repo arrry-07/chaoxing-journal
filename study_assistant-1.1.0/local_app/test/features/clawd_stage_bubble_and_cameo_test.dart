@@ -22,6 +22,7 @@ import 'package:study_assistant_mobile/src/services/interaction_feedback_service
 import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
 import 'package:study_assistant_mobile/src/services/widget_snapshot_service.dart';
 
+import '../support/pigeon_test_helper.dart';
 import '../support/test_assembler.dart';
 
 class _Snapshot extends WidgetSnapshotService {
@@ -1061,18 +1062,17 @@ void main() {
           InteractionFeedback.now = () => current;
 
           final calls = <Map<String, dynamic>>[];
-          const channel = MethodChannel('study_assistant/interaction_sound');
-          tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
-            channel,
-            (call) async {
-              calls.add(Map<String, dynamic>.from(call.arguments as Map));
-              return null;
-            },
-          );
-          addTearDown(
-            () => tester.binding.defaultBinaryMessenger
-                .setMockMethodCallHandler(channel, null),
-          );
+          PigeonMockRegistry.mockInteractionSound((method, args) {
+            if (method == 'feedback') {
+              calls.add({
+                'kind': args[0],
+                'sound': args[1],
+                'haptics': args[2],
+              });
+            }
+            return null;
+          });
+          addTearDown(() => PigeonMockRegistry.mockInteractionSound(null));
 
           const prefs = DisplayPreferences(
             soundEnabled: true,

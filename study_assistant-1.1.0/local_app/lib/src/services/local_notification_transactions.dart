@@ -143,9 +143,8 @@ extension _LocalNotificationTransactions on LocalNotificationService {
   Future<bool> _isLegacyAssignmentMigrationComplete() async {
     if (defaultTargetPlatform != TargetPlatform.android) return true;
     try {
-      return await LocalNotificationService._legacyMigrationChannel
-              .invokeMethod<bool>('isMigrationComplete') ??
-          false;
+      return await LocalNotificationService._legacyMigrationApi
+          .isMigrationComplete();
     } on PlatformException catch (error) {
       debugPrint('[Notification] legacyMigrationStatus: ${error.runtimeType}');
       return false;
@@ -185,25 +184,22 @@ extension _LocalNotificationTransactions on LocalNotificationService {
         throw StateError('旧作业提醒事务记录损坏，未执行迁移：$error');
       }
 
-      final Map<Object?, Object?>? result;
+      final LegacyMigrationOutcomeDto result;
       try {
-        result = await LocalNotificationService._legacyMigrationChannel
-            .invokeMethod<Map<Object?, Object?>>('retireLegacyAssignments', {
-              'ownedIds': owned.toList()..sort(),
-              'excludeIds': [DailySummary.baseId + 8, DailySummary.baseId + 9],
-            });
+        result = await LocalNotificationService._legacyMigrationApi
+            .retireLegacyAssignments(owned.toList()..sort(), [
+              DailySummary.baseId + 8,
+              DailySummary.baseId + 9,
+            ]);
       } catch (error) {
         throw StateError('旧作业提醒迁移失败：$error');
       }
-      if (result == null) {
-        throw StateError('旧作业提醒迁移原生通道未返回结果');
-      }
-      if (result['completed'] != true) {
-        final unknown = result['preservedUnknownIds'];
-        final warning = result['warning'];
+      if (!result.completed) {
+        final unknown = result.preservedUnknownIds;
+        final warning = result.warning;
         throw StateError(
           '旧作业提醒迁移未完成'
-          '${unknown is List && unknown.isNotEmpty ? '；保留未知归属：${unknown.join(', ')}' : ''}'
+          '${unknown.isNotEmpty ? '；保留未知归属：${unknown.join(', ')}' : ''}'
           '${warning == null ? '' : '；$warning'}',
         );
       }

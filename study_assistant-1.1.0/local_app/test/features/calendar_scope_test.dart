@@ -13,6 +13,7 @@ import 'package:study_assistant_mobile/src/features/calendar_screen.dart';
 import 'package:study_assistant_mobile/src/local/local_assignment_repository.dart';
 import 'package:journal_core/journal_core.dart';
 import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
+import '../support/pigeon_test_helper.dart';
 import '../support/test_assembler.dart';
 
 class _Session extends SecureSessionStore {
@@ -1096,23 +1097,14 @@ void main() {
       addTearDown(InteractionFeedback.debugReset);
       debugDefaultTargetPlatformOverride = TargetPlatform.android;
       try {
-        const channel = MethodChannel('study_assistant/interaction_sound');
         final kinds = <String>[];
-        tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
-          channel,
-          (call) async {
-            if (call.method == 'feedback') {
-              kinds.add((call.arguments as Map)['kind'] as String);
-            }
-            return null;
-          },
-        );
-        addTearDown(
-          () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
-            channel,
-            null,
-          ),
-        );
+        PigeonMockRegistry.mockInteractionSound((method, args) {
+          if (method == 'feedback' && args[0] is String) {
+            kinds.add(args[0]! as String);
+          }
+          return null;
+        });
+        addTearDown(() => PigeonMockRegistry.mockInteractionSound(null));
 
         late _CalendarRefreshStore store;
         var mode = 0;

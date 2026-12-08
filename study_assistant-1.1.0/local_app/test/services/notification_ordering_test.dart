@@ -12,6 +12,8 @@ import 'package:study_assistant_mobile/src/services/local_notification_service.d
 import '../support/core_test_fakes.dart' as f;
 import '../support/reminder_health_fixtures.dart' as h;
 
+import 'package:study_assistant_mobile/src/platform/generated/interaction_and_migration.g.dart';
+import '../support/pigeon_test_helper.dart';
 import '../support/test_assembler.dart';
 
 // Keep the real show/cleanup queue and Store identity transitions. Unrelated
@@ -19,9 +21,6 @@ import '../support/test_assembler.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   const channel = MethodChannel('dexterous.com/flutter/local_notifications');
-  const migrationChannel = MethodChannel(
-    'study_assistant/legacy_assignment_migration',
-  );
   late List<Map<String, Object?>> active, pending;
   late List<String> events;
   late Set<int> nativeActiveIds, deliveredLegacyIds;
@@ -43,37 +42,37 @@ void main() {
     migrationCalls = [];
     showing = release = null;
     failShow = failCancel = failActive = false;
-    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(migrationChannel, (call) async {
-          if (call.method != 'retireLegacyAssignments') return null;
-          final arguments = Map<Object?, Object?>.from(call.arguments as Map);
-          migrationCalls.add(arguments);
-          final owned = (arguments['ownedIds'] as List).cast<int>().toSet();
-          final exclude = (arguments['excludeIds'] as List).cast<int>().toSet();
-          final retire = <int>{
-            ...owned.where((id) => !nativeActiveIds.contains(id)),
-            ...deliveredLegacyIds,
-          }..removeAll(exclude);
-          final preserved = <int>[];
-          for (final id in active.map((item) => item['id'] as int).toList()) {
-            if (retire.contains(id) && !nativeActiveIds.contains(id)) {
-              active.removeWhere((item) => item['id'] == id);
-            } else if (!exclude.contains(id)) {
-              preserved.add(id);
-            }
-          }
-          pending.removeWhere((item) => retire.contains(item['id'] as int));
-          return {
-            'completed': migrationCompleted,
-            'retiredIds': retire.toList(),
-            'preservedUnknownIds': migrationCompleted
-                ? <int>[]
-                : preserved.take(1).toList(),
-            'warning': migrationCompleted
-                ? null
-                : 'synthetic migration pending',
-          };
-        });
+    PigeonMockRegistry.mockLegacyAssignmentMigration((method, args) {
+      if (method == 'isMigrationComplete') return migrationCompleted;
+      if (method != 'retireLegacyAssignments') return null;
+      final ownedList = (args[0]! as List<Object?>).cast<int>();
+      final excludeList = (args[1]! as List<Object?>).cast<int>();
+      migrationCalls.add({'ownedIds': ownedList, 'excludeIds': excludeList});
+      final owned = ownedList.toSet();
+      final exclude = excludeList.toSet();
+      final retire = <int>{
+        ...owned.where((id) => !nativeActiveIds.contains(id)),
+        ...deliveredLegacyIds,
+      }..removeAll(exclude);
+      final preserved = <int>[];
+      for (final id in active.map((item) => item['id'] as int).toList()) {
+        if (retire.contains(id) && !nativeActiveIds.contains(id)) {
+          active.removeWhere((item) => item['id'] == id);
+        } else if (!exclude.contains(id)) {
+          preserved.add(id);
+        }
+      }
+      pending.removeWhere((item) => retire.contains(item['id'] as int));
+      return LegacyMigrationOutcomeDto(
+        completed: migrationCompleted,
+        retiredIds: retire.toList(),
+        preservedUnknownIds: migrationCompleted
+            ? <int>[]
+            : preserved.take(1).toList(),
+        cacheChanged: retire.isNotEmpty,
+        warning: migrationCompleted ? null : 'synthetic migration pending',
+      );
+    });
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(
           const MethodChannel('study_assistant/permissions'),
@@ -150,8 +149,7 @@ void main() {
     debugDefaultTargetPlatformOverride = null;
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(channel, null);
-    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(migrationChannel, null);
+    PigeonMockRegistry.mockLegacyAssignmentMigration(null);
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(
           const MethodChannel('study_assistant/permissions'),

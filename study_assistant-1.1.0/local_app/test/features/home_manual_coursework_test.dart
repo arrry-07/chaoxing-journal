@@ -14,6 +14,7 @@ import 'package:study_assistant_mobile/src/features/widgets/manual_home_card.dar
 import 'package:study_assistant_mobile/src/features/widgets/home_timeline_list.dart';
 import 'package:journal_core/journal_core.dart';
 import 'package:study_assistant_mobile/src/services/interaction_feedback_service.dart';
+import '../support/pigeon_test_helper.dart';
 import '../support/test_assembler.dart';
 
 Assignment _work(
@@ -622,13 +623,13 @@ void main() {
     'Option X local completion does not show 今日已交完 and emits only complete feedback without double tap/cheer',
     (tester) async {
       debugDefaultTargetPlatformOverride = TargetPlatform.android;
-      final calls = <MethodCall>[];
-      const channel = MethodChannel(PlatformChannels.interactionSound);
-      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-          .setMockMethodCallHandler(channel, (call) async {
-            calls.add(call);
-            return null;
-          });
+      final calls = <Map<String, Object?>>[];
+      PigeonMockRegistry.mockInteractionSound((method, args) {
+        if (method == 'feedback') {
+          calls.add({'kind': args[0], 'sound': args[1], 'haptics': args[2]});
+        }
+        return null;
+      });
       InteractionFeedback.debugReset();
       try {
         final dueToday = Assignment(
@@ -660,17 +661,13 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(find.textContaining('今日已交完'), findsNothing);
-        final kinds = calls
-            .where((c) => c.method == 'feedback')
-            .map((c) => (c.arguments as Map)['kind'])
-            .toList();
+        final kinds = calls.map((c) => c['kind']).toList();
         expect(kinds, [InteractionSoundKind.complete.name]);
         await tester.pumpWidget(const SizedBox.shrink());
       } finally {
         debugDefaultTargetPlatformOverride = null;
         InteractionFeedback.debugReset();
-        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-            .setMockMethodCallHandler(channel, null);
+        PigeonMockRegistry.mockInteractionSound(null);
       }
     },
   );

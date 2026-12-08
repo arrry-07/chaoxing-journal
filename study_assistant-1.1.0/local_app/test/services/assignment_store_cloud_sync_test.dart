@@ -21,6 +21,7 @@ import '../support/cloud_sync_test_servers.dart'
     show FakeCloudSyncServer, SettingsServer;
 import '../support/core_test_fakes.dart' as core;
 
+import '../support/pigeon_test_helper.dart';
 import '../support/test_assembler.dart';
 
 final _now = DateTime.utc(2026, 12, 1, 8);
@@ -4250,22 +4251,20 @@ class _SettingsPrefs extends InMemorySharedPreferencesStore {
 
 class _AndroidKeys {
   _AndroidKeys() {
-    const channel = MethodChannel('study_assistant/cloud_sync_keys');
-    final messenger =
-        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
-    messenger.setMockMethodCallHandler(channel, (call) async {
-      final arguments = call.arguments as Map<Object?, Object?>?;
-      final slot = arguments?['slot'] as String?;
-      switch (call.method) {
+    PigeonMockRegistry.mockCloudSyncKeys((method, args) async {
+      switch (method) {
         case 'read':
-          beforeRead?.call(slot!);
+          final slot = args[0]! as String;
+          beforeRead?.call(slot);
           return slots[slot];
         case 'write':
+          final slot = args[0]! as String;
           if (!await (beforeWrite?.call() ?? Future.value(true))) return false;
-          slots[slot!] = arguments!['key'] as Uint8List;
+          slots[slot] = args[1]! as Uint8List;
           return true;
         case 'delete':
-          beforeDelete?.call(slot!);
+          final slot = args[0]! as String;
+          beforeDelete?.call(slot);
           slots.remove(slot);
           return true;
         case 'clear':
@@ -4277,7 +4276,7 @@ class _AndroidKeys {
           throw MissingPluginException();
       }
     });
-    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    addTearDown(() => PigeonMockRegistry.mockCloudSyncKeys(null));
   }
 
   final slots = <String, Uint8List>{};

@@ -12,8 +12,8 @@ import android.os.Vibrator
 import android.os.VibratorManager
 import android.provider.Settings
 import android.view.HapticFeedbackConstants
+import com.example.studyassistant.pigeon.InteractionSoundHostApi
 import io.flutter.plugin.common.BinaryMessenger
-import io.flutter.plugin.common.MethodChannel
 import java.io.File
 import java.util.Collections
 import java.util.concurrent.ConcurrentHashMap
@@ -22,8 +22,8 @@ import java.util.concurrent.atomic.AtomicBoolean
 
 internal class InteractionSoundBridge(
     private val activity: Activity,
-    messenger: BinaryMessenger,
-) {
+    private val messenger: BinaryMessenger,
+) : InteractionSoundHostApi {
     private val audioManager = activity.getSystemService(AudioManager::class.java)
     private val notificationManager =
         activity.getSystemService(NotificationManager::class.java)
@@ -33,7 +33,6 @@ internal class InteractionSoundBridge(
         @Suppress("DEPRECATION")
         activity.getSystemService(Vibrator::class.java)
     }
-    private val channel = MethodChannel(messenger, PlatformChannels.INTERACTION_SOUND)
     private val pool = SoundPool.Builder()
         .setMaxStreams(6)
         .setAudioAttributes(
@@ -75,16 +74,12 @@ internal class InteractionSoundBridge(
             }
         }
 
-        channel.setMethodCallHandler { call, result ->
-            if (call.method == "feedback") {
-                val kind = call.argument<String>("kind")
-                if (call.argument<Boolean>("sound") == true) runCatching { play(kind) }
-                if (call.argument<Boolean>("haptics") == true) runCatching { vibrate(kind) }
-                result.success(null)
-            } else {
-                result.notImplemented()
-            }
-        }
+        InteractionSoundHostApi.setUp(messenger, this)
+    }
+
+    override fun feedback(kind: String?, sound: Boolean?, haptics: Boolean?) {
+        if (sound == true) runCatching { play(kind) }
+        if (haptics == true) runCatching { vibrate(kind) }
     }
 
     private fun play(kind: String?) {
@@ -218,7 +213,7 @@ internal class InteractionSoundBridge(
             leftovers = pendingTempFiles.values.toList()
             pendingTempFiles.clear()
         }
-        channel.setMethodCallHandler(null)
+        InteractionSoundHostApi.setUp(messenger, null)
         loaderExecutor.shutdownNow()
         for (file in leftovers) {
             runCatching { file.delete() }

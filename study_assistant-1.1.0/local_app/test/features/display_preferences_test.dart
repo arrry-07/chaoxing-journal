@@ -23,6 +23,7 @@ import 'package:study_assistant_mobile/src/features/widgets/appearance_controls.
 
 import '../fixtures/painted_switch_track.dart';
 
+import '../support/pigeon_test_helper.dart';
 import '../support/test_assembler.dart';
 
 class _Widgets extends WidgetSnapshotService {
@@ -358,15 +359,13 @@ void main() {
     addTearDown(InteractionFeedback.debugReset);
     debugDefaultTargetPlatformOverride = TargetPlatform.android;
     try {
-      final messenger = t.binding.defaultBinaryMessenger;
-      const sound = MethodChannel('study_assistant/interaction_sound');
       final feedback = <Map<dynamic, dynamic>>[];
-      messenger.setMockMethodCallHandler(sound, (call) async {
-        expect(call.method, 'feedback');
-        feedback.add(call.arguments as Map);
+      PigeonMockRegistry.mockInteractionSound((method, args) {
+        expect(method, 'feedback');
+        feedback.add({'kind': args[0], 'sound': args[1], 'haptics': args[2]});
         return null;
       });
-      addTearDown(() => messenger.setMockMethodCallHandler(sound, null));
+      addTearDown(() => PigeonMockRegistry.mockInteractionSound(null));
 
       InteractionFeedback.trigger(
         const DisplayPreferences(hapticsEnabled: false),
@@ -396,14 +395,14 @@ void main() {
       addTearDown(InteractionFeedback.debugReset);
       debugDefaultTargetPlatformOverride = TargetPlatform.android;
       try {
-        final messenger = t.binding.defaultBinaryMessenger;
-        const sound = MethodChannel('study_assistant/interaction_sound');
         final calls = <String>[];
-        messenger.setMockMethodCallHandler(sound, (call) async {
-          calls.add((call.arguments as Map)['kind'] as String);
+        PigeonMockRegistry.mockInteractionSound((method, args) {
+          if (method == 'feedback' && args[0] is String) {
+            calls.add(args[0]! as String);
+          }
           return null;
         });
-        addTearDown(() => messenger.setMockMethodCallHandler(sound, null));
+        addTearDown(() => PigeonMockRegistry.mockInteractionSound(null));
 
         var clock = DateTime(2026, 11, 21, 18, 0, 0);
         InteractionFeedback.now = () => clock;
@@ -440,14 +439,14 @@ void main() {
       addTearDown(InteractionFeedback.debugReset);
       debugDefaultTargetPlatformOverride = TargetPlatform.android;
       try {
-        final messenger = t.binding.defaultBinaryMessenger;
-        const sound = MethodChannel('study_assistant/interaction_sound');
         final calls = <String>[];
-        messenger.setMockMethodCallHandler(sound, (call) async {
-          calls.add((call.arguments as Map)['kind'] as String);
+        PigeonMockRegistry.mockInteractionSound((method, args) {
+          if (method == 'feedback' && args[0] is String) {
+            calls.add(args[0]! as String);
+          }
           return null;
         });
-        addTearDown(() => messenger.setMockMethodCallHandler(sound, null));
+        addTearDown(() => PigeonMockRegistry.mockInteractionSound(null));
 
         const prefs = DisplayPreferences();
         const base = SyncReport(phase: SyncPhase.idle);

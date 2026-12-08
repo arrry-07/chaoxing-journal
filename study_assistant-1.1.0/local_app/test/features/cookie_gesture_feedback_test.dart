@@ -1,4 +1,5 @@
 import 'package:dio/dio.dart';
+import '../support/pigeon_test_helper.dart';
 import '../support/test_assembler.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -397,21 +398,14 @@ void main() {
         addTearDown(InteractionFeedback.debugReset);
         debugDefaultTargetPlatformOverride = TargetPlatform.android;
         try {
-          const channel = MethodChannel('study_assistant/interaction_sound');
           final kinds = <String>[];
-          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-              .setMockMethodCallHandler(channel, (call) async {
-                if (call.method == 'feedback') {
-                  kinds.add((call.arguments as Map)['kind'] as String);
-                }
-                return null;
-              });
-          addTearDown(
-            () => TestDefaultBinaryMessengerBinding
-                .instance
-                .defaultBinaryMessenger
-                .setMockMethodCallHandler(channel, null),
-          );
+          PigeonMockRegistry.mockInteractionSound((method, args) {
+            if (method == 'feedback' && args[0] is String) {
+              kinds.add(args[0]! as String);
+            }
+            return null;
+          });
+          addTearDown(() => PigeonMockRegistry.mockInteractionSound(null));
 
           var clock = DateTime.utc(2026, 11, 22, 12, 0, 10);
           InteractionFeedback.now = () => clock;
@@ -456,21 +450,14 @@ void main() {
         addTearDown(InteractionFeedback.debugReset);
         debugDefaultTargetPlatformOverride = TargetPlatform.android;
         try {
-          const channel = MethodChannel('study_assistant/interaction_sound');
           final kinds = <String>[];
-          tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
-            channel,
-            (call) async {
-              if (call.method == 'feedback') {
-                kinds.add((call.arguments as Map)['kind'] as String);
-              }
-              return null;
-            },
-          );
-          addTearDown(
-            () => tester.binding.defaultBinaryMessenger
-                .setMockMethodCallHandler(channel, null),
-          );
+          PigeonMockRegistry.mockInteractionSound((method, args) {
+            if (method == 'feedback' && args[0] is String) {
+              kinds.add(args[0]! as String);
+            }
+            return null;
+          });
+          addTearDown(() => PigeonMockRegistry.mockInteractionSound(null));
 
           var syncOk = true;
           var chapterOk = true;
@@ -594,21 +581,18 @@ void main() {
         });
         debugDefaultTargetPlatformOverride = TargetPlatform.android;
         try {
-          const channel = MethodChannel('study_assistant/interaction_sound');
           final calls = <Map<Object?, Object?>>[];
-          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-              .setMockMethodCallHandler(channel, (call) async {
-                if (call.method == 'feedback') {
-                  calls.add(Map<Object?, Object?>.from(call.arguments as Map));
-                }
-                return null;
+          PigeonMockRegistry.mockInteractionSound((method, args) {
+            if (method == 'feedback') {
+              calls.add({
+                'kind': args[0],
+                'sound': args[1],
+                'haptics': args[2],
               });
-          addTearDown(
-            () => TestDefaultBinaryMessengerBinding
-                .instance
-                .defaultBinaryMessenger
-                .setMockMethodCallHandler(channel, null),
-          );
+            }
+            return null;
+          });
+          addTearDown(() => PigeonMockRegistry.mockInteractionSound(null));
 
           var clock = DateTime.utc(2026, 12, 5, 10, 0, 0);
           InteractionFeedback.now = () => clock;

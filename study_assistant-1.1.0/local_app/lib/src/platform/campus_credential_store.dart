@@ -1,19 +1,19 @@
 import 'dart:convert';
 
-import 'package:flutter/services.dart';
-
 import 'package:journal_core/journal_core.dart';
+
+import 'generated/credentials_and_keys.g.dart';
 
 export 'package:journal_core/journal_core.dart' show CampusCredentials;
 
 class CampusCredentialStore {
   const CampusCredentialStore();
 
-  static const _channel = MethodChannel(PlatformChannels.campusCredentials);
+  static final _api = CampusCredentialsHostApi();
   static final _studentId = RegExp(r'^[A-Za-z0-9]{3,32}$');
 
   Future<CampusCredentials?> read() async {
-    final raw = await _channel.invokeMethod<String>('read');
+    final raw = await _api.read();
     if (raw == null) return null;
     final decoded = jsonDecode(raw);
     if (decoded is! Map<String, dynamic> ||
@@ -40,14 +40,13 @@ class CampusCredentialStore {
       if (value.physicsPassword != null)
         'physicsPassword': value.physicsPassword,
     });
-    if (await _channel.invokeMethod<bool>('write', {'payload': payload}) !=
-        true) {
+    if (await _api.write(payload) != true) {
       throw StateError('未确认校园账号保存');
     }
   }
 
   Future<void> clear() async {
-    if (await _channel.invokeMethod<bool>('clear') != true) {
+    if (await _api.clear() != true) {
       throw StateError('未确认校园账号清理');
     }
   }
