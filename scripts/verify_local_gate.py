@@ -103,6 +103,8 @@ def _build_analyze_steps(
     analyze_targets = ["lib", "test"]
     if any((app_dir / "tool").rglob("*.dart")):
         analyze_targets.append("tool")
+    if any((app_dir / "pigeons").rglob("*.dart")):
+        analyze_targets.append("pigeons")
     # CI runs `flutter analyze --no-pub` for local_app, which treats infos as fatal.
     steps.append(
         (

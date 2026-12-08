@@ -9,7 +9,6 @@ import 'package:pigeon/pigeon.dart';
         'android/app/src/main/kotlin/com/example/studyassistant/pigeon/InteractionAndMigrationPigeon.g.kt',
     kotlinOptions: KotlinOptions(
       package: 'com.example.studyassistant.pigeon',
-      useJni: false,
       includeErrorClass: true,
       fileSpecificClassNameComponent: 'InteractionAndMigration',
     ),

@@ -591,7 +591,7 @@ void main() {
       reason: 'Use generated Pigeon APIs instead of hand-written MethodChannel',
     );
 
-    // 2. Pigeon schema manifest, generated Dart/Kotlin outputs, and useJni: false.
+    // 2. Pigeon schema manifest, generated Dart/Kotlin outputs, and BinaryMessenger-only (no JNI).
     const expectedSchemas = {
       'background_reminders.dart',
       'background_worker.dart',
@@ -643,13 +643,19 @@ void main() {
       final text = File('${pigeonsDir.path}/$schemaName').readAsStringSync();
       expect(
         text,
-        contains('useJni: false'),
-        reason: '$schemaName must disable JNI generation',
+        isNot(contains('useJni')),
+        reason:
+            '$schemaName must stay on pigeon 27.3.0 standard BinaryMessenger mode (no useJni parameter)',
       );
+    }
+    for (final generatedName in expectedDartGenerated) {
+      final text = File(
+        '${generatedDartDir.path}/$generatedName',
+      ).readAsStringSync();
       expect(
         text,
-        isNot(contains('useJni: true')),
-        reason: '$schemaName must never enable JNI generation',
+        isNot(contains('package:jni')),
+        reason: '$generatedName must not depend on JNI bindings',
       );
     }
 
