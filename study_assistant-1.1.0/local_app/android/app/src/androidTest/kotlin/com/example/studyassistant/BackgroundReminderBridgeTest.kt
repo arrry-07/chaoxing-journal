@@ -6,11 +6,11 @@ import android.os.Looper
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.example.studyassistant.pigeon.BackgroundRemindersHostApi
+import com.example.studyassistant.pigeon.FlutterError
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.embedding.engine.FlutterJNI
 import io.flutter.embedding.engine.dart.PlatformMessageHandler
-import io.flutter.plugin.common.MethodCall
-import io.flutter.plugin.common.StandardMethodCodec
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -68,18 +68,17 @@ class BackgroundReminderBridgeTest {
     @Test
     fun sessionCheckLeavesMainLooperResponsiveWhileDatabaseIsBusy() {
         val mainMarker = CountDownLatch(1)
-        val call = MethodCall("isSessionCurrent", mapOf(
-            "accountHash" to accountHash,
-            "sessionEpoch" to epoch,
-        ))
         lateinit var reply: CompletableFuture<Any?>
         val mainRemainedResponsive = synchronized(database) {
-            reply = callBridge(call, mainMarker)
+            reply = callBridge("isSessionCurrent", listOf(accountHash, epoch), mainMarker)
             mainMarker.await(2, TimeUnit.SECONDS)
         }
 
         assertEquals(true, reply.get(5, TimeUnit.SECONDS))
-        assertTrue("the DB monitor blocked the MethodChannel's main looper", mainRemainedResponsive)
+        assertTrue(
+            "the DB monitor blocked the Pigeon channel's main looper",
+            mainRemainedResponsive,
+        )
     }
 
     @Test
@@ -99,9 +98,11 @@ class BackgroundReminderBridgeTest {
     @Test
     fun logoutClearsWidgetSnapshotBeforeReply() {
         seedWidgetSnapshot()
-        val call = MethodCall("clearActiveAccount", mapOf("accountHash" to accountHash))
 
-        assertEquals(epoch + 1, callBridge(call).get(5, TimeUnit.SECONDS))
+        assertEquals(
+            epoch + 1,
+            callBridge("clearActiveAccount", listOf(accountHash)).get(5, TimeUnit.SECONDS),
+        )
         assertWidgetSnapshotCleared()
     }
 
@@ -109,8 +110,7 @@ class BackgroundReminderBridgeTest {
     fun retryingOldLogoutKeepsTheCurrentlyActiveAccountAndWidget() {
         val activeEpoch = switchAccount(targetHash)
         seedWidgetSnapshot()
-        val call = MethodCall("clearActiveAccount", mapOf("accountHash" to accountHash))
-        callBridge(call).get(5, TimeUnit.SECONDS)
+        callBridge("clearActiveAccount", listOf(accountHash)).get(5, TimeUnit.SECONDS)
 
         assertEquals(targetHash, database.activeAccount()?.accountHash)
         assertTrue(database.isSessionCurrent(targetHash, activeEpoch))
@@ -119,25 +119,23 @@ class BackgroundReminderBridgeTest {
         assertEquals(1, widgetPrefs().getInt("assignment_total_count", 0))
     }
 
-    private fun switchAccount(target: String): Long {
-        val call = MethodCall("switchAccount", mapOf(
-            "previousAccountHash" to accountHash,
-            "accountHash" to target,
-        ))
-        return (callBridge(call).get(5, TimeUnit.SECONDS) as Number).toLong()
-    }
+    private fun switchAccount(target: String): Long =
+        (callBridge("switchAccount", listOf(target, accountHash))
+            .get(5, TimeUnit.SECONDS) as Number).toLong()
 
     private fun widgetPrefs() =
         context.getSharedPreferences("HomeWidgetPreferences", Context.MODE_PRIVATE)
 
     private fun seedWidgetSnapshot() {
-        assertTrue(widgetPrefs().edit()
-            .putString("assignment_snapshot", """[{"title":"Synthetic assignment"}]""")
-            .putBoolean("assignment_authenticated", true)
-            .putInt("assignment_total_count", 1)
-            .putString("assignment_snapshot_at", "2026-11-22T08:00:00Z")
-            .putString("batch2b_test_unrelated", "keep")
-            .commit())
+        assertTrue(
+            widgetPrefs().edit()
+                .putString("assignment_snapshot", """[{"title":"Synthetic assignment"}]""")
+                .putBoolean("assignment_authenticated", true)
+                .putInt("assignment_total_count", 1)
+                .putString("assignment_snapshot_at", "2026-11-22T08:00:00Z")
+                .putString("batch2b_test_unrelated", "keep")
+                .commit(),
+        )
     }
 
     private fun assertWidgetSnapshotCleared() {
@@ -150,7 +148,8 @@ class BackgroundReminderBridgeTest {
     }
 
     private fun callBridge(
-        call: MethodCall,
+        method: String,
+        args: List<Any?>?,
         mainMarker: CountDownLatch? = null,
     ): CompletableFuture<Any?> {
         val replyId = transport.nextReplyId.incrementAndGet()
@@ -158,7 +157,7 @@ class BackgroundReminderBridgeTest {
         transport.replies[replyId] = reply
         main.post {
             try {
-                transport.send(call, replyId)
+                transport.send(method, args, replyId)
                 if (mainMarker != null) main.post { mainMarker.countDown() }
             } catch (error: Exception) {
                 reply.completeExceptionally(error)
@@ -167,10 +166,10 @@ class BackgroundReminderBridgeTest {
         return reply
     }
 
-    // Deliver Dart-format bytes through Flutter's real MethodChannel messenger
-    // without starting a Dart isolate or making a remote check.
+    // Deliver Dart-format Pigeon BasicMessageChannel bytes through Flutter's
+    // real messenger without starting a Dart isolate or making a remote check.
     private class BridgeTestTransport : FlutterJNI() {
-        private val codec = StandardMethodCodec.INSTANCE
+        private val codec = BackgroundRemindersHostApi.codec
         private var handler: PlatformMessageHandler? = null
         val nextReplyId = AtomicInteger()
         val replies = ConcurrentHashMap<Int, CompletableFuture<Any?>>()
@@ -180,11 +179,11 @@ class BackgroundReminderBridgeTest {
             handler = platformMessageHandler
         }
 
-        fun send(call: MethodCall, replyId: Int) {
-            val message = codec.encodeMethodCall(call).apply { flip() }
-            checkNotNull(handler).handleMessageFromDart(
-                BackgroundReminderBridge.CHANNEL, message, replyId, 0L,
-            )
+        fun send(method: String, args: List<Any?>?, replyId: Int) {
+            val channelName =
+                "dev.flutter.pigeon.study_assistant_mobile.BackgroundRemindersHostApi.$method"
+            val message = codec.encodeMessage(args)?.apply { flip() }
+            checkNotNull(handler).handleMessageFromDart(channelName, message, replyId, 0L)
         }
 
         override fun cleanupMessageData(messageData: Long) {
@@ -202,14 +201,27 @@ class BackgroundReminderBridgeTest {
                     position(0)
                     limit(position)
                 }
-                reply.complete(codec.decodeEnvelope(envelope))
+                val decoded = codec.decodeMessage(envelope) as? List<Any?>
+                    ?: throw AssertionError("unexpected null Pigeon reply")
+                if (decoded.size == 1) {
+                    reply.complete(decoded[0])
+                } else {
+                    reply.completeExceptionally(
+                        FlutterError(
+                            decoded.getOrNull(0) as? String ?: "unknown_error",
+                            decoded.getOrNull(1) as? String,
+                            decoded.getOrNull(2),
+                        ),
+                    )
+                }
             } catch (error: Exception) {
                 reply.completeExceptionally(error)
             }
         }
 
         override fun invokePlatformMessageEmptyResponseCallback(replyId: Int) {
-            replies.remove(replyId)?.completeExceptionally(AssertionError("method not implemented"))
+            replies.remove(replyId)
+                ?.completeExceptionally(AssertionError("method not implemented"))
         }
     }
 }
