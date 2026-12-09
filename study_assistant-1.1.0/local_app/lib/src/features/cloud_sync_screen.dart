@@ -457,8 +457,11 @@ class _CloudSyncScreenState extends State<CloudSyncScreen> {
         );
         if (!mounted || _session != session) return;
         setState(
-          () =>
-              _notice = dismissed ? '已清理该待核对副本，隔离槽已腾出。' : '副本状态已变化，请重新打开列表核对。',
+          () => _notice = !dismissed
+              ? '副本状态已变化，请重新打开列表核对。'
+              : (_actions.journalRestoreFailed
+                    ? '已清理该待核对副本，但本机记录重新加载未完成，请稍后重试恢复。'
+                    : '已清理该待核对副本，隔离槽已腾出。'),
         );
         return;
       }

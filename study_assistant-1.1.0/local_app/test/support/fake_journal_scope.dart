@@ -847,6 +847,8 @@ class DelegatingCloudSyncActions implements CloudSyncActions {
   @override
   bool get hasUnverifiedCheckpointCopy => base.hasUnverifiedCheckpointCopy;
   @override
+  bool get journalRestoreFailed => base.journalRestoreFailed;
+  @override
   String? get cloudCheckpointRecoveryFingerprint =>
       base.cloudCheckpointRecoveryFingerprint;
   @override
@@ -2117,6 +2119,8 @@ class _StubCloudSyncActions implements CloudSyncActions {
   bool get hasCloudCheckpointRecoveryBackup => false;
   @override
   bool get hasUnverifiedCheckpointCopy => false;
+  @override
+  bool get journalRestoreFailed => false;
   @override
   String? get cloudCheckpointRecoveryFingerprint => null;
   @override

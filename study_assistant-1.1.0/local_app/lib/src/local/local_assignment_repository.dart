@@ -823,6 +823,7 @@ class LocalAssignmentRepository
     required Future<bool> Function() canCommit,
     Map<String, CourseworkSyncChange> courseworkChanges = const {},
     void Function(LocalCourseworkState)? didCommit,
+    bool promoteStagedPinReconcile = false,
   }) => runScopedWrite(
     (prefs) async {
       _checkSettingsSnapshot(prefs, expected);
@@ -876,6 +877,12 @@ class LocalAssignmentRepository
             }
           }
         });
+      }
+      if (promoteStagedPinReconcile) {
+        await AccountSwitchRecoveryMachine.promoteStagedPinReconcileAndClearBaseline(
+          _driver(prefs),
+          account,
+        );
       }
       didCommit?.call(nextWork);
       return true;
@@ -2033,6 +2040,19 @@ class LocalAssignmentRepository
       _driver(prefs),
       account,
       intent,
+    ),
+    account: account,
+    canCommit: canCommit,
+  );
+
+  @override
+  Future<void> clearStagedPinReconcileIntent(
+    String account, {
+    required Future<bool> Function() canCommit,
+  }) => runScopedWrite(
+    (prefs) => AccountSwitchRecoveryMachine.clearStagedPinReconcileIntent(
+      _driver(prefs),
+      account,
     ),
     account: account,
     canCommit: canCommit,

@@ -33,6 +33,14 @@ class AccountRecoveryEntry {
       rollbackBaseline == null &&
       (pendingPinReconcileIntent == null || pendingPinReconcileIntent!.isEmpty);
 
+  bool get hasUnfinishedRecoveryLifecycle =>
+      requiresRecoveryAck ||
+      (pendingSanitizeGen != null && pendingSanitizeGen != sanitizedGen) ||
+      awaitingSettingsReconcileGen != null ||
+      rollbackBaseline != null ||
+      (pendingPinReconcileIntent != null &&
+          !pendingPinReconcileIntent!.isEmpty);
+
   static const Object _unset = Object();
 
   AccountRecoveryEntry copyWith({
@@ -124,6 +132,9 @@ class AccountSwitchRecoveryState {
     this.activeScopeProvenanceOwner,
     this.pendingOwner,
     this.pendingGen,
+    this.quarantinedGen,
+    this.pendingPurgeArchiveOwner,
+    this.blockedSlotOwner,
     this.settledOwner,
     this.settledGen,
     this.settledLegacyMarkerOwner,
@@ -138,6 +149,9 @@ class AccountSwitchRecoveryState {
   final String? activeScopeProvenanceOwner;
   final String? pendingOwner;
   final int? pendingGen;
+  final int? quarantinedGen;
+  final String? pendingPurgeArchiveOwner;
+  final String? blockedSlotOwner;
   final String? settledOwner;
   final int? settledGen;
   final String? settledLegacyMarkerOwner;
@@ -147,6 +161,12 @@ class AccountSwitchRecoveryState {
   bool get hasAnyAccountRequiringAck =>
       accounts.values.any((entry) => entry.requiresRecoveryAck);
 
+  bool get hasAnyUnfinishedRecoveryLifecycle =>
+      pendingOwner != null ||
+      blockedSlotOwner != null ||
+      rawBackupPendingOwners.isNotEmpty ||
+      accounts.values.any((entry) => entry.hasUnfinishedRecoveryLifecycle);
+
   static const Object _unset = Object();
 
   AccountSwitchRecoveryState copyWith({
@@ -154,6 +174,9 @@ class AccountSwitchRecoveryState {
     Object? activeScopeProvenanceOwner = _unset,
     Object? pendingOwner = _unset,
     Object? pendingGen = _unset,
+    Object? quarantinedGen = _unset,
+    Object? pendingPurgeArchiveOwner = _unset,
+    Object? blockedSlotOwner = _unset,
     Object? settledOwner = _unset,
     Object? settledGen = _unset,
     Object? settledLegacyMarkerOwner = _unset,
@@ -171,6 +194,15 @@ class AccountSwitchRecoveryState {
     pendingGen: identical(pendingGen, _unset)
         ? this.pendingGen
         : pendingGen as int?,
+    quarantinedGen: identical(quarantinedGen, _unset)
+        ? this.quarantinedGen
+        : quarantinedGen as int?,
+    pendingPurgeArchiveOwner: identical(pendingPurgeArchiveOwner, _unset)
+        ? this.pendingPurgeArchiveOwner
+        : pendingPurgeArchiveOwner as String?,
+    blockedSlotOwner: identical(blockedSlotOwner, _unset)
+        ? this.blockedSlotOwner
+        : blockedSlotOwner as String?,
     settledOwner: identical(settledOwner, _unset)
         ? this.settledOwner
         : settledOwner as String?,
@@ -210,6 +242,10 @@ class AccountSwitchRecoveryState {
     'activeScopeProvenanceOwner': activeScopeProvenanceOwner,
     'pendingOwner': pendingOwner,
     'pendingGen': pendingGen,
+    if (quarantinedGen != null) 'quarantinedGen': quarantinedGen,
+    if (pendingPurgeArchiveOwner != null)
+      'pendingPurgeArchiveOwner': pendingPurgeArchiveOwner,
+    if (blockedSlotOwner != null) 'blockedSlotOwner': blockedSlotOwner,
     'settledOwner': settledOwner,
     'settledGen': settledGen,
     'settledLegacyMarkerOwner': settledLegacyMarkerOwner,
@@ -244,12 +280,20 @@ class AccountSwitchRecoveryState {
       final provenance = decoded['activeScopeProvenanceOwner'];
       final pendingOwner = decoded['pendingOwner'];
       final pendingGen = decoded['pendingGen'];
+      final quarantinedGen = decoded['quarantinedGen'];
+      final pendingPurgeArchiveOwner = decoded['pendingPurgeArchiveOwner'];
+      final blockedSlotOwner = decoded['blockedSlotOwner'];
       final settledOwner = decoded['settledOwner'];
       final settledGen = decoded['settledGen'];
       final settledLegacy = decoded['settledLegacyMarkerOwner'];
       if ((provenance != null && provenance is! String) ||
           (pendingOwner != null && pendingOwner is! String) ||
           (pendingGen != null && (pendingGen is! int || pendingGen <= 0)) ||
+          (quarantinedGen != null &&
+              (quarantinedGen is! int || quarantinedGen <= 0)) ||
+          (pendingPurgeArchiveOwner != null &&
+              pendingPurgeArchiveOwner is! String) ||
+          (blockedSlotOwner != null && blockedSlotOwner is! String) ||
           (settledOwner != null && settledOwner is! String) ||
           (settledGen != null && (settledGen is! int || settledGen <= 0)) ||
           (settledLegacy != null && settledLegacy is! String)) {
@@ -293,6 +337,9 @@ class AccountSwitchRecoveryState {
           activeScopeProvenanceOwner: provenance as String?,
           pendingOwner: pendingOwner as String?,
           pendingGen: pendingGen as int?,
+          quarantinedGen: quarantinedGen as int?,
+          pendingPurgeArchiveOwner: pendingPurgeArchiveOwner as String?,
+          blockedSlotOwner: blockedSlotOwner as String?,
           settledOwner: settledOwner as String?,
           settledGen: settledGen as int?,
           settledLegacyMarkerOwner: settledLegacy as String?,
@@ -432,10 +479,14 @@ abstract final class AccountSwitchRecoveryCodec {
     Object? raw,
     String owner, {
     bool requireTrustedProvenance = false,
+    bool enforceRecoverySizeCap = true,
   }) {
-    if (raw is! String ||
-        raw.length > maxRecoveryValueBytes ||
-        utf8.encode(raw).length > maxRecoveryValueBytes) {
+    if (raw is! String) {
+      return null;
+    }
+    if (enforceRecoverySizeCap &&
+        (raw.length > maxRecoveryValueBytes ||
+            utf8.encode(raw).length > maxRecoveryValueBytes)) {
       return null;
     }
     try {
@@ -929,8 +980,12 @@ abstract final class AccountSwitchRecoveryCodec {
     required Object? archived,
     required Object? pending,
   }) {
-    final activeHistory = decodeUnverifiedHistory(activeHistoryRaw);
-    final historyUnverifiedSlots = activeHistory ?? const <String>[];
+    final rawActiveHistory = decodeUnverifiedHistory(activeHistoryRaw);
+    final historyUnverifiedSlots = rawActiveHistory == null
+        ? const <String>[]
+        : (active is String
+              ? rawActiveHistory.where((item) => item != active).toList()
+              : rawActiveHistory);
     if (visiblePrimary == null &&
         visibleHistory == null &&
         active == null &&
@@ -942,6 +997,7 @@ abstract final class AccountSwitchRecoveryCodec {
       archived,
       owner,
       requireTrustedProvenance: true,
+      enforceRecoverySizeCap: false,
     );
     final rawSlots = visibleHistory is List
         ? visibleHistory.take(maxAdditionalRecoveryBackups).toList()

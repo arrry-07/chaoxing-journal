@@ -91,6 +91,11 @@ abstract interface class AccountSessionRepository {
     required Future<bool> Function() canCommit,
   });
 
+  Future<void> clearStagedPinReconcileIntent(
+    String account, {
+    required Future<bool> Function() canCommit,
+  });
+
   Future<void> markSettingsRollbackReconciled(
     String account, {
     required Future<bool> Function() canCommit,

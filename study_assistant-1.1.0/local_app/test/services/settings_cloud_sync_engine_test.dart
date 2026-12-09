@@ -1295,6 +1295,27 @@ void main() {
         expect(a.pins.keys, isEmpty);
       },
     );
+
+    test(
+      'R1-P2-1 (P2-1): preserves explicit post-recovery manual pin reordering when cloud order did not change',
+      () async {
+        a.pins = PinnedAssignments(keys: ['x', 'y'], manuallyOrdered: true);
+        expect(await a.sync(), CloudSyncStatus.synced);
+        expect(await b.sync(), CloudSyncStatus.synced);
+
+        // T1 and remote are both [x, y]; user reorders to [y, x] after recovery.
+        final baseline = SettingsRollbackBaseline(
+          pinsRaw: PinnedAssignments(
+            keys: ['x', 'y'],
+            manuallyOrdered: true,
+          ).encode(),
+        );
+        a.pins = PinnedAssignments(keys: ['y', 'x'], manuallyOrdered: true);
+        final status = await a.syncWithBaseline(baseline);
+        expect(status, CloudSyncStatus.synced);
+        expect(a.pins.keys, ['y', 'x']);
+      },
+    );
   });
 }
 

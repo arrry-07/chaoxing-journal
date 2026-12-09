@@ -1931,6 +1931,26 @@ class PersonalController extends ChangeNotifier {
     if (!_session.isSessionCurrent(session)) return;
     final pendingPinIntent = await accountSessionRepository
         .readPendingPinReconcileIntent(account);
+    final pendingRollbackBaseline = await accountSessionRepository
+        .readPendingSettingsRollbackBaseline(account);
+    final rollbackBaselinePinKeys = <String>{};
+    final baselinePinsRaw = pendingRollbackBaseline?.pinsRaw;
+    if (baselinePinsRaw != null && baselinePinsRaw.isNotEmpty) {
+      try {
+        rollbackBaselinePinKeys.addAll(
+          PinnedAssignments.decode(baselinePinsRaw).keys,
+        );
+      } on FormatException {
+        /* Ignore unreadable baseline pins snapshot during prune protection. */
+      } on TypeError {
+        /* Ignore unreadable baseline pins snapshot during prune protection. */
+      }
+    }
+    final protectedUnobserved = <String>{
+      ...?pendingPinIntent?.awaitingObservationPinKeys,
+      ...?pendingPinIntent?.stagedAwaitingObservationPinKeys,
+      ...rollbackBaselinePinKeys,
+    };
     final metadata = _hooks.readCloudSettings?.call().metadata;
     final syncing = metadata?.enabled == true;
     final retained = AssignmentPersonalStateCoordinator.computePrunedPins(
@@ -1942,8 +1962,7 @@ class PersonalController extends ChangeNotifier {
       knownManualDeletions: syncing
           ? <String>{...metadata!.tombstones.keys, ...removedManualCopy}
           : null,
-      protectedUnobservedPinKeys:
-          pendingPinIntent?.awaitingObservationPinKeys ?? const <String>{},
+      protectedUnobservedPinKeys: protectedUnobserved,
       protectedUnhidePinKeys:
           pendingPinIntent?.unhidePinKeys ?? const <String>{},
     );

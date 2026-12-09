@@ -35,6 +35,8 @@ abstract interface class CloudSyncActions {
 
   bool get hasUnverifiedCheckpointCopy;
 
+  bool get journalRestoreFailed;
+
   String? get cloudCheckpointRecoveryFingerprint;
 
   void setCloudForegroundActive(bool active);

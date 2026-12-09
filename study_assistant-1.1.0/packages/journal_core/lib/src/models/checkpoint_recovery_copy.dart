@@ -66,62 +66,111 @@ class SettingsRollbackBaseline {
   }
 }
 
+/// Thrown when quarantining a doubtful active scope or unproven legacy archive
+/// exceeds the 4-slot unverified recovery quota for [blockedOwnerHash].
+class QuarantineSlotFullException extends StateError {
+  QuarantineSlotFullException(this.blockedOwnerHash, super.message);
+
+  final String blockedOwnerHash;
+}
+
 /// Durable intent persisted before committing reconciled cloud settings after
 /// a rollback so any crash between cloud settings commit and journal unhide
 /// completes forward without reversing authoritative cloud pins.
+///
+/// Stage I writes only [stagedGen]/[stagedUnhidePinKeys]/
+/// [stagedAwaitingObservationPinKeys]. Stage II atomically promotes staged keys
+/// into committed [unhidePinKeys]/[awaitingObservationPinKeys] only after the
+/// settings CAS commit succeeds, so a crash or CAS rejection after Stage I can
+/// never trigger a phantom unhide.
 class PendingPinReconcileIntent {
   const PendingPinReconcileIntent({
     required this.gen,
     this.unhidePinKeys = const <String>{},
     this.awaitingObservationPinKeys = const <String>{},
+    this.stagedGen,
+    this.stagedUnhidePinKeys = const <String>{},
+    this.stagedAwaitingObservationPinKeys = const <String>{},
   });
 
   final int gen;
   final Set<String> unhidePinKeys;
   final Set<String> awaitingObservationPinKeys;
+  final int? stagedGen;
+  final Set<String> stagedUnhidePinKeys;
+  final Set<String> stagedAwaitingObservationPinKeys;
 
-  bool get isEmpty =>
-      unhidePinKeys.isEmpty && awaitingObservationPinKeys.isEmpty;
+  bool get hasCommitted =>
+      unhidePinKeys.isNotEmpty || awaitingObservationPinKeys.isNotEmpty;
+
+  bool get hasStaged =>
+      stagedUnhidePinKeys.isNotEmpty ||
+      stagedAwaitingObservationPinKeys.isNotEmpty;
+
+  bool get isEmpty => !hasCommitted && !hasStaged;
+
+  static const Object _unset = Object();
 
   PendingPinReconcileIntent copyWith({
     int? gen,
     Set<String>? unhidePinKeys,
     Set<String>? awaitingObservationPinKeys,
+    Object? stagedGen = _unset,
+    Set<String>? stagedUnhidePinKeys,
+    Set<String>? stagedAwaitingObservationPinKeys,
   }) => PendingPinReconcileIntent(
     gen: gen ?? this.gen,
     unhidePinKeys: unhidePinKeys ?? this.unhidePinKeys,
     awaitingObservationPinKeys:
         awaitingObservationPinKeys ?? this.awaitingObservationPinKeys,
+    stagedGen: identical(stagedGen, _unset)
+        ? this.stagedGen
+        : stagedGen as int?,
+    stagedUnhidePinKeys: stagedUnhidePinKeys ?? this.stagedUnhidePinKeys,
+    stagedAwaitingObservationPinKeys:
+        stagedAwaitingObservationPinKeys ??
+        this.stagedAwaitingObservationPinKeys,
   );
 
   Map<String, Object?> toJson() => <String, Object?>{
     'gen': gen,
     'unhidePinKeys': unhidePinKeys.toList()..sort(),
     'awaitingObservationPinKeys': awaitingObservationPinKeys.toList()..sort(),
+    if (stagedGen != null) 'stagedGen': stagedGen,
+    if (stagedUnhidePinKeys.isNotEmpty)
+      'stagedUnhidePinKeys': stagedUnhidePinKeys.toList()..sort(),
+    if (stagedAwaitingObservationPinKeys.isNotEmpty)
+      'stagedAwaitingObservationPinKeys':
+          stagedAwaitingObservationPinKeys.toList()..sort(),
   };
 
   static PendingPinReconcileIntent? tryFromJson(Object? raw) {
     if (raw is! Map) return null;
     final gen = raw['gen'];
     if (gen is! int || gen <= 0) return null;
-    final unhide = <String>{};
-    final rawUnhide = raw['unhidePinKeys'];
-    if (rawUnhide is List) {
-      for (final item in rawUnhide) {
-        if (item is String && item.isNotEmpty) unhide.add(item);
+    Set<String> readSet(Object? value) {
+      final out = <String>{};
+      if (value is List) {
+        for (final item in value) {
+          if (item is String && item.isNotEmpty) out.add(item);
+        }
       }
+      return Set<String>.unmodifiable(out);
     }
-    final awaiting = <String>{};
-    final rawAwaiting = raw['awaitingObservationPinKeys'];
-    if (rawAwaiting is List) {
-      for (final item in rawAwaiting) {
-        if (item is String && item.isNotEmpty) awaiting.add(item);
-      }
+
+    final stagedGenRaw = raw['stagedGen'];
+    if (stagedGenRaw != null && (stagedGenRaw is! int || stagedGenRaw <= 0)) {
+      return null;
     }
     return PendingPinReconcileIntent(
       gen: gen,
-      unhidePinKeys: Set<String>.unmodifiable(unhide),
-      awaitingObservationPinKeys: Set<String>.unmodifiable(awaiting),
+      unhidePinKeys: readSet(raw['unhidePinKeys']),
+      awaitingObservationPinKeys: readSet(raw['awaitingObservationPinKeys']),
+      stagedGen: stagedGenRaw as int?,
+      stagedUnhidePinKeys: readSet(raw['stagedUnhidePinKeys']),
+      stagedAwaitingObservationPinKeys: readSet(
+        raw['stagedAwaitingObservationPinKeys'],
+      ),
     );
   }
 }

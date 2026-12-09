@@ -875,6 +875,67 @@ void main() {
       expect(notice, findsOneWidget);
     },
   );
+
+  testWidgets(
+    'R1-12 UI: single-slot dismiss distinguishes reload-failed notice when journalRestoreFailed stays true',
+    (tester) async {
+      final store = _Store()
+        ..checkpointBackupPresent = true
+        ..journalRestoreFailedValue = true
+        ..recoveryBundle = (
+          fingerprint: 'bundle-fp-fail',
+          copies: <CheckpointRecoveryCopy>[
+            (
+              source: CheckpointRecoverySource.unverifiedActive,
+              slot: 0,
+              state: CheckpointRecoveryState.unverified,
+              fingerprint: null,
+              data: null,
+            ),
+          ],
+        );
+      addTearDown(store.dispose);
+      await tester.pumpWidget(
+        JournalScope(data: store, child: _app(CloudSyncScreen())),
+      );
+      await tester.pumpAndSettle();
+
+      final exportButton = find.text('导出恢复副本');
+      await tester.scrollUntilVisible(
+        exportButton.hitTestable(),
+        150,
+        scrollable: find
+            .descendant(
+              of: find.byType(ListView),
+              matching: find.byType(Scrollable),
+            )
+            .first,
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(exportButton);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 250));
+
+      await tester.tap(find.byTooltip('清理此待核对副本'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 250));
+      await tester.tap(find.text('清理副本'));
+      await tester.pumpAndSettle();
+
+      final reloadNotice = find.text('已清理该待核对副本，但本机记录重新加载未完成，请稍后重试恢复。');
+      await tester.scrollUntilVisible(
+        reloadNotice,
+        -150,
+        scrollable: find
+            .descendant(
+              of: find.byType(ListView),
+              matching: find.byType(Scrollable),
+            )
+            .first,
+      );
+      expect(reloadNotice, findsOneWidget);
+    },
+  );
 }
 
 class _Store extends TestJournalScope {
@@ -896,6 +957,7 @@ class _Store extends TestJournalScope {
   Completer<CloudSyncResult>? newKeyGate, syncGate, pauseGate;
   bool throwStorage = false;
   bool checkpointBackupPresent = false;
+  bool journalRestoreFailedValue = false;
   int checkpointClearCalls = 0;
   CheckpointRecoveryCopies? recoveryBundle;
   final dismissedSlots = <({int slot, String fingerprint})>[];
@@ -1012,6 +1074,8 @@ class _CloudSyncFakeView extends DelegatingCloudSyncActions {
   ManualCloudSyncState get cloudSyncState => _owner._state;
   @override
   bool get hasCloudCheckpointRecoveryBackup => _owner.checkpointBackupPresent;
+  @override
+  bool get journalRestoreFailed => _owner.journalRestoreFailedValue;
   @override
   int get courseworkCloudSyncDropped => _owner.cloudDropped;
   @override

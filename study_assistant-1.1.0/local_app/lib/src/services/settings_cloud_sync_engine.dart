@@ -578,7 +578,7 @@ class SettingsCloudSyncEngine {
           }
         }
         await _check(canCommit);
-        if (beforeCommit != null && protectedCloudPinKeys.isNotEmpty) {
+        if (beforeCommit != null && rollbackBaseline != null) {
           await beforeCommit(protectedCloudPinKeys);
           await _check(canCommit);
         }
@@ -1193,7 +1193,8 @@ class SettingsCloudSyncEngine {
       ];
     }
 
-    final aSet = canonicalList(base).toSet();
+    final aList = canonicalList(base);
+    final aSet = aList.toSet();
     final t1List = canonicalList(t1Baseline);
     final t1Set = t1List.toSet();
     final lList = canonicalList(local);
@@ -1208,18 +1209,55 @@ class SettingsCloudSyncEngine {
         if (!userUnpinnedAfterRecovery.contains(key)) key,
     };
 
+    // P2-1: Preserve explicit post-recovery local pin reordering when cloud
+    // relative order did not change since base.
+    bool sameOrder(List<String> x, List<String> y) {
+      if (x.length != y.length) return false;
+      for (var i = 0; i < x.length; i++) {
+        if (x[i] != y[i]) return false;
+      }
+      return true;
+    }
+
+    final cloudBaseCommon = aSet.intersection(rSet);
+    final baseCloudOrder = aList.where(cloudBaseCommon.contains).toList();
+    final remoteCloudOrder = rList.where(cloudBaseCommon.contains).toList();
+    final cloudReordered = !sameOrder(baseCloudOrder, remoteCloudOrder);
+
+    final localT1Common = t1Set.intersection(lSet);
+    final t1LocalOrder = t1List.where(localT1Common.contains).toList();
+    final currentLocalOrder = lList.where(localT1Common.contains).toList();
+    final localReordered = !sameOrder(t1LocalOrder, currentLocalOrder);
+
     final ordered = <String>[];
     final seen = <String>{};
-    // 1. Preserve all cloud pins not explicitly unpinned by the user after recovery.
-    for (final key in rList) {
-      if (protectedCloudKeys.contains(key) && seen.add(key)) {
-        ordered.add(key);
+    if (!cloudReordered && localReordered) {
+      // Honor user's post-recovery ordering for kept local keys first, then
+      // append remaining protected cloud keys in cloud order.
+      for (final key in lList) {
+        if ((protectedCloudKeys.contains(key) ||
+                userPinnedAfterRecovery.contains(key)) &&
+            seen.add(key)) {
+          ordered.add(key);
+        }
       }
-    }
-    // 2. Preserve user's explicit post-recovery pin additions.
-    for (final key in lList) {
-      if (userPinnedAfterRecovery.contains(key) && seen.add(key)) {
-        ordered.add(key);
+      for (final key in rList) {
+        if (protectedCloudKeys.contains(key) && seen.add(key)) {
+          ordered.add(key);
+        }
+      }
+    } else {
+      // 1. Preserve all cloud pins not explicitly unpinned by the user after recovery.
+      for (final key in rList) {
+        if (protectedCloudKeys.contains(key) && seen.add(key)) {
+          ordered.add(key);
+        }
+      }
+      // 2. Preserve user's explicit post-recovery pin additions.
+      for (final key in lList) {
+        if (userPinnedAfterRecovery.contains(key) && seen.add(key)) {
+          ordered.add(key);
+        }
       }
     }
     // 3. Keep unpushed T1 local additions only if cloud version never advanced.

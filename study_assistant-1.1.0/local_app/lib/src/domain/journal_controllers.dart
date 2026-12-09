@@ -762,9 +762,7 @@ class JournalControllers implements JournalScopeData {
     await stage('课程通知', personalController.restoreCourseNoticesStage);
     await stage('章节进度', personalController.restoreCourseChaptersStage);
     final journalRead = await requiredStage('作业记录', () async {
-      await syncController.restoreJournalStage(
-        updateDependents: pendingPublication == null,
-      );
+      await syncController.restoreJournalStage(updateDependents: false);
     });
     await stage('作业变化', syncController.restoreAssignmentChangesStage);
     await stage(
@@ -772,6 +770,18 @@ class JournalControllers implements JournalScopeData {
       personalController.restoreAcknowledgedDeadlineChangesStage,
     );
     await sessionController.purgeLegacyHistoricalSweepKeysIfAuthenticated();
+    if (pendingPublication == null &&
+        journalRead &&
+        allCriticalRead &&
+        !sessionController.journalRestoreFailed) {
+      await reminderController.afterAssignmentsChanged(
+        updateAssignmentReminders:
+            reminderSettingsRead && backgroundSettingsRead,
+        updateSummary: reminderSettingsRead,
+        updateManual: notebookRead,
+        updateWidget: true,
+      );
+    }
     final dataHealthy =
         allCriticalRead &&
         (afterBackupImport ||
@@ -1667,6 +1677,8 @@ class _CloudSyncScopeAdapter implements CloudSyncActions {
   @override
   bool get hasUnverifiedCheckpointCopy =>
       _root.sessionController.hasUnverifiedCheckpointCopy;
+  @override
+  bool get journalRestoreFailed => _root.sessionController.journalRestoreFailed;
   @override
   String? get cloudCheckpointRecoveryFingerprint =>
       _root.sessionController.cloudCheckpointRecoveryFingerprint;

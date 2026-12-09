@@ -1163,24 +1163,23 @@ class CloudSyncController extends ChangeNotifier {
             for (final key in protectedCloudPinKeys)
               if (!ManualEntry.isManualKey(key)) key,
           };
-          final mergedIntent = PendingPinReconcileIntent(
-            gen: existingPinIntent?.gen ?? 1,
-            unhidePinKeys: <String>{
-              ...?existingPinIntent?.unhidePinKeys,
-              ...roundUnhide,
-            },
-            awaitingObservationPinKeys: <String>{
-              ...?existingPinIntent?.awaitingObservationPinKeys,
-              ...roundAwaiting,
-            },
-          );
-          if (!mergedIntent.isEmpty) {
-            await accountSessionRepository.savePendingPinReconcileIntent(
+          if (roundUnhide.isEmpty && roundAwaiting.isEmpty) {
+            await accountSessionRepository.clearStagedPinReconcileIntent(
               account,
-              mergedIntent,
               canCommit: canCommit,
             );
+            return;
           }
+          final stagedIntent = PendingPinReconcileIntent(
+            gen: existingPinIntent?.gen ?? 1,
+            stagedUnhidePinKeys: roundUnhide,
+            stagedAwaitingObservationPinKeys: roundAwaiting,
+          );
+          await accountSessionRepository.savePendingPinReconcileIntent(
+            account,
+            stagedIntent,
+            canCommit: canCommit,
+          );
         },
         commit: (pins, courses, changes, raw) async {
           final currentCourses =
@@ -1204,6 +1203,7 @@ class CloudSyncController extends ChangeNotifier {
                   raw,
                   canCommit: canCommit,
                   courseworkChanges: changes,
+                  promoteStagedPinReconcile: rollbackBaseline != null,
                   didCommit: (coursework) {
                     committed = true;
                     final currentCoursework =
@@ -1234,12 +1234,14 @@ class CloudSyncController extends ChangeNotifier {
                     published = true;
                   },
                 );
-            if (!written) return false;
-            if (rollbackBaseline != null) {
-              await accountSessionRepository.markSettingsRollbackReconciled(
-                account,
-                canCommit: canCommit,
-              );
+            if (!written) {
+              if (rollbackBaseline != null) {
+                await accountSessionRepository.clearStagedPinReconcileIntent(
+                  account,
+                  canCommit: canCommit,
+                );
+              }
+              return false;
             }
           } on LocalStorageLeaseReleaseException catch (_, stack) {
             if (!committed) rethrow;

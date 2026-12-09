@@ -638,6 +638,11 @@ class SessionController extends ChangeNotifier implements SessionReadPort {
           if (!isSessionCurrent(session)) return;
           final stillFenced = await _accountSessionRepository
               .checkActiveScopeFence();
+          if (!stillFenced) {
+            _recoveryWarnings.remove('账号本机记录待恢复或已冻结，请先核对恢复副本后再重试');
+            _recoveryWarnings.remove('账号本机记录待恢复或已冻结，已暂缓同步与提醒迁移');
+            setJournalRestoreFailed(false);
+          }
           if (_hooks.restoreAccountDataWithOutcome != null) {
             final outcome = await _hooks.restoreAccountDataWithOutcome!(
               afterBackupImport: false,
@@ -645,8 +650,9 @@ class SessionController extends ChangeNotifier implements SessionReadPort {
             );
             if (!isSessionCurrent(session)) return;
             if (!stillFenced) {
-              _recoveryWarnings.clear();
-              setJournalRestoreFailed(false);
+              if (!outcome.allCriticalRead || !outcome.journalRead) {
+                setJournalRestoreFailed(true);
+              }
               await _hooks.afterSessionRestoredWithOutcome?.call(
                 outcome,
                 stillFenced,
@@ -674,6 +680,9 @@ class SessionController extends ChangeNotifier implements SessionReadPort {
         nativeReminderDeliveryEnabled &&
         await _backgroundReminderGateway.isAvailable();
     _accountSessionRepository.crossEngineLockEnabled = _nativeReminderAvailable;
+    var restoreOutcome = AccountRestoreOutcome.allFailed;
+    var nativeOrIdentityFailed = false;
+    var activationFailed = false;
     try {
       _account = await sessionStore.readChaoxingAccount();
       _authenticated = _account?.trim().isNotEmpty == true;
@@ -683,12 +692,16 @@ class SessionController extends ChangeNotifier implements SessionReadPort {
               previousAuthenticated != _authenticated)) {
         _epoch++;
       }
-      await _nativeSharedPrefs.consumeNotificationClickMissingMessage(
-        onMessageRead: (message) {
-          setError(SessionNotificationClickMissingError(message));
-        },
-      );
     } catch (error, stack) {
+      nativeOrIdentityFailed = true;
+      _account = null;
+      _accountHash = null;
+      _authenticated = false;
+      _nativeSessionEpoch = 0;
+      if (previousAccount != null || previousAuthenticated) {
+        _epoch++;
+      }
+      _hooks.resetAccountMemoryState?.call();
       _warningLogger?.call(
         'session',
         'restore_identity',
@@ -697,12 +710,25 @@ class SessionController extends ChangeNotifier implements SessionReadPort {
       );
       debugPrint('[AssignmentStore] restoreIdentity: ${error.runtimeType}');
       _recoveryWarnings.add('本机数据恢复未完成：登录信息暂时无法读取，请重新登录');
+      if (_hooks.onAccountRestoreFailed != null) {
+        await _hooks.onAccountRestoreFailed!();
+      } else {
+        await _clearWidgetOnRestoreFailureFallback();
+      }
     }
-    var restoreOutcome = AccountRestoreOutcome.allFailed;
-    var nativeOrIdentityFailed = false;
-    var activationFailed = false;
     try {
-      if (_authenticated) {
+      await _nativeSharedPrefs.consumeNotificationClickMissingMessage(
+        onMessageRead: (message) {
+          setError(SessionNotificationClickMissingError(message));
+        },
+      );
+    } catch (error) {
+      debugPrint(
+        '[AssignmentStore] restoreNotificationClickMissing: ${error.runtimeType}',
+      );
+    }
+    try {
+      if (_authenticated && !nativeOrIdentityFailed) {
         if (_nativeReminderAvailable) {
           _nativeSessionEpoch = await _backgroundReminderGateway
               .ensureActiveAccount(_accountHash!);
@@ -975,11 +1001,17 @@ class SessionController extends ChangeNotifier implements SessionReadPort {
               throw const LoginInterruptedException();
             }
           }
-          await _accountSessionRepository.activateAccount(
-            normalizedAccount,
-            previousAccount: oldAccount,
-          );
-          repositoryActivated = true;
+          var enteredTargetBlockedFence = false;
+          try {
+            await _accountSessionRepository.activateAccount(
+              normalizedAccount,
+              previousAccount: oldAccount,
+            );
+            repositoryActivated = true;
+          } on QuarantineSlotFullException catch (error) {
+            if (error.blockedOwnerHash != newAccountHash) rethrow;
+            enteredTargetBlockedFence = true;
+          }
           if (generation != _epoch || _disposed) {
             throw const LoginInterruptedException();
           }
@@ -989,6 +1021,10 @@ class SessionController extends ChangeNotifier implements SessionReadPort {
             displayName: result.displayName,
             avatarUrl: result.avatarUrl,
           );
+          if (enteredTargetBlockedFence) {
+            await _accountSessionRepository
+                .deactivateActiveScopePreservingRecords();
+          }
         } on Object catch (error, stack) {
           if (error is! LoginInterruptedException) {
             _warningLogger?.call(
@@ -1166,7 +1202,8 @@ class SessionController extends ChangeNotifier implements SessionReadPort {
         } else if (!fenced) {
           await _hooks.afterLoginCommitted?.call();
         }
-        syncPlan = fenced
+        syncPlan =
+            (fenced || !loginOutcome.allCriticalRead || _journalRestoreFailed)
             ? null
             : AssignmentSessionCoordinator.planPostLoginSync(
                 changesLocalAccount: transition.changesLocalAccount,
