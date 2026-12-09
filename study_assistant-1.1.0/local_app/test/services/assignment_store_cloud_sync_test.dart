@@ -4158,13 +4158,9 @@ void main() {
         final prefs = await SharedPreferences.getInstance();
         await prefs.setString('$archivePrefix$a', arc(a, book('only-A')));
         await prefs.setString('$archivePrefix$b', arc(b, book('only-B')));
-        await prefs.setString(
-          '$unverifiedPrefix$a',
-          jsonEncode({
-            'owner': a,
-            'values': {'notebook_v1': book('quarantined-A')},
-          }),
-        );
+        // Do NOT seed a quarantine zone first: verifies rollback calls
+        // deactivateActiveScopePreservingRecords() rather than clear() even
+        // when no quarantine/recovery keys exist yet.
         final session = core.Session()
           ..account = null
           ..failNextSave = true;
@@ -4186,10 +4182,6 @@ void main() {
         expect(store.session.error, isNotNull);
         expect(prefs.getString('$archivePrefix$a'), arc(a, book('only-A')));
         expect(prefs.getString('$archivePrefix$b'), arc(b, book('only-B')));
-        expect(
-          prefs.getString('$unverifiedPrefix$a'),
-          contains('quarantined-A'),
-        );
         expect(prefs.getString(ownerKey), isNull);
         expect(prefs.getString('notebook_v1'), isNull);
       },
@@ -5269,6 +5261,18 @@ class _ReadWriteRace extends InMemorySharedPreferencesStore {
 
 class _TrackingNative extends _SwitchingNative {
   int updateSettingsCalls = 0;
+
+  @override
+  Future<SyncLeaseResult> acquireSyncLease({
+    required String accountHash,
+    required String requestId,
+    required DateTime requestedAt,
+  }) async => const SyncLeaseResult(
+    acquired: true,
+    waited: false,
+    lastAttemptAt: null,
+    lastFullSuccessAt: null,
+  );
 
   @override
   Future<void> updateSettings(
