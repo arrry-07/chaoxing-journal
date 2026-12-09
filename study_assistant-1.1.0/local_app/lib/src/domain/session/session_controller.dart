@@ -715,6 +715,12 @@ class SessionController extends ChangeNotifier implements SessionReadPort {
       } else {
         await _clearWidgetOnRestoreFailureFallback();
       }
+      if (_hooks.restoreAccountDataWithOutcome != null) {
+        restoreOutcome = await _hooks.restoreAccountDataWithOutcome!(
+          afterBackupImport: false,
+          deviceGlobalOnly: true,
+        );
+      }
     }
     try {
       await _nativeSharedPrefs.consumeNotificationClickMissingMessage(
@@ -750,6 +756,12 @@ class SessionController extends ChangeNotifier implements SessionReadPort {
         await _hooks.onAccountRestoreFailed!();
       } else {
         await _clearWidgetOnRestoreFailureFallback();
+      }
+      if (_hooks.restoreAccountDataWithOutcome != null) {
+        restoreOutcome = await _hooks.restoreAccountDataWithOutcome!(
+          afterBackupImport: false,
+          deviceGlobalOnly: true,
+        );
       }
     }
     if (_authenticated && !nativeOrIdentityFailed) {
