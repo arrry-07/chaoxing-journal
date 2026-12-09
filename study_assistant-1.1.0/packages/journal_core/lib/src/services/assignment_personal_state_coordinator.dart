@@ -109,6 +109,46 @@ class AssignmentPersonalStateCoordinator {
     return aliases;
   }
 
+  /// Expands [baselineHiddenIds] across [localRecordGroups] into pin aliases,
+  /// optionally restricting to groups whose aliases intersect
+  /// [restrictToPinKeys] so `T1` coursework that was BOTH pinned and hidden in
+  /// `T1` stays protected from pre-reconcile auto-pruning while post-recovery
+  /// new user hides prune normally.
+  static Set<String> rollbackHiddenPinAliases({
+    required Iterable<CourseworkGroup> localRecordGroups,
+    required Set<String> baselineHiddenIds,
+    Set<String>? restrictToPinKeys,
+  }) {
+    if (baselineHiddenIds.isEmpty) return const <String>{};
+    if (restrictToPinKeys != null && restrictToPinKeys.isEmpty) {
+      return const <String>{};
+    }
+    final out = <String>{
+      if (restrictToPinKeys == null) ...baselineHiddenIds,
+      if (restrictToPinKeys != null)
+        for (final id in baselineHiddenIds)
+          if (restrictToPinKeys.contains(id)) id,
+    };
+    for (final group in localRecordGroups) {
+      final isBaselineHidden =
+          baselineHiddenIds.contains(group.primary.id) ||
+          group.sources.any(
+            (Assignment source) => baselineHiddenIds.contains(source.id),
+          );
+      if (!isBaselineHidden) continue;
+      final aliases = <String>{
+        ...pinAliases(group.primary),
+        for (final source in group.sources) ...pinAliases(source),
+      };
+      if (restrictToPinKeys != null &&
+          !aliases.any(restrictToPinKeys.contains)) {
+        continue;
+      }
+      out.addAll(aliases);
+    }
+    return out;
+  }
+
   /// Computes the migrated and pruned pins. When cloud sync supplies known
   /// deletions, a pin can arrive one pull before its manual entry.
   static PinnedAssignments computePrunedPins({

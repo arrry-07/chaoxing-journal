@@ -101,13 +101,12 @@ abstract final class AccountSwitchRecoveryMachine {
     return false;
   }
 
-  static bool hasUnresolvedDoubtfulActiveScope(ScopedPrefDriver d) {
+  static bool _hasDoubtfulActiveData(ScopedPrefDriver d) {
     final decoded = tryDecodeState(d);
     if (decoded.corrupted) return true;
     final state = decoded.state;
     if (state.pendingOwner != null) return true;
     final rawOwner = d.readString(_ownerKey);
-    if (state.blockedSlotOwner != null && rawOwner == null) return true;
     final recoveryOwner = d.readString(_switchRecoveryOwnerKey);
     final hasAnyArchive = hasAnyNonEmptyArchive(d);
     final multi = _hasMultiAccountArchiveEvidence(d);
@@ -126,6 +125,13 @@ abstract final class AccountSwitchRecoveryMachine {
       }
     }
     return false;
+  }
+
+  static bool hasUnresolvedDoubtfulActiveScope(ScopedPrefDriver d) {
+    final decoded = tryDecodeState(d);
+    if (decoded.corrupted) return true;
+    if (decoded.state.blockedSlotOwner != null) return true;
+    return _hasDoubtfulActiveData(d);
   }
 
   static bool canReadActiveScope(ScopedPrefDriver d, {String? account}) {
@@ -149,6 +155,15 @@ abstract final class AccountSwitchRecoveryMachine {
           key.startsWith(_unverifiedHistoryPrefix)) {
         return true;
       }
+      if (key.startsWith(_archivePrefix)) {
+        final suffix = key.substring(_archivePrefix.length);
+        if (!AccountSwitchRecoveryCodec.isTrustedWellFormedArchiveRaw(
+          d.readRaw(key),
+          suffix,
+        )) {
+          return true;
+        }
+      }
     }
     final decoded = tryDecodeState(d);
     return decoded.corrupted || decoded.state.hasAnyUnfinishedRecoveryLifecycle;
@@ -163,7 +178,7 @@ abstract final class AccountSwitchRecoveryMachine {
     final rawOwner = d.readRaw(_ownerKey);
     final currentOwner = rawOwner is String ? rawOwner : null;
     final effectiveOwner =
-        currentOwner ?? state.blockedSlotOwner ?? state.pendingOwner;
+        state.blockedSlotOwner ?? currentOwner ?? state.pendingOwner;
     final hasUnverified =
         effectiveOwner != null &&
         effectiveOwner != _unclaimed &&
@@ -214,7 +229,7 @@ abstract final class AccountSwitchRecoveryMachine {
       unverifiedRecoveryAccount: unverifiedAccount,
       checkpointRecoveryFingerprint:
           AccountSwitchRecoveryCodec.computeAckFingerprint(
-            currentOwner: currentOwner,
+            currentOwner: currentOwner ?? effectiveOwner,
             visiblePrimary: visiblePrimary,
             visibleHistory: visibleHistory,
             pendingSwitch: pending,
@@ -297,9 +312,11 @@ abstract final class AccountSwitchRecoveryMachine {
     if (rawHistory == null) {
       throw StateError('待核对历史副本格式损坏，已冻结原件');
     }
-    final history = primaryRaw == null
-        ? rawHistory
-        : rawHistory.where((item) => item != primaryRaw).toList();
+    final seenHistory = <String>{if (primaryRaw != null) primaryRaw};
+    final history = <String>[
+      for (final item in rawHistory)
+        if (seenHistory.add(item)) item,
+    ];
     if (AccountSwitchRecoveryCodec.hasMatchingUnverifiedSlot(
       primaryRaw: primaryRaw,
       historyRaw: history,
@@ -339,6 +356,32 @@ abstract final class AccountSwitchRecoveryMachine {
     );
   }
 
+  static Future<void> _deactivateToUnownedState(
+    ScopedPrefDriver d,
+    AccountSwitchRecoveryState nextState,
+  ) async {
+    await _require(
+      d.putString(
+        _switchKey,
+        jsonEncode(<String, Object?>{
+          'owner': null,
+          'values': <String, Object?>{},
+        }),
+      ),
+    );
+    await d.restoreScope(<String, dynamic>{
+      'owner': null,
+      'values': <String, dynamic>{},
+    });
+    if (d.hasKey(_syncWatermarkKey)) {
+      await d.removeVerified(_syncWatermarkKey);
+    }
+    await d.writeVerified(_recoveryStateKey, nextState.encode(), '隔离冻结状态保存失败');
+    await d.removeVerified(_switchKey);
+    d.clearVerifiedCache();
+    d.refreshCheckpointRecovery(includePending: true);
+  }
+
   static Future<void> _completeForwardQuarantine(
     ScopedPrefDriver d,
     Map<String, dynamic> checkpoint,
@@ -348,6 +391,7 @@ abstract final class AccountSwitchRecoveryMachine {
     final sourceOwner = checkpoint['sourceOwner'] as String;
     final sanitizedTarget = checkpoint['sanitizedTarget'] == true;
     final targetRequiresAck = checkpoint['targetRequiresRecoveryAck'] == true;
+    final cleanSanitizeSwitch = checkpoint['cleanSanitizeSwitch'] == true;
     final legacyMarkerOwner = checkpoint['legacyMarkerOwner'] as String?;
     final rollbackTargets = <String>[
       if (checkpoint['rollbackTargets'] is List)
@@ -386,7 +430,35 @@ abstract final class AccountSwitchRecoveryMachine {
       throw const LocalStorageWriteException('恢复状态记录已损坏，无法完成结案');
     }
     var state = decodedState.state;
-    if (state.settledGen != gen) {
+    if (cleanSanitizeSwitch) {
+      final existingTarget = state.accounts[targetOwner];
+      if (state.activeScopeProvenanceOwner != targetOwner ||
+          state.blockedSlotOwner == targetOwner ||
+          (sanitizedTarget && existingTarget?.sanitizedGen != gen)) {
+        state = state.copyWith(
+          pendingOwner: null,
+          pendingGen: null,
+          quarantinedGen: null,
+          pendingPurgeArchiveOwner: null,
+          blockedSlotOwner: state.blockedSlotOwner == targetOwner
+              ? null
+              : state.blockedSlotOwner,
+          activeScopeProvenanceOwner: targetOwner,
+        );
+        if (sanitizedTarget) {
+          state = state.updateAccount(
+            targetOwner,
+            (entry) => entry.copyWith(
+              pendingSanitizeGen: null,
+              sanitizedGen: gen,
+              awaitingSettingsReconcileGen: gen,
+              rollbackBaseline: targetBaseline,
+            ),
+          );
+        }
+        await d.writeVerified(_recoveryStateKey, state.encode(), '账号切换状态保存失败');
+      }
+    } else if (state.settledGen != gen) {
       final ackOwner = sourceOwner != _unclaimed ? sourceOwner : targetOwner;
       final markerToSettle =
           legacyMarkerOwner ??
@@ -626,38 +698,60 @@ abstract final class AccountSwitchRecoveryMachine {
           );
     final targetArchiveUntrusted =
         rawTargetArchive != null && trustedTargetValues == null;
-    final rawCurrentArchive = (current != null && current != target)
-        ? d.readString('$_archivePrefix$current')
+    final normalizedPrev =
+        (previousAccount != null && previousAccount.trim().isNotEmpty)
+        ? _owner(previousAccount)
         : null;
+    final candidateOutgoingOwner = (current != null && current != target)
+        ? current
+        : (current == null && normalizedPrev != null && normalizedPrev != target
+              ? normalizedPrev
+              : (current == null &&
+                        normalizedPrev == null &&
+                        _hasAnyScopedBusinessData(d)
+                    ? _unclaimed
+                    : null));
+    final rawOutgoingArchive = candidateOutgoingOwner == null
+        ? null
+        : d.readString('$_archivePrefix$candidateOutgoingOwner');
     final sourceArchiveUntrusted =
-        rawCurrentArchive != null &&
+        rawOutgoingArchive != null &&
         AccountSwitchRecoveryCodec.checkpointValues(
-              rawCurrentArchive,
-              current!,
+              rawOutgoingArchive,
+              candidateOutgoingOwner == _unclaimed
+                  ? ''
+                  : candidateOutgoingOwner!,
               requireTrustedProvenance: true,
               enforceRecoverySizeCap: false,
             ) ==
             null;
     final sourceArchiveUnprovenOverwrite =
-        rawCurrentArchive != null &&
-        state.activeScopeProvenanceOwner != current;
+        rawOutgoingArchive != null &&
+        (current == null ||
+            state.activeScopeProvenanceOwner != candidateOutgoingOwner);
     final sourceNeedsProtection =
         sourceArchiveUntrusted || sourceArchiveUnprovenOverwrite;
-    final doubtfulActive =
+    final hasDoubtfulData =
         hasClassDDamagedSwitch ||
         w0DoubtfulBefore != null ||
-        hasUnresolvedDoubtfulActiveScope(d);
+        _hasDoubtfulActiveData(d);
+    final unprovenEmptyActiveWithTargetArchive =
+        !_hasAnyScopedBusinessData(d) &&
+        trustedTargetValues != null &&
+        trustedTargetValues.isNotEmpty &&
+        current == target &&
+        state.activeScopeProvenanceOwner != target;
+    final doubtfulActive =
+        hasDoubtfulData || unprovenEmptyActiveWithTargetArchive;
 
     // --- CLEAN NORMAL PATH ---
     if (!doubtfulActive && !targetArchiveUntrusted && !sourceNeedsProtection) {
       if (current == target) {
         if (state.activeScopeProvenanceOwner != target ||
-            state.blockedSlotOwner == target) {
+            state.blockedSlotOwner != null) {
           state = state.copyWith(
             activeScopeProvenanceOwner: target,
-            blockedSlotOwner: state.blockedSlotOwner == target
-                ? null
-                : state.blockedSlotOwner,
+            blockedSlotOwner: null,
           );
           await d.writeVerified(
             _recoveryStateKey,
@@ -700,7 +794,10 @@ abstract final class AccountSwitchRecoveryMachine {
       // Clean switch or unclaimed stranger first login (CT-04a).
       final activeValues = _collectActiveScopedValues(d);
       final beforeOwner =
-          current ?? (previousAccount == null ? null : _owner(previousAccount));
+          current ??
+          (normalizedPrev != null && normalizedPrev != target
+              ? normalizedPrev
+              : null);
       final before = <String, dynamic>{
         'owner': beforeOwner,
         'values': activeValues,
@@ -708,7 +805,7 @@ abstract final class AccountSwitchRecoveryMachine {
       final archivedValues = Map<String, dynamic>.of(activeValues)
         ..remove(_syncWatermarkKey);
       final source = beforeOwner ?? _unclaimed;
-      if (beforeOwner != null || archivedValues.isNotEmpty) {
+      if ((current != null && current != target) || archivedValues.isNotEmpty) {
         await d.writeVerified(
           '$_archivePrefix$source',
           AccountSwitchRecoveryCodec.buildTrustedArchive(
@@ -738,6 +835,24 @@ abstract final class AccountSwitchRecoveryMachine {
           afterValues,
           ownerHash: target,
         );
+        final forwardCheckpointJson =
+            AccountSwitchRecoveryCodec.buildQuarantineCheckpoint(
+              gen: consumeSanitizeGen,
+              targetOwner: target,
+              sourceOwner: source,
+              rollbackTargets: <String>[target],
+              sanitizedTarget: true,
+              targetRollbackBaseline: rollbackBaseline,
+              purgeUnprovenArchiveOwners: const <String>[],
+              cleanSanitizeSwitch: true,
+              values: afterValues,
+            );
+        await d.writeVerified(_switchKey, forwardCheckpointJson, '前向切换检查点保存失败');
+        await _completeForwardQuarantine(
+          d,
+          jsonDecode(forwardCheckpointJson) as Map<String, dynamic>,
+        );
+        return;
       }
 
       final hadRecoveryState = d.hasKey(_recoveryStateKey);
@@ -748,7 +863,9 @@ abstract final class AccountSwitchRecoveryMachine {
         if (priorRecoveryStateRaw != null)
           'priorRecoveryStateRaw': priorRecoveryStateRaw,
       };
-      await _require(d.putString(_switchKey, jsonEncode(switchCheckpoint)));
+      final switchCheckpointJson = jsonEncode(switchCheckpoint);
+      await _require(d.putString(_switchKey, switchCheckpointJson));
+      var removingSwitch = false;
       try {
         await d.restoreScope(<String, dynamic>{
           'owner': target,
@@ -757,33 +874,27 @@ abstract final class AccountSwitchRecoveryMachine {
         if (d.hasKey(_syncWatermarkKey)) {
           await _require(d.deleteKey(_syncWatermarkKey));
         }
-        var nextState = state.copyWith(
+        final nextState = state.copyWith(
           activeScopeProvenanceOwner: target,
-          blockedSlotOwner: state.blockedSlotOwner == target
-              ? null
-              : state.blockedSlotOwner,
+          blockedSlotOwner: null,
         );
-        if (consumeSanitizeGen != null) {
-          nextState = nextState.updateAccount(
-            target,
-            (entry) => entry.copyWith(
-              pendingSanitizeGen: null,
-              sanitizedGen: consumeSanitizeGen,
-              awaitingSettingsReconcileGen: consumeSanitizeGen,
-              rollbackBaseline: rollbackBaseline,
-            ),
-          );
-        }
         await d.writeVerified(
           _recoveryStateKey,
           nextState.encode(),
           '账号切换状态保存失败',
         );
+        removingSwitch = true;
         await d.removeVerified(_switchKey);
         d.clearVerifiedCache();
       } on Object {
         d.clearVerifiedCache();
-        await d.restoreScope(before);
+        if (removingSwitch) {
+          await d.writeVerified(
+            _switchKey,
+            switchCheckpointJson,
+            '账号切换检查点恢复失败',
+          );
+        }
         if (hadRecoveryState && priorRecoveryStateRaw != null) {
           await d.writeVerified(
             _recoveryStateKey,
@@ -793,10 +904,46 @@ abstract final class AccountSwitchRecoveryMachine {
         } else if (!hadRecoveryState && d.hasKey(_recoveryStateKey)) {
           await d.removeVerified(_recoveryStateKey);
         }
-        await _require(d.deleteKey(_switchKey));
+        await d.restoreScope(before);
+        await d.removeVerified(_switchKey);
         rethrow;
       }
       d.refreshCheckpointRecovery();
+      return;
+    }
+
+    // Fast forward-restore when active scope is empty & unstamped while target
+    // already holds a trusted non-empty archive (R2-02b).
+    if (unprovenEmptyActiveWithTargetArchive &&
+        !hasDoubtfulData &&
+        !targetArchiveUntrusted &&
+        !sourceNeedsProtection) {
+      final gen = state.nextGen + 1;
+      final baseline = AccountSwitchRecoveryCodec.extractRollbackBaseline(
+        trustedTargetValues,
+      );
+      final sanitized = AccountSwitchRecoveryCodec.sanitizeRolledBackScopeOnce(
+        trustedTargetValues,
+        ownerHash: target,
+      );
+      state = state.copyWith(nextGen: gen);
+      await d.writeVerified(_recoveryStateKey, state.encode(), '恢复代次保存失败');
+      final forwardJson = AccountSwitchRecoveryCodec.buildQuarantineCheckpoint(
+        gen: gen,
+        targetOwner: target,
+        sourceOwner: target,
+        rollbackTargets: <String>[target],
+        sanitizedTarget: true,
+        targetRollbackBaseline: baseline,
+        purgeUnprovenArchiveOwners: const <String>[],
+        cleanSanitizeSwitch: true,
+        values: sanitized,
+      );
+      await d.writeVerified(_switchKey, forwardJson, '前向恢复检查点保存失败');
+      await _completeForwardQuarantine(
+        d,
+        jsonDecode(forwardJson) as Map<String, dynamic>,
+      );
       return;
     }
 
@@ -858,7 +1005,7 @@ abstract final class AccountSwitchRecoveryMachine {
 
     // Preserve trusted outgoing account when only target archive is unstamped.
     final outgoingIsTrusted =
-        !doubtfulActive &&
+        !hasDoubtfulData &&
         !sourceNeedsProtection &&
         current != null &&
         current != target &&
@@ -999,13 +1146,34 @@ abstract final class AccountSwitchRecoveryMachine {
               },
             );
           } on QuarantineSlotFullException {
-            state = state.copyWith(blockedSlotOwner: target);
-            await d.writeVerified(
-              _recoveryStateKey,
-              state.encode(),
-              '满槽阻塞状态保存失败',
+            state = state.copyWith(
+              activeScopeProvenanceOwner: null,
+              blockedSlotOwner: target,
             );
-            d.refreshCheckpointRecovery(includePending: true);
+            if (outgoingIsTrusted || (current != null && current != target)) {
+              await _deactivateToUnownedState(d, state);
+            } else {
+              await d.writeVerified(
+                _recoveryStateKey,
+                state.encode(),
+                '满槽阻塞状态保存失败',
+              );
+              d.refreshCheckpointRecovery(includePending: true);
+            }
+            rethrow;
+          } on LocalStorageWriteException {
+            if (outgoingIsTrusted) {
+              state = state.copyWith(
+                nextGen: gen,
+                pendingOwner: target,
+                pendingGen: gen,
+                activeScopeProvenanceOwner: null,
+                blockedSlotOwner: null,
+              );
+              await _deactivateToUnownedState(d, state);
+            } else {
+              d.refreshCheckpointRecovery(includePending: true);
+            }
             rethrow;
           }
           if (!purgeOwners.contains(target)) purgeOwners.add(target);
@@ -1170,9 +1338,11 @@ abstract final class AccountSwitchRecoveryMachine {
       d.readRaw(historyKey),
     );
     if (rawHistory == null) return false;
-    final history = primaryRaw == null
-        ? rawHistory
-        : rawHistory.where((item) => item != primaryRaw).toList();
+    final seenHistory = <String>{if (primaryRaw != null) primaryRaw};
+    final history = <String>[
+      for (final item in rawHistory)
+        if (seenHistory.add(item)) item,
+    ];
     if (slot == 0) {
       if (primaryRaw == null) return false;
       if (history.isNotEmpty) {
@@ -1188,6 +1358,9 @@ abstract final class AccountSwitchRecoveryMachine {
           );
         }
       } else {
+        if (d.hasKey(historyKey)) {
+          await d.removeVerified(historyKey);
+        }
         await d.removeVerified(primaryKey);
       }
     } else {
@@ -1260,6 +1433,48 @@ abstract final class AccountSwitchRecoveryMachine {
     return !currentNeedsRecovery();
   }
 
+  static String _currentSettingsDiskDigest(ScopedPrefDriver d) =>
+      AccountSwitchRecoveryCodec.computeSettingsCommitDigest(
+        pinsRaw: d.readString(StorageKeyRegistry.pinnedAssignmentsV2),
+        coursesRaw: d.readString(StorageKeyRegistry.courseTermPreferencesV1),
+        settingsMetaRaw: d.readString(
+          StorageKeyRegistry.cloudSyncSettingsMetaV1,
+        ),
+      );
+
+  static bool _hasCommittedStagedSettingsOnDisk(
+    ScopedPrefDriver d,
+    PendingPinReconcileIntent? intent,
+  ) {
+    if (intent == null ||
+        intent.stagedCommitDigest == null ||
+        d.hasKey(_switchKey)) {
+      return false;
+    }
+    final currentDigest = _currentSettingsDiskDigest(d);
+    return currentDigest == intent.stagedCommitDigest &&
+        currentDigest != intent.stagedPreCommitDigest;
+  }
+
+  static PendingPinReconcileIntent? _buildPromotedIntent(
+    AccountRecoveryEntry entry,
+    PendingPinReconcileIntent? intent,
+  ) {
+    if (intent == null) return null;
+    final merged = PendingPinReconcileIntent(
+      gen: intent.stagedGen ?? entry.awaitingSettingsReconcileGen ?? intent.gen,
+      unhidePinKeys: <String>{
+        ...intent.unhidePinKeys,
+        ...intent.stagedUnhidePinKeys,
+      },
+      awaitingObservationPinKeys: <String>{
+        ...intent.awaitingObservationPinKeys,
+        ...intent.stagedAwaitingObservationPinKeys,
+      },
+    );
+    return merged.isEmpty ? null : merged;
+  }
+
   static SettingsRollbackBaseline? readPendingSettingsRollbackBaseline(
     ScopedPrefDriver d,
     String account,
@@ -1268,6 +1483,9 @@ abstract final class AccountSwitchRecoveryMachine {
     if (decoded.corrupted) return null;
     final entry = decoded.state.accounts[_owner(account)];
     if (entry == null || entry.awaitingSettingsReconcileGen == null) {
+      return null;
+    }
+    if (_hasCommittedStagedSettingsOnDisk(d, entry.pendingPinReconcileIntent)) {
       return null;
     }
     return entry.rollbackBaseline ?? const SettingsRollbackBaseline();
@@ -1279,9 +1497,13 @@ abstract final class AccountSwitchRecoveryMachine {
   ) {
     final decoded = tryDecodeState(d);
     if (decoded.corrupted) return null;
-    final intent =
-        decoded.state.accounts[_owner(account)]?.pendingPinReconcileIntent;
-    return (intent == null || intent.isEmpty) ? null : intent;
+    final entry = decoded.state.accounts[_owner(account)];
+    if (entry == null) return null;
+    final rawIntent = entry.pendingPinReconcileIntent;
+    final effective = _hasCommittedStagedSettingsOnDisk(d, rawIntent)
+        ? _buildPromotedIntent(entry, rawIntent)
+        : rawIntent;
+    return (effective == null || effective.isEmpty) ? null : effective;
   }
 
   static Future<void> savePendingPinReconcileIntent(
@@ -1298,6 +1520,9 @@ abstract final class AccountSwitchRecoveryMachine {
     final realGen =
         entry?.awaitingSettingsReconcileGen ?? intent.stagedGen ?? intent.gen;
     final currentIntent = entry?.pendingPinReconcileIntent;
+    final preCommitDigest = intent.hasStaged
+        ? (intent.stagedPreCommitDigest ?? _currentSettingsDiskDigest(d))
+        : null;
     final updatedIntent = PendingPinReconcileIntent(
       gen: currentIntent?.gen ?? realGen,
       unhidePinKeys: currentIntent?.unhidePinKeys ?? intent.unhidePinKeys,
@@ -1307,6 +1532,8 @@ abstract final class AccountSwitchRecoveryMachine {
       stagedGen: intent.hasStaged ? realGen : null,
       stagedUnhidePinKeys: intent.stagedUnhidePinKeys,
       stagedAwaitingObservationPinKeys: intent.stagedAwaitingObservationPinKeys,
+      stagedPreCommitDigest: preCommitDigest,
+      stagedCommitDigest: intent.hasStaged ? intent.stagedCommitDigest : null,
     );
     final next = decoded.state.updateAccount(
       owner,
@@ -1325,13 +1552,18 @@ abstract final class AccountSwitchRecoveryMachine {
     if (decoded.corrupted) return;
     final owner = _owner(account);
     final intent = decoded.state.accounts[owner]?.pendingPinReconcileIntent;
-    if (intent == null || (!intent.hasStaged && intent.stagedGen == null)) {
+    if (intent == null ||
+        (!intent.hasStaged &&
+            intent.stagedGen == null &&
+            intent.stagedCommitDigest == null)) {
       return;
     }
     final updatedIntent = intent.copyWith(
       stagedGen: null,
       stagedUnhidePinKeys: const <String>{},
       stagedAwaitingObservationPinKeys: const <String>{},
+      stagedPreCommitDigest: null,
+      stagedCommitDigest: null,
     );
     final next = decoded.state.updateAccount(
       owner,
@@ -1356,26 +1588,12 @@ abstract final class AccountSwitchRecoveryMachine {
         entry.awaitingSettingsReconcileGen != null ||
         entry.rollbackBaseline != null;
     final hasStaged =
-        intent != null && (intent.hasStaged || intent.stagedGen != null);
+        intent != null &&
+        (intent.hasStaged ||
+            intent.stagedGen != null ||
+            intent.stagedCommitDigest != null);
     if (!hasBaseline && !hasStaged) return;
-    PendingPinReconcileIntent? promoted;
-    if (intent != null) {
-      final merged = PendingPinReconcileIntent(
-        gen:
-            intent.stagedGen ??
-            entry.awaitingSettingsReconcileGen ??
-            intent.gen,
-        unhidePinKeys: <String>{
-          ...intent.unhidePinKeys,
-          ...intent.stagedUnhidePinKeys,
-        },
-        awaitingObservationPinKeys: <String>{
-          ...intent.awaitingObservationPinKeys,
-          ...intent.stagedAwaitingObservationPinKeys,
-        },
-      );
-      promoted = merged.isEmpty ? null : merged;
-    }
+    final promoted = _buildPromotedIntent(entry, intent);
     final next = decoded.state.updateAccount(
       owner,
       (current) => current.copyWith(
@@ -1399,12 +1617,22 @@ abstract final class AccountSwitchRecoveryMachine {
     final decoded = tryDecodeState(d);
     if (decoded.corrupted) return;
     final owner = _owner(account);
-    final intent = decoded.state.accounts[owner]?.pendingPinReconcileIntent;
+    final entry = decoded.state.accounts[owner];
+    if (entry == null) return;
+    final rawIntent = entry.pendingPinReconcileIntent;
+    final autoPromote = _hasCommittedStagedSettingsOnDisk(d, rawIntent);
+    final intent = autoPromote
+        ? _buildPromotedIntent(entry, rawIntent)
+        : rawIntent;
     if (intent == null || intent.unhidePinKeys.isEmpty) return;
     final updatedIntent = intent.copyWith(unhidePinKeys: const <String>{});
     final next = decoded.state.updateAccount(
       owner,
       (current) => current.copyWith(
+        awaitingSettingsReconcileGen: autoPromote
+            ? null
+            : current.awaitingSettingsReconcileGen,
+        rollbackBaseline: autoPromote ? null : current.rollbackBaseline,
         pendingPinReconcileIntent: updatedIntent.isEmpty ? null : updatedIntent,
       ),
     );
@@ -1420,18 +1648,31 @@ abstract final class AccountSwitchRecoveryMachine {
     final decoded = tryDecodeState(d);
     if (decoded.corrupted) return;
     final owner = _owner(account);
-    final intent = decoded.state.accounts[owner]?.pendingPinReconcileIntent;
+    final entry = decoded.state.accounts[owner];
+    if (entry == null) return;
+    final rawIntent = entry.pendingPinReconcileIntent;
+    final autoPromote = _hasCommittedStagedSettingsOnDisk(d, rawIntent);
+    final intent = autoPromote
+        ? _buildPromotedIntent(entry, rawIntent)
+        : rawIntent;
     if (intent == null || intent.awaitingObservationPinKeys.isEmpty) return;
     final remaining = intent.awaitingObservationPinKeys.difference(
       observedPinKeys,
     );
-    if (remaining.length == intent.awaitingObservationPinKeys.length) return;
+    if (!autoPromote &&
+        remaining.length == intent.awaitingObservationPinKeys.length) {
+      return;
+    }
     final updatedIntent = intent.copyWith(
       awaitingObservationPinKeys: remaining,
     );
     final next = decoded.state.updateAccount(
       owner,
       (current) => current.copyWith(
+        awaitingSettingsReconcileGen: autoPromote
+            ? null
+            : current.awaitingSettingsReconcileGen,
+        rollbackBaseline: autoPromote ? null : current.rollbackBaseline,
         pendingPinReconcileIntent: updatedIntent.isEmpty ? null : updatedIntent,
       ),
     );

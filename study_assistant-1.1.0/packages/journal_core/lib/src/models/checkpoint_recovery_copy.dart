@@ -1,3 +1,7 @@
+import 'dart:convert';
+
+import 'package:crypto/crypto.dart';
+
 enum CheckpointRecoverySource { primary, history, unverifiedActive }
 
 enum CheckpointRecoveryState { verified, partial, unavailable, unverified }
@@ -91,6 +95,8 @@ class PendingPinReconcileIntent {
     this.stagedGen,
     this.stagedUnhidePinKeys = const <String>{},
     this.stagedAwaitingObservationPinKeys = const <String>{},
+    this.stagedPreCommitDigest,
+    this.stagedCommitDigest,
   });
 
   final int gen;
@@ -99,6 +105,8 @@ class PendingPinReconcileIntent {
   final int? stagedGen;
   final Set<String> stagedUnhidePinKeys;
   final Set<String> stagedAwaitingObservationPinKeys;
+  final String? stagedPreCommitDigest;
+  final String? stagedCommitDigest;
 
   bool get hasCommitted =>
       unhidePinKeys.isNotEmpty || awaitingObservationPinKeys.isNotEmpty;
@@ -118,6 +126,8 @@ class PendingPinReconcileIntent {
     Object? stagedGen = _unset,
     Set<String>? stagedUnhidePinKeys,
     Set<String>? stagedAwaitingObservationPinKeys,
+    Object? stagedPreCommitDigest = _unset,
+    Object? stagedCommitDigest = _unset,
   }) => PendingPinReconcileIntent(
     gen: gen ?? this.gen,
     unhidePinKeys: unhidePinKeys ?? this.unhidePinKeys,
@@ -130,6 +140,12 @@ class PendingPinReconcileIntent {
     stagedAwaitingObservationPinKeys:
         stagedAwaitingObservationPinKeys ??
         this.stagedAwaitingObservationPinKeys,
+    stagedPreCommitDigest: identical(stagedPreCommitDigest, _unset)
+        ? this.stagedPreCommitDigest
+        : stagedPreCommitDigest as String?,
+    stagedCommitDigest: identical(stagedCommitDigest, _unset)
+        ? this.stagedCommitDigest
+        : stagedCommitDigest as String?,
   );
 
   Map<String, Object?> toJson() => <String, Object?>{
@@ -142,6 +158,9 @@ class PendingPinReconcileIntent {
     if (stagedAwaitingObservationPinKeys.isNotEmpty)
       'stagedAwaitingObservationPinKeys':
           stagedAwaitingObservationPinKeys.toList()..sort(),
+    if (stagedPreCommitDigest != null)
+      'stagedPreCommitDigest': stagedPreCommitDigest,
+    if (stagedCommitDigest != null) 'stagedCommitDigest': stagedCommitDigest,
   };
 
   static PendingPinReconcileIntent? tryFromJson(Object? raw) {
@@ -162,6 +181,15 @@ class PendingPinReconcileIntent {
     if (stagedGenRaw != null && (stagedGenRaw is! int || stagedGenRaw <= 0)) {
       return null;
     }
+    final preDigest = raw['stagedPreCommitDigest'];
+    if (preDigest != null && (preDigest is! String || preDigest.isEmpty)) {
+      return null;
+    }
+    final commitDigest = raw['stagedCommitDigest'];
+    if (commitDigest != null &&
+        (commitDigest is! String || commitDigest.isEmpty)) {
+      return null;
+    }
     return PendingPinReconcileIntent(
       gen: gen,
       unhidePinKeys: readSet(raw['unhidePinKeys']),
@@ -171,6 +199,20 @@ class PendingPinReconcileIntent {
       stagedAwaitingObservationPinKeys: readSet(
         raw['stagedAwaitingObservationPinKeys'],
       ),
+      stagedPreCommitDigest: preDigest as String?,
+      stagedCommitDigest: commitDigest as String?,
     );
   }
+
+  static String computeSettingsCommitDigest({
+    required String? pinsRaw,
+    required String? coursesRaw,
+    required String? settingsMetaRaw,
+  }) => sha256
+      .convert(
+        utf8.encode(
+          jsonEncode(<Object?>[pinsRaw, coursesRaw, settingsMetaRaw]),
+        ),
+      )
+      .toString();
 }

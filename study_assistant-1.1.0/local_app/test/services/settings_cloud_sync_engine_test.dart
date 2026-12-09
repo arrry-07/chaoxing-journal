@@ -1316,6 +1316,27 @@ void main() {
         expect(a.pins.keys, ['y', 'x']);
       },
     );
+
+    test(
+      'R2-P2-1 (P2-1): preserves explicit post-recovery pin reordering when unpushed T1 local additions coexist with same-version cloud pins',
+      () async {
+        a.pins = PinnedAssignments(keys: ['x'], manuallyOrdered: true);
+        expect(await a.sync(), CloudSyncStatus.synced);
+
+        // Ancestor = cloud = [x] (version 1); T1 had unpushed addition [x, a];
+        // user reorders after recovery to [a, x].
+        final baseline = SettingsRollbackBaseline(
+          pinsRaw: PinnedAssignments(
+            keys: ['x', 'a'],
+            manuallyOrdered: true,
+          ).encode(),
+        );
+        a.pins = PinnedAssignments(keys: ['a', 'x'], manuallyOrdered: true);
+        final status = await a.syncWithBaseline(baseline);
+        expect(status, CloudSyncStatus.synced);
+        expect(a.pins.keys, ['a', 'x']);
+      },
+    );
   });
 }
 
@@ -1355,7 +1376,7 @@ class _Device {
     rollbackBaseline: rollbackBaseline,
     beforeCommit: onProtectedPins == null
         ? null
-        : (protected) async => onProtectedPins(protected),
+        : (protected, _) async => onProtectedPins(protected),
     canCommit: () async => true,
     saveProgress: (metadata) async => raw = metadata,
     readCoursework: () async => coursework,

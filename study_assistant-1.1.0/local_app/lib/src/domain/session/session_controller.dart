@@ -63,6 +63,7 @@ class AccountRestoreOutcome {
     required this.notebookRead,
     required this.journalRead,
     required this.dataHealthy,
+    this.backgroundControlsReconciled = false,
   });
 
   static const AccountRestoreOutcome allFailed = AccountRestoreOutcome(
@@ -89,6 +90,7 @@ class AccountRestoreOutcome {
   final bool notebookRead;
   final bool journalRead;
   final bool dataHealthy;
+  final bool backgroundControlsReconciled;
 }
 
 /// Narrow cross-domain collaboration callbacks invoked by [SessionController]
@@ -650,7 +652,9 @@ class SessionController extends ChangeNotifier implements SessionReadPort {
             );
             if (!isSessionCurrent(session)) return;
             if (!stillFenced) {
-              if (!outcome.allCriticalRead || !outcome.journalRead) {
+              if (!outcome.dataHealthy ||
+                  !outcome.allCriticalRead ||
+                  !outcome.journalRead) {
                 setJournalRestoreFailed(true);
               }
               await _hooks.afterSessionRestoredWithOutcome?.call(

@@ -403,6 +403,16 @@ abstract final class AccountSwitchRecoveryCodec {
       )
       .toString();
 
+  static String computeSettingsCommitDigest({
+    required String? pinsRaw,
+    required String? coursesRaw,
+    required String? settingsMetaRaw,
+  }) => PendingPinReconcileIntent.computeSettingsCommitDigest(
+    pinsRaw: pinsRaw,
+    coursesRaw: coursesRaw,
+    settingsMetaRaw: settingsMetaRaw,
+  );
+
   static ({bool sync, bool quarantineRestore, Map<String, dynamic> values})
   validateScope(String? activeOwner, Map<String, dynamic> snapshot) {
     final settings = snapshot.containsKey(settingsCheckpointMarker);
@@ -883,6 +893,43 @@ abstract final class AccountSwitchRecoveryCodec {
     'values': values,
   });
 
+  /// Returns `true` only when [raw] is a well-formed JSON archive whose inner
+  /// `owner` matches [expectedKeySuffix], whose `values` is a JSON object map,
+  /// whose top-level keys are strictly recognized, and (when non-empty) carries
+  /// [trustedProvenanceVersion]. Any malformed, non-Map, oversized unstamped,
+  /// or legacy unstamped archive returns `false` so Policy 2A logout preserves
+  /// it untouched.
+  static bool isTrustedWellFormedArchiveRaw(
+    Object? raw,
+    String expectedKeySuffix,
+  ) {
+    if (raw is! String || raw.isEmpty) return false;
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map<String, dynamic>) return false;
+      final expectedOwner = expectedKeySuffix == 'unclaimed'
+          ? null
+          : expectedKeySuffix;
+      if (decoded['owner'] != expectedOwner) return false;
+      final values = decoded['values'];
+      if (values is! Map<String, dynamic>) return false;
+      final onlyKnownKeys = decoded.keys.every(
+        (key) =>
+            key == 'owner' || key == 'values' || key == trustedProvenanceKey,
+      );
+      if (!onlyKnownKeys) return false;
+      if (values.isNotEmpty &&
+          decoded[trustedProvenanceKey] != trustedProvenanceVersion) {
+        return false;
+      }
+      return true;
+    } on FormatException {
+      return false;
+    } on TypeError {
+      return false;
+    }
+  }
+
   static String buildQuarantineCheckpoint({
     required int gen,
     required String targetOwner,
@@ -893,6 +940,7 @@ abstract final class AccountSwitchRecoveryCodec {
     required List<String> purgeUnprovenArchiveOwners,
     required Map<String, dynamic> values,
     bool targetRequiresRecoveryAck = false,
+    bool cleanSanitizeSwitch = false,
     String? legacyMarkerOwner,
   }) => jsonEncode(<String, Object?>{
     quarantineRestoreMarker: true,
@@ -903,6 +951,7 @@ abstract final class AccountSwitchRecoveryCodec {
     'rollbackTargets': rollbackTargets,
     'sanitizedTarget': sanitizedTarget,
     'targetRequiresRecoveryAck': targetRequiresRecoveryAck,
+    if (cleanSanitizeSwitch) 'cleanSanitizeSwitch': true,
     if (legacyMarkerOwner != null) 'legacyMarkerOwner': legacyMarkerOwner,
     if (targetRollbackBaseline != null)
       'targetRollbackBaseline': targetRollbackBaseline.toJson(),
@@ -981,11 +1030,13 @@ abstract final class AccountSwitchRecoveryCodec {
     required Object? pending,
   }) {
     final rawActiveHistory = decodeUnverifiedHistory(activeHistoryRaw);
+    final seenHistory = <String>{if (active is String) active};
     final historyUnverifiedSlots = rawActiveHistory == null
         ? const <String>[]
-        : (active is String
-              ? rawActiveHistory.where((item) => item != active).toList()
-              : rawActiveHistory);
+        : <String>[
+            for (final item in rawActiveHistory)
+              if (seenHistory.add(item)) item,
+          ];
     if (visiblePrimary == null &&
         visibleHistory == null &&
         active == null &&

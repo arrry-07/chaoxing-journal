@@ -1951,11 +1951,23 @@ class PersonalController extends ChangeNotifier {
       ...?pendingPinIntent?.stagedAwaitingObservationPinKeys,
       ...rollbackBaselinePinKeys,
     };
+    final groups = _resolveLocalRecordGroups();
+    final rollbackHiddenPinKeys = pendingRollbackBaseline == null
+        ? const <String>{}
+        : AssignmentPersonalStateCoordinator.rollbackHiddenPinAliases(
+            localRecordGroups: groups,
+            baselineHiddenIds: pendingRollbackBaseline.hiddenIds,
+            restrictToPinKeys: rollbackBaselinePinKeys,
+          );
+    final protectedUnhide = <String>{
+      ...?pendingPinIntent?.unhidePinKeys,
+      ...rollbackHiddenPinKeys,
+    };
     final metadata = _hooks.readCloudSettings?.call().metadata;
     final syncing = metadata?.enabled == true;
     final retained = AssignmentPersonalStateCoordinator.computePrunedPins(
       current: _pinned,
-      localRecordGroups: _resolveLocalRecordGroups(),
+      localRecordGroups: groups,
       notebook: _notebook,
       now: _clock(),
       isLocallyCompleted: _resolveIsLocallyCompleted,
@@ -1963,8 +1975,7 @@ class PersonalController extends ChangeNotifier {
           ? <String>{...metadata!.tombstones.keys, ...removedManualCopy}
           : null,
       protectedUnobservedPinKeys: protectedUnobserved,
-      protectedUnhidePinKeys:
-          pendingPinIntent?.unhidePinKeys ?? const <String>{},
+      protectedUnhidePinKeys: protectedUnhide,
     );
     if (retained == _pinned && !_pinsNeedSave) return;
     final beforePrune = _pinned;

@@ -5134,6 +5134,366 @@ void main() {
         );
       },
     );
+
+    test(
+      'R2-05 (P0-05): T1 coursework both pinned and hidden is protected from pre-reconcile auto-prune while post-recovery new user hide still prunes and revokes',
+      () async {
+        final settings = SettingsServer();
+        final w1 = core.sample('w1_r205');
+        final w2 = core.sample('w2_r205');
+        final w1PinKey = AssignmentPersonalStateCoordinator.pinKeyOf(w1);
+        final w2PinKey = AssignmentPersonalStateCoordinator.pinKeyOf(w2);
+
+        final baseStore = await openStore(settings: settings);
+        final baseRepo =
+            baseStore.accountSessionRepository as LocalAssignmentRepository;
+        await baseRepo.mergeAndSave([w1, w2]);
+        await baseStore.syncController.reloadJournal();
+        expect(await baseStore.home.togglePin(w1), isTrue);
+        expect(await baseStore.home.togglePin(w2), isTrue);
+        await baseStore.cloudSync.enableCloudSyncWithNewKey();
+        expect(
+          (await baseStore.cloudSync.syncManualEntriesNow()).status,
+          CloudSyncStatus.synced,
+        );
+
+        // In T1, w1 is BOTH pinned AND hidden, while w2 is pinned and NOT hidden.
+        await baseRepo.updateCompletionMany([w1.id], true);
+        final prefs = await SharedPreferences.getInstance();
+        final t1Values = <String, Object?>{
+          'chaoxing_journal_v2': prefs.getString('chaoxing_journal_v2'),
+          _prefsMeta: prefs.getString(_prefsMeta),
+          _settingsMeta: prefs.getString(_settingsMeta),
+          _pinV2: PinnedAssignments(keys: [w1PinKey, w2PinKey]).encode(),
+          _pinV1: <String>[w1PinKey, w2PinKey]..sort(),
+        };
+        await prefs.setString(
+          '$archivePrefix$a',
+          jsonEncode({'owner': a, 'trustedProvenance': 1, 'values': t1Values}),
+        );
+        await prefs.setString('$archivePrefix$b', arc(b, book('only-B')));
+        await prefs.setString('notebook_v1', book('polluted-r205'));
+        await prefs.setString(_checkpoint, '{damaged-r205');
+
+        // Recover T1 and clear ack WITHOUT running settings sync yet.
+        final recovered = await openStore(settings: settings);
+        expect(
+          await recovered.session.clearCloudCheckpointRecoveryBackup(
+            recovered.session.accountEpoch,
+            recovered.session.cloudCheckpointRecoveryFingerprint!,
+          ),
+          isTrue,
+        );
+
+        // Cold restart BEFORE first settings sync -> w1 (T1 hidden+pinned) MUST NOT be auto-pruned!
+        final restarted = await openStore(settings: settings);
+        expect(
+          restarted.home.pinnedAssignments.keys,
+          containsAll([w1PinKey, w2PinKey]),
+        );
+
+        // First settings sync -> zero revocation batch pushed to cloud, and w1 is unhidden!
+        final batchesBefore = settings.batches.length;
+        expect(
+          (await restarted.cloudSync.syncManualEntriesNow()).status,
+          CloudSyncStatus.synced,
+        );
+        expect(settings.batches.length, batchesBefore);
+        expect(
+          restarted.home.pinnedAssignments.keys,
+          containsAll([w1PinKey, w2PinKey]),
+        );
+        expect(
+          restarted.syncController.hiddenAssignments.map((item) => item.id),
+          isNot(contains(w1.id)),
+        );
+
+        // Counter-example: user manually hides w2 AFTER recovery (w2 was NOT hidden in T1) -> pruned & revoked!
+        await prefs.setString(
+          '$archivePrefix$a',
+          jsonEncode({'owner': a, 'trustedProvenance': 1, 'values': t1Values}),
+        );
+        await prefs.setString('notebook_v1', book('polluted-r205-b'));
+        await prefs.setString(_checkpoint, '{damaged-r205-b');
+        final rec2 = await openStore(settings: settings);
+        expect(
+          await rec2.session.clearCloudCheckpointRecoveryBackup(
+            rec2.session.accountEpoch,
+            rec2.session.cloudCheckpointRecoveryFingerprint!,
+          ),
+          isTrue,
+        );
+        await (rec2.accountSessionRepository as LocalAssignmentRepository)
+            .updateCompletionMany([w2.id], true);
+        await rec2.syncController.reloadJournal();
+        expect(rec2.home.pinnedAssignments.keys, contains(w1PinKey));
+        expect(rec2.home.pinnedAssignments.keys, isNot(contains(w2PinKey)));
+        final batchesBeforeHide = settings.batches.length;
+        expect(
+          (await rec2.cloudSync.syncManualEntriesNow()).status,
+          CloudSyncStatus.synced,
+        );
+        expect(settings.batches.length, greaterThan(batchesBeforeHide));
+        expect(rec2.home.pinnedAssignments.keys, contains(w1PinKey));
+        expect(rec2.home.pinnedAssignments.keys, isNot(contains(w2PinKey)));
+      },
+    );
+
+    test(
+      'R2-08-e2e (P1-08): crash after saving B credentials while owner=A and blockedSlotOwner=B fences A scope on B cold-start and shows B recovery controls',
+      () async {
+        final prefs = await SharedPreferences.getInstance();
+        String unverifiedB(String id) => jsonEncode({
+          'owner': b,
+          'values': {'notebook_v1': book(id)},
+        });
+        await prefs.setString(ownerKey, a);
+        await prefs.setString('notebook_v1', book('clean-A'));
+        await prefs.setString('$archivePrefix$a', arc(a, book('clean-A')));
+        await prefs.setString('$archivePrefix$b', unverifiedB('b-5th'));
+        await prefs.setString('$unverifiedPrefix$b', unverifiedB('b0'));
+        await prefs.setString(
+          'journal_account_unverified_history_$b',
+          jsonEncode([unverifiedB('b1'), unverifiedB('b2'), unverifiedB('b3')]),
+        );
+        await prefs.setString(
+          'journal_account_switch_recovery_state_v1',
+          jsonEncode({
+            'version': 1,
+            'nextGen': 0,
+            'activeScopeProvenanceOwner': a,
+            'blockedSlotOwner': b,
+            'pendingOwner': null,
+            'pendingGen': null,
+            'settledOwner': null,
+            'settledGen': null,
+            'settledLegacyMarkerOwner': null,
+            'rawBackupPendingOwners': const <String>[],
+            'accounts': const <String, Object?>{},
+          }),
+        );
+
+        final sessionB = core.Session()..account = 'B';
+        final native = _TrackingNative();
+        final repoB = LocalAssignmentRepository(
+          backgroundReminderGateway: native,
+        );
+        final storeB = JournalTestHarness.createControllers(
+          repository: repoB,
+          sessionStore: sessionB,
+          notificationService: notifications,
+          widgetSnapshotService: core.WidgetService(),
+          manualAttachmentService: attachments,
+          chaoxingClient: core.Client(),
+          cloudSyncTransport: server,
+          clock: () => _now,
+          nativeReminderDeliveryEnabled: true,
+          backgroundReminderGateway: native,
+        );
+        addTearDown(storeB.dispose);
+
+        await storeB.restoreSession();
+        expect(storeB.session.isAuthenticated, isTrue);
+        expect(storeB.session.account, 'B');
+        expect(
+          await storeB.accountSessionRepository.checkActiveScopeFence(),
+          isTrue,
+        );
+        await expectLater(repoB.loadNotebook(), throwsStateError);
+        expect(storeB.session.hasUnverifiedCheckpointCopy, isTrue);
+        expect(storeB.session.hasCloudCheckpointRecoveryBackup, isTrue);
+
+        final bundleB = (await storeB.session.readCheckpointRecoveryCopies())!;
+        expect(
+          await storeB.session.dismissUnverifiedRecoveryCopy(
+            expectedEpoch: storeB.session.accountEpoch,
+            bundleFingerprint: bundleB.fingerprint,
+            slot: 0,
+          ),
+          isTrue,
+        );
+        expect(
+          await storeB.accountSessionRepository.checkActiveScopeFence(),
+          isFalse,
+        );
+        expect(prefs.getString('$archivePrefix$b'), isNull);
+        expect(
+          prefs.getString('journal_account_unverified_history_$b'),
+          contains('b-5th'),
+        );
+      },
+    );
+
+    test(
+      'R2-09 (P1-09): crash between Stage II _switchKey deletion and promoteStagedPinReconcile auto-promotes committed settings digest on offline cold-start',
+      () async {
+        final settings = SettingsServer();
+        final w1 = core.sample('w1_r209');
+        final w1PinKey = AssignmentPersonalStateCoordinator.pinKeyOf(w1);
+
+        final baseStore = await openStore(settings: settings);
+        final baseRepo =
+            baseStore.accountSessionRepository as LocalAssignmentRepository;
+        await baseRepo.mergeAndSave([w1]);
+        await baseStore.syncController.reloadJournal();
+        expect(await baseStore.home.togglePin(w1), isTrue);
+        await baseStore.cloudSync.enableCloudSyncWithNewKey();
+        expect(
+          (await baseStore.cloudSync.syncManualEntriesNow()).status,
+          CloudSyncStatus.synced,
+        );
+
+        await baseRepo.updateCompletionMany([w1.id], true);
+        final prefs = await SharedPreferences.getInstance();
+        final t1Values = <String, Object?>{
+          'chaoxing_journal_v2': prefs.getString('chaoxing_journal_v2'),
+          _prefsMeta: prefs.getString(_prefsMeta),
+          _settingsMeta: prefs.getString(_settingsMeta),
+          _pinV2: const PinnedAssignments.empty().encode(),
+          _pinV1: const <String>[],
+        };
+        await prefs.setString(
+          '$archivePrefix$a',
+          jsonEncode({'owner': a, 'trustedProvenance': 1, 'values': t1Values}),
+        );
+        await prefs.setString('$archivePrefix$b', arc(b, book('only-B')));
+        await prefs.setString('notebook_v1', book('polluted-r209'));
+        await prefs.setString(_checkpoint, '{damaged-r209');
+
+        final crashAfterStageIIRepo = _FailAfterStageIRepo()
+          ..crashAfterCheckpointBeforePromote = true;
+        final interrupted = await openStore(
+          settings: settings,
+          repository: crashAfterStageIIRepo,
+        );
+        expect(
+          await interrupted.session.clearCloudCheckpointRecoveryBackup(
+            interrupted.session.accountEpoch,
+            interrupted.session.cloudCheckpointRecoveryFingerprint!,
+          ),
+          isTrue,
+        );
+        await interrupted.cloudSync.syncManualEntriesNow();
+        expect(crashAfterStageIIRepo.commitAttempts, 1);
+        expect(prefs.containsKey(_checkpoint), isFalse);
+
+        // Offline cold-start MUST recognize the committed Stage II settings snapshot on disk, promote staged {w1}, and unhide w1!
+        final offlineCold = await openStore(settings: settings);
+        expect(
+          offlineCold.syncController.hiddenAssignments.map((item) => item.id),
+          isNot(contains(w1.id)),
+        );
+        expect(offlineCold.home.pinnedAssignments.keys, contains(w1PinKey));
+
+        // Subsequent sync sends ZERO revocation batch to cloud!
+        final batchesBefore = settings.batches.length;
+        expect(
+          (await offlineCold.cloudSync.syncManualEntriesNow()).status,
+          CloudSyncStatus.synced,
+        );
+        expect(settings.batches.length, batchesBefore);
+        expect(offlineCold.home.pinnedAssignments.keys, contains(w1PinKey));
+      },
+    );
+
+    test(
+      'R2-10 (P1-10): Stage 7 reminderSettingsRead failure skips reconcileBackgroundControls on both cold-start and manual login, and healthy restore calls updateSettings once',
+      () async {
+        final nativeCold = _TrackingNative();
+        final stage7RepoCold = _FailStage7Repo(nativeCold);
+        final coldStore = await openStore(
+          native: nativeCold,
+          repository: stage7RepoCold,
+        );
+        expect(coldStore.session.isAuthenticated, isTrue);
+        expect(stage7RepoCold.stage7Failed, isTrue);
+        expect(nativeCold.updateSettingsCalls, 0);
+        expect(nativeCold.reconcileDaytimeCalls, 0);
+
+        // Manual relogin when Stage 7 fails -> zero native control overwrite!
+        nativeCold.updateSettingsCalls = 0;
+        nativeCold.reconcileDaytimeCalls = 0;
+        stage7RepoCold.stage7Failed = false;
+        await login(coldStore, 'A');
+        await Future<void>.delayed(Duration.zero);
+        await coldStore.operationQueue.enqueue(() async {});
+        expect(stage7RepoCold.stage7Failed, isTrue);
+        expect(nativeCold.updateSettingsCalls, 0);
+        expect(nativeCold.reconcileDaytimeCalls, 0);
+
+        // Healthy restore -> calls native updateSettings exactly ONCE (no duplicate tail call).
+        final nativeHealthy = _TrackingNative();
+        final healthyRepo = LocalAssignmentRepository(
+          backgroundReminderGateway: nativeHealthy,
+        );
+        await openStore(native: nativeHealthy, repository: healthyRepo);
+        expect(nativeHealthy.updateSettingsCalls, 1);
+      },
+    );
+
+    test(
+      'R2-12 (P1-12): recoverable damaged chaoxing_journal_v2 after single-slot dismiss sets journalRestoreFailed and skips empty widget refresh',
+      () async {
+        final widget = _TrackingWidgetService();
+        final store = JournalTestHarness.createControllers(
+          repository: LocalAssignmentRepository(),
+          sessionStore: core.Session(),
+          notificationService: notifications,
+          widgetSnapshotService: widget,
+          manualAttachmentService: attachments,
+          chaoxingClient: core.Client(),
+          cloudSyncTransport: server,
+          clock: () => _now,
+        );
+        addTearDown(store.dispose);
+
+        final prefs = await SharedPreferences.getInstance();
+        String slot(String id) => jsonEncode({
+          'owner': a,
+          'values': {'notebook_v1': book(id)},
+        });
+        await prefs.setString(
+          '$archivePrefix$a',
+          jsonEncode({
+            'owner': a,
+            'trustedProvenance': 1,
+            'values': {
+              'notebook_v1': book('only-A'),
+              'chaoxing_journal_v2': '{recoverable-damaged-journal',
+            },
+          }),
+        );
+        await prefs.setString('$unverifiedPrefix$a', slot('s0'));
+        await prefs.setString(
+          'journal_account_unverified_history_$a',
+          jsonEncode([slot('s1'), slot('s2'), slot('s3')]),
+        );
+        await prefs.setString('notebook_v1', book('s4-fifth'));
+        await prefs.setString(_checkpoint, '{damaged-r212');
+
+        await store.restoreSession();
+        expect(
+          await store.accountSessionRepository.checkActiveScopeFence(),
+          isTrue,
+        );
+        widget.totalSaveCalls = 0;
+
+        final bundle = (await store.session.readCheckpointRecoveryCopies())!;
+        final dismissed = await store.session.dismissUnverifiedRecoveryCopy(
+          expectedEpoch: store.session.accountEpoch,
+          bundleFingerprint: bundle.fingerprint,
+          slot: 0,
+        );
+        expect(dismissed, isTrue);
+        expect(
+          await store.accountSessionRepository.checkActiveScopeFence(),
+          isFalse,
+        );
+        expect(store.sessionController.journalRestoreFailed, isTrue);
+        expect(store.accountSessionRepository.recoveryWarning, isNotNull);
+        expect(widget.totalSaveCalls, 0);
+      },
+    );
   });
 }
 
@@ -5745,6 +6105,7 @@ class _TrackingNative extends _SwitchingNative {
 
 class _TrackingWidgetService extends core.WidgetService {
   int unauthenticatedEmptyWipes = 0;
+  int totalSaveCalls = 0;
 
   @override
   Future<void> saveAssignmentsForContext(
@@ -5752,6 +6113,7 @@ class _TrackingWidgetService extends core.WidgetService {
     bool authenticated = true,
     WidgetRange range = WidgetRange.all,
   }) async {
+    totalSaveCalls++;
     if (!authenticated && assignments.isEmpty) {
       unauthenticatedEmptyWipes++;
     }
@@ -5804,6 +6166,7 @@ class _FailFirstUnhideRepo extends LocalAssignmentRepository {
 class _FailAfterStageIRepo extends LocalAssignmentRepository {
   bool throwOnCommit = false;
   bool returnFalseOnce = false;
+  bool crashAfterCheckpointBeforePromote = false;
   int commitAttempts = 0;
   Future<void> Function()? onRejectedOnce;
 
@@ -5830,6 +6193,23 @@ class _FailAfterStageIRepo extends LocalAssignmentRepository {
       await hook?.call();
       return false;
     }
+    if (crashAfterCheckpointBeforePromote) {
+      crashAfterCheckpointBeforePromote = false;
+      await super.commitCloudSettingsSnapshot(
+        account,
+        expected,
+        pins,
+        courses,
+        metadata,
+        canCommit: canCommit,
+        courseworkChanges: courseworkChanges,
+        didCommit: didCommit,
+        promoteStagedPinReconcile: false,
+      );
+      throw const LocalStorageWriteException(
+        'synthetic crash after Stage II _switchKey deletion before promote',
+      );
+    }
     return super.commitCloudSettingsSnapshot(
       account,
       expected,
@@ -5841,6 +6221,19 @@ class _FailAfterStageIRepo extends LocalAssignmentRepository {
       didCommit: didCommit,
       promoteStagedPinReconcile: promoteStagedPinReconcile,
     );
+  }
+}
+
+class _FailStage7Repo extends LocalAssignmentRepository {
+  _FailStage7Repo([
+    BackgroundReminderGateway native = const BackgroundReminderGateway(),
+  ]) : super(backgroundReminderGateway: native);
+  bool stage7Failed = false;
+
+  @override
+  Future<bool> loadAllowUrgentNightBreakthrough(String account) async {
+    stage7Failed = true;
+    throw StateError('synthetic stage 7 reminder settings read failure');
   }
 }
 

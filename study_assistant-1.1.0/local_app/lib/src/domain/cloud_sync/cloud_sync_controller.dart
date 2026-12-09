@@ -1073,19 +1073,12 @@ class CloudSyncController extends ChangeNotifier {
       }
       final deletions = metadata!.tombstones.keys.toSet();
       final currentNotebook = _hooks.readNotebook?.call() ?? StudyNotebook();
-      final t1HiddenPinAliases = <String>{
-        ...?rollbackBaseline?.hiddenIds,
-        if (rollbackBaseline != null && rollbackBaseline.hiddenIds.isNotEmpty)
-          for (final group in groups)
-            if (rollbackBaseline.hiddenIds.contains(group.primary.id) ||
-                group.sources.any(
-                  (source) => rollbackBaseline.hiddenIds.contains(source.id),
-                )) ...<String>[
-              ...AssignmentPersonalStateCoordinator.pinAliases(group.primary),
-              for (final source in group.sources)
-                ...AssignmentPersonalStateCoordinator.pinAliases(source),
-            ],
-      };
+      final t1HiddenPinAliases = rollbackBaseline == null
+          ? const <String>{}
+          : AssignmentPersonalStateCoordinator.rollbackHiddenPinAliases(
+              localRecordGroups: groups,
+              baselineHiddenIds: rollbackBaseline.hiddenIds,
+            );
       Set<String> unhideKeysFor(Set<String> protectedCloudPinKeys) =>
           rollbackBaseline == null
           ? const <String>{}
@@ -1156,7 +1149,7 @@ class CloudSyncController extends ChangeNotifier {
         },
         beforePush: () => _checkCloudPush(account, canCommit),
         ownsSession: ownsSession,
-        beforeCommit: (protectedCloudPinKeys) async {
+        beforeCommit: (protectedCloudPinKeys, expectedCommitDigest) async {
           if (rollbackBaseline == null) return;
           final roundUnhide = unhideKeysFor(protectedCloudPinKeys);
           final roundAwaiting = <String>{
@@ -1174,6 +1167,7 @@ class CloudSyncController extends ChangeNotifier {
             gen: existingPinIntent?.gen ?? 1,
             stagedUnhidePinKeys: roundUnhide,
             stagedAwaitingObservationPinKeys: roundAwaiting,
+            stagedCommitDigest: expectedCommitDigest,
           );
           await accountSessionRepository.savePendingPinReconcileIntent(
             account,

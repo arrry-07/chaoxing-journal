@@ -761,31 +761,45 @@ class JournalControllers implements JournalScopeData {
     });
     await stage('课程通知', personalController.restoreCourseNoticesStage);
     await stage('章节进度', personalController.restoreCourseChaptersStage);
+    final journalRevisionBefore =
+        accountSessionRepository.accountReloadRecoveryRevision;
     final journalRead = await requiredStage('作业记录', () async {
       await syncController.restoreJournalStage(updateDependents: false);
     });
+    if (accountSessionRepository.accountReloadRecoveryRevision !=
+        journalRevisionBefore) {
+      sessionController.setJournalRestoreFailed(true);
+    }
     await stage('作业变化', syncController.restoreAssignmentChangesStage);
     await stage(
       '时间变更确认状态',
       personalController.restoreAcknowledgedDeadlineChangesStage,
     );
     await sessionController.purgeLegacyHistoricalSweepKeysIfAuthenticated();
-    if (pendingPublication == null &&
-        journalRead &&
+    final dataHealthy =
         allCriticalRead &&
+        !sessionController.journalRestoreFailed &&
+        (afterBackupImport ||
+            !accountSessionRepository.accountReloadDataNeedsRecovery);
+    var backgroundControlsReconciled = false;
+    if (pendingPublication == null &&
+        dataHealthy &&
+        journalRead &&
         !sessionController.journalRestoreFailed) {
-      await reminderController.afterAssignmentsChanged(
-        updateAssignmentReminders:
-            reminderSettingsRead && backgroundSettingsRead,
+      final updateAssignmentReminders =
+          reminderSettingsRead && backgroundSettingsRead;
+      final completed = await reminderController.afterAssignmentsChanged(
+        updateAssignmentReminders: updateAssignmentReminders,
         updateSummary: reminderSettingsRead,
         updateManual: notebookRead,
         updateWidget: true,
       );
+      backgroundControlsReconciled =
+          completed &&
+          updateAssignmentReminders &&
+          !reminderController.notificationPrivacyPending &&
+          sessionController.isAuthenticated;
     }
-    final dataHealthy =
-        allCriticalRead &&
-        (afterBackupImport ||
-            !accountSessionRepository.accountReloadDataNeedsRecovery);
     return AccountRestoreOutcome(
       allCriticalRead: allCriticalRead,
       reminderSettingsRead: reminderSettingsRead,
@@ -793,6 +807,7 @@ class JournalControllers implements JournalScopeData {
       notebookRead: notebookRead,
       journalRead: journalRead,
       dataHealthy: dataHealthy,
+      backgroundControlsReconciled: backgroundControlsReconciled,
     );
   }
 
@@ -1037,14 +1052,19 @@ class JournalControllers implements JournalScopeData {
       final auth = sessionController.isAuthenticated;
       if (!fenced &&
           (!auth ||
-              (outcome.allCriticalRead && outcome.backgroundSettingsRead))) {
+              (!outcome.backgroundControlsReconciled &&
+                  outcome.dataHealthy &&
+                  outcome.allCriticalRead &&
+                  outcome.backgroundSettingsRead &&
+                  outcome.reminderSettingsRead))) {
         await reminderController.reconcileBackgroundControls();
       }
-      if (auth && !fenced && outcome.allCriticalRead) {
+      if (auth && !fenced && outcome.dataHealthy && outcome.allCriticalRead) {
         await syncController.syncLaunchVersionMarker();
       }
       if (auth &&
           !fenced &&
+          outcome.dataHealthy &&
           outcome.allCriticalRead &&
           outcome.reminderSettingsRead &&
           outcome.notebookRead &&
@@ -1077,13 +1097,18 @@ class JournalControllers implements JournalScopeData {
     afterLoginCommittedWithOutcome: (outcome, fenced) async {
       if (fenced) return;
       syncController.setPendingVersionUpgradeRefresh(false);
-      if (outcome.allCriticalRead) {
+      if (outcome.dataHealthy && outcome.allCriticalRead) {
         await syncController.markCurrentAppVersionLaunched();
       }
-      if (outcome.allCriticalRead && outcome.backgroundSettingsRead) {
+      if (!outcome.backgroundControlsReconciled &&
+          outcome.dataHealthy &&
+          outcome.allCriticalRead &&
+          outcome.backgroundSettingsRead &&
+          outcome.reminderSettingsRead) {
         await reminderController.reconcileBackgroundControls();
       }
-      if (outcome.allCriticalRead &&
+      if (outcome.dataHealthy &&
+          outcome.allCriticalRead &&
           outcome.reminderSettingsRead &&
           outcome.notebookRead &&
           outcome.journalRead &&

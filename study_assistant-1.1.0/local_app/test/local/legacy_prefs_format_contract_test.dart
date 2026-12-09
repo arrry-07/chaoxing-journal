@@ -2346,7 +2346,7 @@ void main() {
             },
           });
 
-          // Case 1a: Final _switchKey removal fails once -> rollback restores A AND pendingSanitizeGen=1.
+          // Case 1a: Final _switchKey removal fails once -> forward W5 checkpoint stays fenced in S3 (never rolls back over sanitizedGen).
           final f1 = await LegacyPrefsContractFixture.create(<String, Object>{
             'journal_account_owner': hashA,
             'journal_account_archive_$hashA': formalA,
@@ -2365,18 +2365,12 @@ void main() {
             f1.repository.activateAccount('B', previousAccount: 'A'),
             throwsA(isA<LocalStorageWriteException>()),
           );
-          expect(await f1.readRawString('journal_account_owner'), hashA);
-          final rolledBackState =
-              jsonDecode(
-                    (await f1.readRawString(
-                      'journal_account_switch_recovery_state_v1',
-                    ))!,
-                  )
-                  as Map<String, dynamic>;
-          final bEntryAfterRollback =
-              (rolledBackState['accounts'] as Map)[hashB] as Map;
-          expect(bEntryAfterRollback['pendingSanitizeGen'], 1);
-          expect(bEntryAfterRollback['sanitizedGen'], isNull);
+          expect(await f1.containsRaw('journal_account_switch'), isTrue);
+          expect(await f1.repository.checkActiveScopeFence(), isTrue);
+          expect(
+            await f1.readRawString('journal_account_archive_$hashA'),
+            contains('only-A'),
+          );
 
           // Retry A->B now succeeds and runs one-time T1 sanitize (dirty={}, outbox removed).
           await f1.repository.activateAccount('B', previousAccount: 'A');
@@ -2856,9 +2850,13 @@ void main() {
               ),
             ),
           );
-          // A remains intact & unfenced; B's 5th archive remains intact on disk.
-          expect(await fixture.readRawString('journal_account_owner'), hashA);
-          expect(await fixture.repository.checkActiveScopeFence(), isFalse);
+          // A's archive is preserved; active scope is cleared and fenced under blockedSlotOwner=B; B's 5th archive remains intact on disk.
+          expect(
+            await fixture.readRawString('journal_account_archive_$hashA'),
+            contains('clean-A'),
+          );
+          expect(await fixture.readRawString('journal_account_owner'), isNull);
+          expect(await fixture.repository.checkActiveScopeFence(), isTrue);
           expect(
             await fixture.readRawString('journal_account_archive_$hashB'),
             contains('b-5th-unstamped'),
@@ -2960,6 +2958,378 @@ void main() {
                   .cast<String>();
           expect(histAfter, hasLength(3));
           expect(histAfter.last, contains('new-4th'));
+        },
+      );
+
+      test(
+        'R2-01 (P0-01): sanitize-consuming switch forward-commits atomically so post-delete negative receipt + reload failure never loses pendingSanitizeGen',
+        () async {
+          final hashA = AccountIdentity.hash('A');
+          final hashB = AccountIdentity.hash('B');
+          final oldWriterSeed = '1' * 64;
+          final manualMetaT1 = jsonEncode(<String, Object?>{
+            ...CloudSyncMetadata(
+              enabled: true,
+              vaultId: 'b' * 64,
+              localWriterSeed: oldWriterSeed,
+              dirtyEntryIds: const <String>{'old-delete'},
+              tombstones: <String, DateTime>{
+                'old-delete': DateTime.utc(2026, 12, 1, 8),
+              },
+              itemVersions: <String, CloudSyncItemState>{
+                'old-delete': CloudSyncItemState(
+                  version: 4,
+                  payloadHash: 'a' * 64,
+                  deleted: false,
+                ),
+              },
+            ).toJson(),
+            'alternateKey': false,
+          });
+          final settingsMetaT1 = jsonEncode(<String, Object?>{
+            'binding': 'b' * 64,
+            'cursor': 4,
+            'outbox': <String, Object?>{'id': 'stale-outbox'},
+          });
+          final formalA = archiveJson(hashA, <String, Object?>{
+            'notebook_v1': notebookWith('only-A').encode(),
+          });
+          final formalB = archiveJson(hashB, <String, Object?>{
+            'notebook_v1': notebookWith('only-B').encode(),
+            'cloud_sync_meta_v1': manualMetaT1,
+            'cloud_sync_settings_meta_v1': settingsMetaT1,
+          });
+          final pendingState = jsonEncode(<String, Object?>{
+            'version': 1,
+            'nextGen': 7,
+            'activeScopeProvenanceOwner': hashA,
+            'pendingOwner': null,
+            'pendingGen': null,
+            'settledOwner': hashB,
+            'settledGen': 7,
+            'settledLegacyMarkerOwner': null,
+            'rawBackupPendingOwners': const <String>[],
+            'accounts': <String, Object?>{
+              hashB: <String, Object?>{
+                'requiresRecoveryAck': false,
+                'pendingSanitizeGen': 7,
+              },
+            },
+          });
+
+          final fixture =
+              await LegacyPrefsContractFixture.create(<String, Object>{
+                'journal_account_owner': hashA,
+                'journal_account_archive_$hashA': formalA,
+                'journal_account_archive_$hashB': formalB,
+                'notebook_v1': notebookWith('only-A').encode(),
+                'journal_account_switch_recovery_state_v1': pendingState,
+              });
+          addTearDown(fixture.dispose);
+
+          // Exact R2-01 adversarial sequence: physical removal of _switchKey
+          // succeeds on disk, throws negative receipt, reload() also fails, and
+          // any subsequent attempt to rewrite _recoveryStateKey crashes.
+          fixture.store.armPhysicalInterrupt(
+            unprefixedKey: 'journal_account_switch',
+            op: 'remove',
+            occurrence: 1,
+            afterCommit: true,
+            failNextReload: true,
+            onTriggered: () {
+              fixture.store.armPhysicalInterrupt(
+                unprefixedKey: 'journal_account_switch_recovery_state_v1',
+                op: 'set',
+                occurrence: 1,
+                afterCommit: false,
+              );
+            },
+          );
+          await expectLater(
+            fixture.repository.activateAccount('B', previousAccount: 'A'),
+            throwsA(isA<LocalStorageWriteException>()),
+          );
+          fixture.store.clearPhysicalInterrupt();
+
+          // Cold reopen and login B -> MUST still have sanitized B (dirty={}, outbox removed, rotated seed) and A's archive preserved!
+          await fixture.reopenRepository();
+          await fixture.repository.activateAccount('B', previousAccount: 'A');
+          final manualAfter =
+              jsonDecode((await fixture.readRawString('cloud_sync_meta_v1'))!)
+                  as Map;
+          final settingsAfter =
+              jsonDecode(
+                    (await fixture.readRawString(
+                      'cloud_sync_settings_meta_v1',
+                    ))!,
+                  )
+                  as Map;
+          expect(manualAfter['dirtyEntryIds'], isEmpty);
+          expect(manualAfter['tombstones'], isEmpty);
+          expect(manualAfter['localWriterSeed'], isNot(oldWriterSeed));
+          expect(settingsAfter.containsKey('outbox'), isFalse);
+          expect(
+            await fixture.readRawString('journal_account_archive_$hashA'),
+            contains('only-A'),
+          );
+          // Clean sanitize switch must NOT falsely force requiresRecoveryAck onto A or B.
+          expect(fixture.repository.syncCheckpointNeedsRecovery, isFalse);
+        },
+      );
+
+      test(
+        'R2-02 (P0-02): protects sole archive when owner is null with previousAccount=A AND when cold-starting empty unstamped active scope with non-empty archive_A',
+        () async {
+          final hashA = AccountIdentity.hash('A');
+          final soleTodo = notebookWith('sole-A-todo').encode();
+
+          // Counterexample 02-a: owner=null, active scope empty, sole unstamped archive_A, previousAccount='A', switch -> 'B'.
+          final fA = await LegacyPrefsContractFixture.create(<String, Object>{
+            'journal_account_archive_$hashA': archiveJson(
+              hashA,
+              <String, Object?>{'notebook_v1': soleTodo},
+              trusted: false,
+            ),
+          });
+          addTearDown(fA.dispose);
+          await fA.repository.activateAccount('B', previousAccount: 'A');
+          expect(
+            await fA.readRawString('journal_account_archive_$hashA'),
+            contains('sole-A-todo'),
+          );
+          await fA.repository.activateAccount('A', previousAccount: 'B');
+          expect(
+            await fA.readRawString('journal_account_unverified_active_$hashA'),
+            contains('sole-A-todo'),
+          );
+
+          // Counterexample 02-b: owner=hashA, active scope empty, activeScopeProvenanceOwner=null, trusted archive_A holds sole-A-todo.
+          // Step 1: cold-start A -> Step 2: switch to B -> sole-A-todo MUST survive!
+          final fB = await LegacyPrefsContractFixture.create(<String, Object>{
+            'journal_account_owner': hashA,
+            'journal_account_archive_$hashA': archiveJson(
+              hashA,
+              <String, Object?>{'notebook_v1': soleTodo},
+              trusted: true,
+            ),
+          });
+          addTearDown(fB.dispose);
+          await fB.repository.activateAccount('A', previousAccount: 'A');
+          expect(
+            (await fB.repository.loadNotebook()).entries.single.id,
+            'sole-A-todo',
+          );
+          await fB.repository.activateAccount('B', previousAccount: 'A');
+          expect(
+            await fB.readRawString('journal_account_archive_$hashA'),
+            contains('sole-A-todo'),
+          );
+        },
+      );
+
+      test(
+        'R2-03 & R2-New-P0: non-Map corrupted archive_B and >4 MiB unstamped archive_B preserve sole originals across rejection AND subsequent Policy 2A logout',
+        () async {
+          final hashA = AccountIdentity.hash('A');
+          final hashB = AccountIdentity.hash('B');
+          final cleanStateA = jsonEncode(<String, Object?>{
+            'version': 1,
+            'nextGen': 0,
+            'activeScopeProvenanceOwner': hashA,
+            'pendingOwner': null,
+            'pendingGen': null,
+            'settledOwner': null,
+            'settledGen': null,
+            'settledLegacyMarkerOwner': null,
+            'rawBackupPendingOwners': const <String>[],
+            'accounts': const <String, Object?>{},
+          });
+
+          // Case 03: corrupted values=["only-B"] rejected -> subsequent A logout MUST preserve archive_B!
+          final corruptedB = jsonEncode(<String, Object?>{
+            'owner': hashB,
+            'values': <String>['only-B'],
+          });
+          final f03 = await LegacyPrefsContractFixture.create(<String, Object>{
+            'journal_account_owner': hashA,
+            'notebook_v1': notebookWith('only-A').encode(),
+            'journal_account_switch_recovery_state_v1': cleanStateA,
+            'journal_account_archive_$hashB': corruptedB,
+          });
+          addTearDown(f03.dispose);
+          await expectLater(
+            f03.repository.activateAccount('B', previousAccount: 'A'),
+            throwsStateError,
+          );
+          await f03.repository.clearOnLogout();
+          expect(
+            await f03.readRawString('journal_account_archive_$hashB'),
+            corruptedB,
+          );
+          expect(await f03.readRawString('journal_account_owner'), isNull);
+
+          // Case New-P0: >4 MiB unstamped archive_B throws LocalStorageWriteException, enters S2 fence, AND subsequent logout preserves archive_B!
+          final oversizedUnstampedB = archiveJson(hashB, <String, Object?>{
+            'chaoxing_journal_v2': 'z' * (4 * 1024 * 1024 + 512),
+          }, trusted: false);
+          final fBig = await LegacyPrefsContractFixture.create(<String, Object>{
+            'journal_account_owner': hashA,
+            'notebook_v1': notebookWith('only-A').encode(),
+            'journal_account_switch_recovery_state_v1': cleanStateA,
+            'journal_account_archive_$hashB': oversizedUnstampedB,
+          });
+          addTearDown(fBig.dispose);
+          await expectLater(
+            fBig.repository.activateAccount('B', previousAccount: 'A'),
+            throwsA(isA<LocalStorageWriteException>()),
+          );
+          expect(await fBig.repository.checkActiveScopeFence(), isTrue);
+          await fBig.repository.clearOnLogout();
+          expect(
+            await fBig.readRawString('journal_account_archive_$hashB'),
+            oversizedUnstampedB,
+          );
+          expect(
+            await fBig.readRawString('journal_account_archive_$hashA'),
+            contains('only-A'),
+          );
+        },
+      );
+
+      test(
+        'R2-08-repo (P1-08): partial crash leaving owner=A + blockedSlotOwner=B fences unscoped reads immediately and exposes B recovery slots on B cold-start',
+        () async {
+          final hashA = AccountIdentity.hash('A');
+          final hashB = AccountIdentity.hash('B');
+          String unverifiedB(String id) => archiveJson(hashB, <String, Object?>{
+            'notebook_v1': notebookWith(id).encode(),
+          }, trusted: false);
+          final fixture = await LegacyPrefsContractFixture.create(
+            <String, Object>{
+              'journal_account_owner': hashA,
+              'notebook_v1': notebookWith('clean-A').encode(),
+              'journal_account_archive_$hashA': archiveJson(
+                hashA,
+                <String, Object?>{
+                  'notebook_v1': notebookWith('clean-A').encode(),
+                },
+              ),
+              'journal_account_switch_recovery_state_v1':
+                  jsonEncode(<String, Object?>{
+                    'version': 1,
+                    'nextGen': 0,
+                    'activeScopeProvenanceOwner': hashA,
+                    'blockedSlotOwner': hashB,
+                    'pendingOwner': null,
+                    'pendingGen': null,
+                    'settledOwner': null,
+                    'settledGen': null,
+                    'settledLegacyMarkerOwner': null,
+                    'rawBackupPendingOwners': const <String>[],
+                    'accounts': const <String, Object?>{},
+                  }),
+              'journal_account_archive_$hashB': unverifiedB('b-5th-unstamped'),
+              'journal_account_unverified_active_$hashB': unverifiedB('b0'),
+              'journal_account_unverified_history_$hashB': jsonEncode(<String>[
+                unverifiedB('b1'),
+                unverifiedB('b2'),
+                unverifiedB('b3'),
+              ]),
+            },
+          );
+          addTearDown(fixture.dispose);
+
+          // Even before activateAccount('B'), blockedSlotOwner=B MUST fence unscoped reads of A's active scope!
+          expect(await fixture.repository.checkActiveScopeFence(), isTrue);
+          await expectLater(
+            fixture.repository.loadNotebook(),
+            throwsStateError,
+          );
+
+          // B cold-start throws QuarantineSlotFullException(B) while clearing A's active scope and exposing B's recovery button & copies!
+          await expectLater(
+            fixture.repository.activateAccount('B', previousAccount: 'B'),
+            throwsA(
+              isA<QuarantineSlotFullException>().having(
+                (e) => e.blockedOwnerHash,
+                'blockedOwnerHash',
+                hashB,
+              ),
+            ),
+          );
+          expect(await fixture.repository.checkActiveScopeFence(), isTrue);
+          expect(fixture.repository.hasUnverifiedCheckpointCopy('B'), isTrue);
+          expect(fixture.repository.syncCheckpointNeedsRecovery, isTrue);
+          await expectLater(
+            fixture.repository.loadNotebook(),
+            throwsStateError,
+          );
+        },
+      );
+
+      test(
+        'R2-P2-2 (P2-2): dismissing sole visible slot-0 when raw history holds duplicate [H1] removes historyKey too so H1 never resurrects',
+        () async {
+          final hashA = AccountIdentity.hash('A');
+          final h1 = archiveJson(hashA, <String, Object?>{
+            'notebook_v1': notebookWith('dup-h1').encode(),
+          }, trusted: false);
+          final fixture = await LegacyPrefsContractFixture.create(
+            <String, Object>{
+              'journal_account_owner': hashA,
+              'journal_account_archive_$hashA': archiveJson(
+                hashA,
+                <String, Object?>{
+                  'notebook_v1': notebookWith('only-A').encode(),
+                },
+              ),
+              'journal_account_unverified_active_$hashA': h1,
+              'journal_account_unverified_history_$hashA': jsonEncode(<String>[
+                h1,
+              ]),
+            },
+          );
+          addTearDown(fixture.dispose);
+
+          final bundle = (await fixture.repository.readCheckpointRecoveryCopies(
+            'A',
+            canCommit: () async => true,
+          ))!;
+          expect(
+            bundle.copies.where(
+              (c) => c.source == CheckpointRecoverySource.unverifiedActive,
+            ),
+            hasLength(1),
+          );
+          expect(
+            await fixture.repository.dismissUnverifiedRecoveryCopy(
+              'A',
+              slot: 0,
+              bundleFingerprint: bundle.fingerprint,
+              canCommit: () async => true,
+            ),
+            isTrue,
+          );
+          expect(
+            await fixture.containsRaw(
+              'journal_account_unverified_active_$hashA',
+            ),
+            isFalse,
+          );
+          expect(
+            await fixture.containsRaw(
+              'journal_account_unverified_history_$hashA',
+            ),
+            isFalse,
+          );
+          expect(fixture.repository.hasUnverifiedCheckpointCopy('A'), isFalse);
+          expect(
+            await fixture.repository.readCheckpointRecoveryCopies(
+              'A',
+              canCommit: () async => true,
+            ),
+            isNull,
+          );
         },
       );
     });

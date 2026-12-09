@@ -74,6 +74,7 @@ class ContractSharedPreferencesStore extends InMemorySharedPreferencesStore {
   int _physicalInterruptOccurrence = 1;
   bool _physicalInterruptAfterCommit = false;
   bool _physicalInterruptFailNextReload = false;
+  void Function()? _onAfterPhysicalInterrupt;
   int _physicalInterruptSeen = 0;
   Map<String, Object>? _capturedPhysicalInterruptImage;
 
@@ -83,12 +84,14 @@ class ContractSharedPreferencesStore extends InMemorySharedPreferencesStore {
     int occurrence = 1,
     bool afterCommit = false,
     bool failNextReload = false,
+    void Function()? onTriggered,
   }) {
     _physicalInterruptKey = '$_prefsPrefix$unprefixedKey';
     _physicalInterruptOp = op;
     _physicalInterruptOccurrence = occurrence;
     _physicalInterruptAfterCommit = afterCommit;
     _physicalInterruptFailNextReload = failNextReload;
+    _onAfterPhysicalInterrupt = onTriggered;
     _physicalInterruptSeen = 0;
     _capturedPhysicalInterruptImage = null;
   }
@@ -99,6 +102,7 @@ class ContractSharedPreferencesStore extends InMemorySharedPreferencesStore {
     _physicalInterruptOccurrence = 1;
     _physicalInterruptAfterCommit = false;
     _physicalInterruptFailNextReload = false;
+    _onAfterPhysicalInterrupt = null;
     _physicalInterruptSeen = 0;
     _capturedPhysicalInterruptImage = null;
   }
@@ -226,8 +230,10 @@ class ContractSharedPreferencesStore extends InMemorySharedPreferencesStore {
       if (_physicalInterruptSeen == _physicalInterruptOccurrence) {
         final afterCommit = _physicalInterruptAfterCommit;
         final failReload = _physicalInterruptFailNextReload;
+        final hook = _onAfterPhysicalInterrupt;
         _physicalInterruptKey = null;
         _physicalInterruptOp = null;
+        _onAfterPhysicalInterrupt = null;
         if (afterCommit) {
           await super.setValue(
             valueType,
@@ -237,6 +243,7 @@ class ContractSharedPreferencesStore extends InMemorySharedPreferencesStore {
         }
         _capturedPhysicalInterruptImage = await snapshotAllPrefixed();
         if (failReload) _failNextGetAllCount = 1;
+        hook?.call();
         throw PlatformException(
           code: afterCommit
               ? 'synthetic_physical_interrupt_after'
@@ -332,13 +339,16 @@ class ContractSharedPreferencesStore extends InMemorySharedPreferencesStore {
       if (_physicalInterruptSeen == _physicalInterruptOccurrence) {
         final afterCommit = _physicalInterruptAfterCommit;
         final failReload = _physicalInterruptFailNextReload;
+        final hook = _onAfterPhysicalInterrupt;
         _physicalInterruptKey = null;
         _physicalInterruptOp = null;
+        _onAfterPhysicalInterrupt = null;
         if (afterCommit) {
           await super.remove(key);
         }
         _capturedPhysicalInterruptImage = await snapshotAllPrefixed();
         if (failReload) _failNextGetAllCount = 1;
+        hook?.call();
         throw PlatformException(
           code: afterCommit
               ? 'synthetic_physical_interrupt_after'

@@ -114,7 +114,11 @@ class SettingsCloudSyncEngine {
       Set<String>,
     )?
     prunePinsWithProtected,
-    Future<void> Function(Set<String> protectedCloudPinKeys)? beforeCommit,
+    Future<void> Function(
+      Set<String> protectedCloudPinKeys,
+      String expectedCommitDigest,
+    )?
+    beforeCommit,
     Map<String, Set<String>> courseworkAliases = const {},
     void Function(({int cloudDropped, int localUnabsorbed}))? onCourseworkLimit,
     void Function(int count)? onConflictingCourseworkAliases,
@@ -578,11 +582,18 @@ class SettingsCloudSyncEngine {
           }
         }
         await _check(canCommit);
+        final nextMetadataRaw = next.encode();
         if (beforeCommit != null && rollbackBaseline != null) {
-          await beforeCommit(protectedCloudPinKeys);
+          final expectedCommitDigest =
+              PendingPinReconcileIntent.computeSettingsCommitDigest(
+                pinsRaw: nextPins.encode(),
+                coursesRaw: nextCourses.encode(),
+                settingsMetaRaw: nextMetadataRaw,
+              );
+          await beforeCommit(protectedCloudPinKeys, expectedCommitDigest);
           await _check(canCommit);
         }
-        if (!await commit(nextPins, nextCourses, changes, next.encode())) {
+        if (!await commit(nextPins, nextCourses, changes, nextMetadataRaw)) {
           continue;
         }
         if (onConflictingCourseworkAliases != null) {
@@ -1229,14 +1240,28 @@ class SettingsCloudSyncEngine {
     final currentLocalOrder = lList.where(localT1Common.contains).toList();
     final localReordered = !sameOrder(t1LocalOrder, currentLocalOrder);
 
+    final retainedUnpushedT1Keys = !cloudAdvanced
+        ? <String>{
+            for (final key in lList)
+              if (t1Set.contains(key) &&
+                  !rSet.contains(key) &&
+                  !aSet.contains(key))
+                key,
+          }
+        : const <String>{};
+
     final ordered = <String>[];
     final seen = <String>{};
-    if (!cloudReordered && localReordered) {
-      // Honor user's post-recovery ordering for kept local keys first, then
+    if (!cloudReordered &&
+        (localReordered ||
+            (!cloudAdvanced && retainedUnpushedT1Keys.isNotEmpty))) {
+      // Honor user's post-recovery ordering for kept local keys (including
+      // unpushed T1 local additions when cloud has not advanced) first, then
       // append remaining protected cloud keys in cloud order.
       for (final key in lList) {
         if ((protectedCloudKeys.contains(key) ||
-                userPinnedAfterRecovery.contains(key)) &&
+                userPinnedAfterRecovery.contains(key) ||
+                retainedUnpushedT1Keys.contains(key)) &&
             seen.add(key)) {
           ordered.add(key);
         }
@@ -1259,14 +1284,9 @@ class SettingsCloudSyncEngine {
           ordered.add(key);
         }
       }
-    }
-    // 3. Keep unpushed T1 local additions only if cloud version never advanced.
-    if (!cloudAdvanced) {
+      // 3. Keep unpushed T1 local additions only if cloud version never advanced.
       for (final key in lList) {
-        if (t1Set.contains(key) &&
-            !rSet.contains(key) &&
-            !aSet.contains(key) &&
-            seen.add(key)) {
+        if (retainedUnpushedT1Keys.contains(key) && seen.add(key)) {
           ordered.add(key);
         }
       }
