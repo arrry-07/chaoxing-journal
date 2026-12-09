@@ -105,8 +105,20 @@ class SettingsCloudSyncEngine {
     )
     commit,
     CloudSettingsPull? recoveryPull,
+    SettingsRollbackBaseline? rollbackBaseline,
     PinnedAssignments Function(PinnedAssignments, LocalCourseworkState)?
     prunePins,
+    PinnedAssignments Function(
+      PinnedAssignments,
+      LocalCourseworkState,
+      Set<String>,
+    )?
+    prunePinsWithProtected,
+    Future<void> Function(
+      Set<String> protectedCloudPinKeys,
+      String expectedCommitDigest,
+    )?
+    beforeCommit,
     Map<String, Set<String>> courseworkAliases = const {},
     void Function(({int cloudDropped, int localUnabsorbed}))? onCourseworkLimit,
     void Function(int count)? onConflictingCourseworkAliases,
@@ -176,6 +188,15 @@ class SettingsCloudSyncEngine {
         for (final item in courses.entries.entries)
           keys.courseEntryId(item.key): _courseValue(item.key, item.value),
       };
+      final t1Pins = _decodeBaselinePins(rollbackBaseline?.pinsRaw);
+      final t1CourseById = _decodeBaselineCourses(
+        keys,
+        rollbackBaseline?.coursesRaw,
+      );
+      final t1WorkById = _decodeBaselineWork(
+        keys,
+        rollbackBaseline?.courseworkRaw,
+      );
       for (var round = 0; round < 3; round++) {
         final pulled =
             recoveryPull ?? await _pull(keys, cursor, canCommit, known: remote);
@@ -243,6 +264,7 @@ class SettingsCloudSyncEngine {
 
         final desired = <String, Object>{};
         final edits = <String, _Edit>{};
+        var protectedCloudPinKeys = <String>{};
         for (final id in {
           _pinsId,
           ...local.keys,
@@ -275,14 +297,46 @@ class SettingsCloudSyncEngine {
                   physical,
                   aliasToCanonical,
                 );
-          var next = identity is _Work && !localWork.containsKey(id)
-              ? cloud?.value ?? empty
-              : _merge(
-                  ancestor?.value ?? empty,
-                  localValue,
-                  cloud?.value ?? empty,
-                  aliasToCanonical,
-                );
+          Object next;
+          if (rollbackBaseline != null) {
+            final cloudAdvanced =
+                cloud != null && cloud.version > (ancestor?.version ?? 0);
+            if (id == _pinsId) {
+              final mergedPinsResult = _mergePinsWithRollbackBaseline(
+                base: (ancestor?.value ?? empty) as PinnedAssignments,
+                t1Baseline: t1Pins,
+                local: localValue as PinnedAssignments,
+                remote: (cloud?.value ?? empty) as PinnedAssignments,
+                aliases: aliasToCanonical,
+                cloudAdvanced: cloudAdvanced,
+              );
+              next = mergedPinsResult.merged;
+              protectedCloudPinKeys = mergedPinsResult.protectedCloudKeys;
+            } else {
+              next = _mergeWithRollbackBaseline(
+                base: ancestor?.value ?? empty,
+                t1Baseline: identity is _Course
+                    ? (t1CourseById[id] ?? empty)
+                    : (t1WorkById[id] ?? empty),
+                local: localValue,
+                remote: cloud?.value ?? empty,
+                cloudAdvanced: cloudAdvanced,
+                hasLocalWork:
+                    identity is! _Work ||
+                    localWork.containsKey(id) ||
+                    t1WorkById.containsKey(id),
+              );
+            }
+          } else {
+            next = identity is _Work && !localWork.containsKey(id)
+                ? cloud?.value ?? empty
+                : _merge(
+                    ancestor?.value ?? empty,
+                    localValue,
+                    cloud?.value ?? empty,
+                    aliasToCanonical,
+                  );
+          }
           if (metadata.superseded[id] case final attempted?
               when attempted.source != physical &&
                   (identity is! _Work || localWork.containsKey(id))) {
@@ -410,7 +464,13 @@ class SettingsCloudSyncEngine {
         );
         final mergedPins = desired[_pinsId]! as PinnedAssignments;
         final nextPins =
-            prunePins?.call(mergedPins, projectedWork) ?? mergedPins;
+            prunePinsWithProtected?.call(
+              mergedPins,
+              projectedWork,
+              protectedCloudPinKeys,
+            ) ??
+            prunePins?.call(mergedPins, projectedWork) ??
+            mergedPins;
         if (nextPins.keys.length > _maxPins) throw _capacity;
         PinnedAssignments.fromJson(nextPins.toJson(), strict: true);
         final cloudPins = remote[_pinsId];
@@ -522,7 +582,22 @@ class SettingsCloudSyncEngine {
           }
         }
         await _check(canCommit);
-        if (!await commit(nextPins, nextCourses, changes, next.encode())) {
+        if (beforeCommit != null && rollbackBaseline != null) {
+          final prevSeq = int.tryParse(metadata.reconcileToken ?? '') ?? 0;
+          next.reconcileToken = '${prevSeq + 1}';
+        }
+        final nextMetadataRaw = next.encode();
+        if (beforeCommit != null && rollbackBaseline != null) {
+          final expectedCommitDigest =
+              PendingPinReconcileIntent.computeSettingsCommitDigest(
+                pinsRaw: nextPins.encode(),
+                coursesRaw: nextCourses.encode(),
+                settingsMetaRaw: nextMetadataRaw,
+              );
+          await beforeCommit(protectedCloudPinKeys, expectedCommitDigest);
+          await _check(canCommit);
+        }
+        if (!await commit(nextPins, nextCourses, changes, nextMetadataRaw)) {
           continue;
         }
         if (onConflictingCourseworkAliases != null) {
@@ -980,6 +1055,261 @@ class SettingsCloudSyncEngine {
   static T _choose<T>(T ancestor, T local, T remote) =>
       remote == ancestor ? local : remote;
 
+  static PinnedAssignments _decodeBaselinePins(String? raw) {
+    if (raw == null || raw.isEmpty) return const PinnedAssignments.empty();
+    try {
+      return PinnedAssignments.decode(raw);
+    } on FormatException {
+      return const PinnedAssignments.empty();
+    }
+  }
+
+  static Map<String, _Course> _decodeBaselineCourses(
+    CloudSyncKeyMaterial keys,
+    String? raw,
+  ) {
+    if (raw == null || raw.isEmpty) return const <String, _Course>{};
+    try {
+      final decoded = CourseTermPreferences.decode(raw);
+      return <String, _Course>{
+        for (final entry in decoded.entries.entries)
+          keys.courseEntryId(entry.key): _courseValue(entry.key, entry.value),
+      };
+    } on FormatException {
+      return const <String, _Course>{};
+    }
+  }
+
+  static Map<String, _Work> _decodeBaselineWork(
+    CloudSyncKeyMaterial keys,
+    String? raw,
+  ) {
+    if (raw == null || raw.isEmpty) return const <String, _Work>{};
+    try {
+      final decoded = LocalCourseworkState.decode(raw);
+      return <String, _Work>{
+        for (final entry in decoded.entries.entries)
+          if (LocalCourseworkState.isSyncedKey(entry.key))
+            keys.workEntryId(entry.key): _workValue(entry.key, entry.value),
+      };
+    } on FormatException {
+      return const <String, _Work>{};
+    }
+  }
+
+  static T _chooseWithRollbackBaseline<T>(
+    T ancestor,
+    T t1Value,
+    T local,
+    T remote, {
+    required bool cloudAdvanced,
+  }) {
+    if (local != t1Value) return local;
+    if (cloudAdvanced) return remote;
+    return _choose(ancestor, local, remote);
+  }
+
+  static Object _mergeWithRollbackBaseline({
+    required Object base,
+    required Object t1Baseline,
+    required Object local,
+    required Object remote,
+    required bool cloudAdvanced,
+    required bool hasLocalWork,
+  }) {
+    if (local case final _Work work) {
+      if (!hasLocalWork) return remote;
+      final prior = base as _Work;
+      final t1 = t1Baseline as _Work;
+      final cloud = remote as _Work;
+      final effectiveCompleted = work.completed ?? prior.completed;
+      final t1Completed = t1.completed ?? prior.completed;
+      final effectiveDeadline = work.deadline ?? prior.deadline;
+      final t1Deadline = t1.deadline ?? prior.deadline;
+      return (
+        key: work.key,
+        completed: _chooseWithRollbackBaseline(
+          prior.completed,
+          t1Completed,
+          effectiveCompleted,
+          cloud.completed ?? (cloudAdvanced ? null : prior.completed),
+          cloudAdvanced: cloudAdvanced,
+        ),
+        deadline: _chooseWithRollbackBaseline(
+          prior.deadline,
+          t1Deadline,
+          effectiveDeadline,
+          cloud.deadline ?? (cloudAdvanced ? null : prior.deadline),
+          cloudAdvanced: cloudAdvanced,
+        ),
+      );
+    }
+    final a = (base as _Course).override;
+    final t1 = (t1Baseline as _Course).override;
+    final l = (local as _Course).override;
+    final r = (remote as _Course).override;
+    final leftCursor = l.dismissedRecallCursorUtc;
+    final rightCursor = r.dismissedRecallCursorUtc;
+    final DateTime? mergedCursor;
+    if (leftCursor != t1.dismissedRecallCursorUtc) {
+      mergedCursor = leftCursor != null && rightCursor != null
+          ? (leftCursor.isAfter(rightCursor) ? leftCursor : rightCursor)
+          : leftCursor;
+    } else if (cloudAdvanced) {
+      mergedCursor = rightCursor;
+    } else {
+      mergedCursor = leftCursor != null && rightCursor != null
+          ? (leftCursor.isAfter(rightCursor) ? leftCursor : rightCursor)
+          : _choose(a.dismissedRecallCursorUtc, leftCursor, rightCursor);
+    }
+    return _courseValue(
+      local.courseKey,
+      CourseTermOverride(
+        manualTermKey: _chooseWithRollbackBaseline(
+          a.manualTermKey,
+          t1.manualTermKey,
+          l.manualTermKey,
+          r.manualTermKey,
+          cloudAdvanced: cloudAdvanced,
+        ),
+        archiveMode: _chooseWithRollbackBaseline(
+          a.archiveMode,
+          t1.archiveMode,
+          l.archiveMode,
+          r.archiveMode,
+          cloudAdvanced: cloudAdvanced,
+        ),
+        blockMode: _chooseWithRollbackBaseline(
+          a.blockMode,
+          t1.blockMode,
+          l.blockMode,
+          r.blockMode,
+          cloudAdvanced: cloudAdvanced,
+        ),
+        dismissedRecallCursorUtc: mergedCursor,
+      ),
+    );
+  }
+
+  static ({PinnedAssignments merged, Set<String> protectedCloudKeys})
+  _mergePinsWithRollbackBaseline({
+    required PinnedAssignments base,
+    required PinnedAssignments t1Baseline,
+    required PinnedAssignments local,
+    required PinnedAssignments remote,
+    required Map<String, String> aliases,
+    required bool cloudAdvanced,
+  }) {
+    List<String> canonicalList(PinnedAssignments pins) {
+      final seen = <String>{};
+      return <String>[
+        for (final key in pins.keys)
+          if (seen.add(aliases[key] ?? key)) aliases[key] ?? key,
+      ];
+    }
+
+    final aList = canonicalList(base);
+    final aSet = aList.toSet();
+    final t1List = canonicalList(t1Baseline);
+    final t1Set = t1List.toSet();
+    final lList = canonicalList(local);
+    final lSet = lList.toSet();
+    final rList = canonicalList(remote);
+    final rSet = rList.toSet();
+
+    final userUnpinnedAfterRecovery = t1Set.difference(lSet);
+    final userPinnedAfterRecovery = lSet.difference(t1Set);
+    final protectedCloudKeys = <String>{
+      for (final key in rList)
+        if (!userUnpinnedAfterRecovery.contains(key)) key,
+    };
+
+    // P2-1: Preserve explicit post-recovery local pin reordering when cloud
+    // relative order did not change since base.
+    bool sameOrder(List<String> x, List<String> y) {
+      if (x.length != y.length) return false;
+      for (var i = 0; i < x.length; i++) {
+        if (x[i] != y[i]) return false;
+      }
+      return true;
+    }
+
+    final cloudBaseCommon = aSet.intersection(rSet);
+    final baseCloudOrder = aList.where(cloudBaseCommon.contains).toList();
+    final remoteCloudOrder = rList.where(cloudBaseCommon.contains).toList();
+    final cloudReordered = !sameOrder(baseCloudOrder, remoteCloudOrder);
+
+    final localT1Common = t1Set.intersection(lSet);
+    final t1LocalOrder = t1List.where(localT1Common.contains).toList();
+    final currentLocalOrder = lList.where(localT1Common.contains).toList();
+    final localReordered = !sameOrder(t1LocalOrder, currentLocalOrder);
+
+    final retainedUnpushedT1Keys = !cloudAdvanced
+        ? <String>{
+            for (final key in lList)
+              if (t1Set.contains(key) &&
+                  !rSet.contains(key) &&
+                  !aSet.contains(key))
+                key,
+          }
+        : const <String>{};
+
+    final ordered = <String>[];
+    final seen = <String>{};
+    if (!cloudReordered &&
+        (localReordered ||
+            (!cloudAdvanced && retainedUnpushedT1Keys.isNotEmpty))) {
+      // Honor user's post-recovery ordering for kept local keys (including
+      // unpushed T1 local additions when cloud has not advanced) first, then
+      // append remaining protected cloud keys in cloud order.
+      for (final key in lList) {
+        if ((protectedCloudKeys.contains(key) ||
+                userPinnedAfterRecovery.contains(key) ||
+                retainedUnpushedT1Keys.contains(key)) &&
+            seen.add(key)) {
+          ordered.add(key);
+        }
+      }
+      for (final key in rList) {
+        if (protectedCloudKeys.contains(key) && seen.add(key)) {
+          ordered.add(key);
+        }
+      }
+    } else {
+      // 1. Preserve all cloud pins not explicitly unpinned by the user after recovery.
+      for (final key in rList) {
+        if (protectedCloudKeys.contains(key) && seen.add(key)) {
+          ordered.add(key);
+        }
+      }
+      // 2. Preserve user's explicit post-recovery pin additions.
+      for (final key in lList) {
+        if (userPinnedAfterRecovery.contains(key) && seen.add(key)) {
+          ordered.add(key);
+        }
+      }
+      // 3. Keep unpushed T1 local additions only if cloud version never advanced.
+      for (final key in lList) {
+        if (retainedUnpushedT1Keys.contains(key) && seen.add(key)) {
+          ordered.add(key);
+        }
+      }
+    }
+    return (
+      merged: PinnedAssignments(
+        keys: ordered,
+        manuallyOrdered: _chooseWithRollbackBaseline(
+          base.manuallyOrdered,
+          t1Baseline.manuallyOrdered,
+          local.manuallyOrdered,
+          remote.manuallyOrdered,
+          cloudAdvanced: cloudAdvanced,
+        ),
+      ),
+      protectedCloudKeys: protectedCloudKeys,
+    );
+  }
+
   static PinnedAssignments _mergePins(
     PinnedAssignments base,
     PinnedAssignments local,
@@ -1051,6 +1381,10 @@ class SettingsCloudSyncEngine {
     if (decoded is! Map<String, Object?> || decoded['binding'] != binding) {
       metadata.hasTrustedLineage = false;
       return metadata;
+    }
+    final rawReconcileToken = decoded['reconcileToken'];
+    if (rawReconcileToken is String && rawReconcileToken.isNotEmpty) {
+      metadata.reconcileToken = rawReconcileToken;
     }
     _Record readRecord(String id, Object? raw) {
       final item = PersonalWorkspace.map(raw, {'version', 'payload'});
@@ -1226,6 +1560,7 @@ class _SettingsMetadata {
   final applied = <String, _Edit>{};
   final superseded = <String, _Edit>{};
   _Batch? outbox;
+  String? reconcileToken;
 
   String encode() {
     Map<String, Object?> record(_Record item) => {
@@ -1244,6 +1579,7 @@ class _SettingsMetadata {
       'binding': binding,
       'cursor': cursor,
       if (v2Pulled) 'v2Pulled': true,
+      if (reconcileToken != null) 'reconcileToken': reconcileToken,
       'ancestors': {
         for (final item in ancestors.entries) item.key: record(item.value),
       },

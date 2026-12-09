@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:study_assistant_mobile/src/local/local_assignment_repository.dart';
+import 'package:study_assistant_mobile/src/services/background_reminder_gateway.dart';
 import 'package:study_assistant_mobile/src/services/widget_snapshot_service.dart';
 import '../support/core_test_fakes.dart' as f;
 
@@ -48,6 +49,16 @@ class _BrokenRestoreRepo extends LocalAssignmentRepository {
     String? previousAccount,
   }) async {
     throw StateError('db unavailable');
+  }
+}
+
+class _BrokenNativeGateway extends BackgroundReminderGateway {
+  @override
+  Future<bool> isAvailable() async => true;
+
+  @override
+  Future<int> ensureActiveAccount(String accountHash) async {
+    throw StateError('native db unavailable');
   }
 }
 
@@ -593,14 +604,33 @@ void main() {
         isFalse,
       );
 
-      // 6. Failed restoreSession fail-closes widget cache without throwing.
+      // 6a. Local activateAccount failure preserves auth without wiping widget
+      // with an unauthenticated empty snapshot (v2.7.0 S2/fenced restore).
+      final fencedWidget = _Snapshot(clock: () => fixedNow);
+      final fencedStore = JournalTestHarness.createControllers(
+        repository: _BrokenRestoreRepo(),
+        sessionStore: f.Session(),
+        notificationService: f.Notifications(),
+        widgetSnapshotService: fencedWidget,
+        chaoxingClient: f.Client(),
+        clock: () => fixedNow,
+      );
+      addTearDown(fencedStore.dispose);
+      await fencedStore.restoreSession();
+      expect(fencedStore.session.isAuthenticated, isTrue);
+      expect(fencedStore.sessionController.journalRestoreFailed, isTrue);
+      expect(fencedWidget.saveCalls, 0);
+
+      // 6b. Native/identity restore failure fail-closes auth and widget cache
+      // without throwing.
       final brokenWidget = _Snapshot(clock: () => fixedNow);
       final brokenStore = JournalTestHarness.createControllers(
-        repository: _BrokenRestoreRepo(),
         sessionStore: f.Session(),
         notificationService: f.Notifications(),
         widgetSnapshotService: brokenWidget,
         chaoxingClient: f.Client(),
+        nativeReminderDeliveryEnabled: true,
+        backgroundReminderGateway: _BrokenNativeGateway(),
         clock: () => fixedNow,
       );
       addTearDown(brokenStore.dispose);

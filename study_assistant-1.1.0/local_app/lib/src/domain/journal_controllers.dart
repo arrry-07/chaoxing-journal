@@ -615,9 +615,55 @@ class JournalControllers implements JournalScopeData {
     syncController.resetAccountMemoryState();
   }
 
-  Future<bool> _restoreAccountData({
+  Future<void> _completePendingPinUnhideIntentIfAny(
+    SessionSnapshot session, {
+    required Future<bool> Function() canCommit,
+    bool refreshDependents = false,
+  }) async {
+    final account = session.account;
+    if (!session.authenticated || account == null || !await canCommit()) return;
+    if (await accountSessionRepository.checkActiveScopeFence()) return;
+    final intent = await accountSessionRepository.readPendingPinReconcileIntent(
+      account,
+    );
+    if (intent == null || intent.unhidePinKeys.isEmpty) return;
+    final hiddenAssignments = await syncController.courseworkRepository
+        .loadHiddenAssignments();
+    final targetIds = <String>{
+      for (final assignment in hiddenAssignments)
+        if (intent.unhidePinKeys.contains(assignment.id) ||
+            AssignmentPersonalStateCoordinator.pinAliases(
+              assignment,
+            ).any(intent.unhidePinKeys.contains))
+          assignment.id,
+    };
+    if (targetIds.isNotEmpty) {
+      await syncController.courseworkRepository.updateCompletionMany(
+        targetIds,
+        false,
+        canCommit: canCommit,
+      );
+    }
+    if (!await canCommit() || !sessionController.isSessionCurrent(session)) {
+      return;
+    }
+    await syncController.reloadJournal(updateDependents: false);
+    if (!await canCommit() || !sessionController.isSessionCurrent(session)) {
+      return;
+    }
+    await accountSessionRepository.clearPendingPinUnhideKeys(
+      account,
+      canCommit: canCommit,
+    );
+    if (refreshDependents && sessionController.isSessionCurrent(session)) {
+      await reminderController.afterAssignmentsChanged();
+    }
+  }
+
+  Future<AccountRestoreOutcome> _restoreAccountData({
     PendingCloudPublication? pendingPublication,
     bool afterBackupImport = false,
+    bool deviceGlobalOnly = false,
   }) async {
     _resetAccountMemoryState(
       preserveQueuedPins:
@@ -626,8 +672,8 @@ class JournalControllers implements JournalScopeData {
     );
     cloudSyncController.setPendingPublication(pendingPublication);
     var stageNumber = 0;
-    var allRead = true;
-    Future<void> stage(
+    var allCriticalRead = true;
+    Future<bool> stage(
       String name,
       Future<void> Function() action, {
       bool critical = false,
@@ -641,18 +687,21 @@ class JournalControllers implements JournalScopeData {
             afterBackupImport &&
             accountSessionRepository.accountReloadRecoveryRevision !=
                 recoveryRevision) {
-          allRead = false;
+          allCriticalRead = false;
+          return false;
         }
+        return true;
       } on Object catch (error) {
-        if (critical) allRead = false;
+        if (critical) allCriticalRead = false;
         debugPrint(
           '[JournalControllers] restoreStage$stageNumber: ${error.runtimeType}',
         );
         sessionController.addRecoveryWarning('$name恢复未完成，请重新同步或保存设置');
+        return false;
       }
     }
 
-    Future<void> requiredStage(String name, Future<void> Function() action) =>
+    Future<bool> requiredStage(String name, Future<void> Function() action) =>
         stage(name, action, critical: true);
 
     await stage(
@@ -665,6 +714,9 @@ class JournalControllers implements JournalScopeData {
       '显示设置',
       displayPreferencesController.restoreDisplayPreferencesStage,
     );
+    if (deviceGlobalOnly) {
+      return AccountRestoreOutcome.allFailed;
+    }
     await stage('首页筛选', personalController.restoreHomeFiltersStage);
     await requiredStage(
       '置顶课业',
@@ -678,11 +730,18 @@ class JournalControllers implements JournalScopeData {
       '课程学期设置',
       personalController.restoreCourseTermPreferencesStage,
     );
-    await stage('提醒设置', reminderController.restoreReminderSettingsStage);
-    await stage('自动同步设置', () async {
+    final reminderSettingsRead = await stage(
+      '提醒设置',
+      reminderController.restoreReminderSettingsStage,
+    );
+    final backgroundSettingsRead = await stage('自动同步设置', () async {
       await reminderController.restoreBackgroundCheckSettingsStage();
       await syncController.reloadServerBackoffDuringRestore();
     });
+    reminderController.markRestoreSettingsHealth(
+      reminderSettingsRead: reminderSettingsRead,
+      backgroundSettingsRead: backgroundSettingsRead,
+    );
     await stage('同步记录', syncController.restoreSyncMetadataStage);
     await stage('课程关注', personalController.restoreUnfollowedCoursesStage);
     await requiredStage('课程资料', syncController.restoreCoursesStage);
@@ -690,24 +749,70 @@ class JournalControllers implements JournalScopeData {
       '个人计划与记录',
       personalController.restorePersonalWorkspaceStage,
     );
-    await requiredStage('个人待办与学期归档', personalController.restoreNotebookStage);
+    final notebookRead = await requiredStage(
+      '个人待办与学期归档',
+      personalController.restoreNotebookStage,
+    );
     await requiredStage('待办云同步', cloudSyncController.restoreCloudSyncStage);
-    await stage('课程通知', personalController.restoreCourseNoticesStage);
-    await stage('章节进度', personalController.restoreCourseChaptersStage);
-    await requiredStage('作业记录', () async {
-      await syncController.restoreJournalStage(
-        updateDependents: pendingPublication == null,
+    await stage('置顶解隐对账', () async {
+      final session = sessionController.captureSnapshot();
+      if (!session.authenticated || session.account == null) return;
+      await _completePendingPinUnhideIntentIfAny(
+        session,
+        canCommit: sessionController.scopedWriteGateFor(session),
+        refreshDependents: false,
       );
     });
+    await stage('课程通知', personalController.restoreCourseNoticesStage);
+    await stage('章节进度', personalController.restoreCourseChaptersStage);
+    final journalRevisionBefore =
+        accountSessionRepository.accountReloadRecoveryRevision;
+    final journalRead = await requiredStage('作业记录', () async {
+      await syncController.restoreJournalStage(updateDependents: false);
+    });
+    if (accountSessionRepository.accountReloadRecoveryRevision !=
+        journalRevisionBefore) {
+      sessionController.setJournalRestoreFailed(true);
+    }
     await stage('作业变化', syncController.restoreAssignmentChangesStage);
     await stage(
       '时间变更确认状态',
       personalController.restoreAcknowledgedDeadlineChangesStage,
     );
     await sessionController.purgeLegacyHistoricalSweepKeysIfAuthenticated();
-    return allRead &&
+    final dataHealthy =
+        allCriticalRead &&
+        !sessionController.journalRestoreFailed &&
         (afterBackupImport ||
             !accountSessionRepository.accountReloadDataNeedsRecovery);
+    var backgroundControlsReconciled = false;
+    if (pendingPublication == null &&
+        dataHealthy &&
+        journalRead &&
+        !sessionController.journalRestoreFailed) {
+      final updateAssignmentReminders =
+          reminderSettingsRead && backgroundSettingsRead;
+      final completed = await reminderController.afterAssignmentsChanged(
+        updateAssignmentReminders: updateAssignmentReminders,
+        updateSummary: reminderSettingsRead,
+        updateManual: notebookRead,
+        updateWidget: true,
+      );
+      backgroundControlsReconciled =
+          completed &&
+          updateAssignmentReminders &&
+          !reminderController.notificationPrivacyPending &&
+          sessionController.isAuthenticated;
+    }
+    return AccountRestoreOutcome(
+      allCriticalRead: allCriticalRead,
+      reminderSettingsRead: reminderSettingsRead,
+      backgroundSettingsRead: backgroundSettingsRead,
+      notebookRead: notebookRead,
+      journalRead: journalRead,
+      dataHealthy: dataHealthy,
+      backgroundControlsReconciled: backgroundControlsReconciled,
+    );
   }
 
   // --- Collaboration hook wiring ---
@@ -757,6 +862,7 @@ class JournalControllers implements JournalScopeData {
         reloadJournal: () => syncController.reloadJournal(),
         republishCloudStateIfPending:
             cloudSyncController.republishCloudStateIfPending,
+        completePendingPinUnhideIntent: _completePendingPinUnhideIntentIfAny,
         readCloudSettings: () => cloudSyncController.cloudSettings,
         onTrackedNotebookCloudSettingsUpdated:
             cloudSyncController.applyTrackedNotebookSettings,
@@ -805,6 +911,7 @@ class JournalControllers implements JournalScopeData {
         savePendingPinsForCloudSettings:
             personalController.savePendingPinsForCloudSettings,
         reconcileCourseworkState: personalController.reconcileCourseworkState,
+        completePendingPinUnhideIntent: _completePendingPinUnhideIntentIfAny,
         applyCommittedNotebook: (next) {
           personalController.applyCommittedCloudNotebook(next);
           _pendingPersonalProjectionBump = true;
@@ -834,10 +941,11 @@ class JournalControllers implements JournalScopeData {
               _pendingPersonalProjectionBump = true;
             },
         restoreAccountDataForPendingPublication:
-            (pending, {required afterBackupImport}) => _restoreAccountData(
-              pendingPublication: pending,
-              afterBackupImport: afterBackupImport,
-            ),
+            (pending, {required afterBackupImport}) async =>
+                (await _restoreAccountData(
+                  pendingPublication: pending,
+                  afterBackupImport: afterBackupImport,
+                )).dataHealthy,
         afterManualNotebookSaved: personalController.afterManualNotebookSaved,
         afterAssignmentsChanged: () =>
             reminderController.afterAssignmentsChanged(),
@@ -864,6 +972,9 @@ class JournalControllers implements JournalScopeData {
     readRepublishInFlight: () => cloudSyncController.republishInFlight,
     republishCloudStateIfPending:
         cloudSyncController.republishCloudStateIfPending,
+    checkActiveScopeFence: accountSessionRepository.checkActiveScopeFence,
+    acknowledgeObservedPinKeys:
+        accountSessionRepository.acknowledgeObservedPinKeys,
     readCourseNotices: () => personalController.courseNotices,
     writeCourseNotices: personalController.setCourseNoticesFromSync,
     readCourseChapters: () => personalController.courseChapters,
@@ -926,21 +1037,49 @@ class JournalControllers implements JournalScopeData {
         reminderController.clearReminderHistorySessionState,
     retireReminderHistoryBeforeLogout:
         reminderController.retireReminderHistoryBeforeLogout,
-    restoreAccountData: ({afterBackupImport = false}) =>
-        _restoreAccountData(afterBackupImport: afterBackupImport),
+    restoreAccountData: ({afterBackupImport = false}) async =>
+        (await _restoreAccountData(
+          afterBackupImport: afterBackupImport,
+        )).dataHealthy,
+    restoreAccountDataWithOutcome:
+        ({afterBackupImport = false, deviceGlobalOnly = false}) =>
+            _restoreAccountData(
+              afterBackupImport: afterBackupImport,
+              deviceGlobalOnly: deviceGlobalOnly,
+            ),
     resetAccountMemoryState: _resetAccountMemoryState,
     onAccountRestoreFailed: () async {
       syncController.clearAssignmentsOnRestoreFailure();
       await reminderController.clearWidgetOnAccountRestoreFailed();
     },
-    afterSessionRestored: () async {
-      await reminderController.reconcileBackgroundControls();
-      await syncController.syncLaunchVersionMarker();
-      final legacyAssignmentVerified = await reminderController
-          .maybeMigrateLegacyAssignmentSchedules();
-      await reminderController.maybeMigrateLegacyManualSchedules(
-        legacyAssignmentVerified: legacyAssignmentVerified,
-      );
+    afterSessionRestoredWithOutcome: (outcome, fenced) async {
+      final auth = sessionController.isAuthenticated;
+      if (!fenced &&
+          (!auth ||
+              (!outcome.backgroundControlsReconciled &&
+                  outcome.dataHealthy &&
+                  outcome.allCriticalRead &&
+                  outcome.backgroundSettingsRead &&
+                  outcome.reminderSettingsRead))) {
+        await reminderController.reconcileBackgroundControls();
+      }
+      if (auth && !fenced && outcome.dataHealthy && outcome.allCriticalRead) {
+        await syncController.syncLaunchVersionMarker();
+      }
+      if (auth &&
+          !fenced &&
+          outcome.dataHealthy &&
+          outcome.allCriticalRead &&
+          outcome.reminderSettingsRead &&
+          outcome.notebookRead &&
+          outcome.journalRead &&
+          !sessionController.journalRestoreFailed) {
+        final legacyAssignmentVerified = await reminderController
+            .maybeMigrateLegacyAssignmentSchedules();
+        await reminderController.maybeMigrateLegacyManualSchedules(
+          legacyAssignmentVerified: legacyAssignmentVerified,
+        );
+      }
     },
     cancelPrivateNotifications: () =>
         reminderController.cancelPrivateNotifications(),
@@ -959,11 +1098,27 @@ class JournalControllers implements JournalScopeData {
     republishCloudStateIfPending:
         cloudSyncController.republishCloudStateIfPending,
     hasLocalAssignments: () => syncController.hasLocalAssignments,
-    afterLoginCommitted: () async {
+    afterLoginCommittedWithOutcome: (outcome, fenced) async {
+      if (fenced) return;
       syncController.setPendingVersionUpgradeRefresh(false);
-      await syncController.markCurrentAppVersionLaunched();
-      await reminderController.reconcileBackgroundControls();
-      await reminderController.maybeMigrateLegacyManualSchedules();
+      if (outcome.dataHealthy && outcome.allCriticalRead) {
+        await syncController.markCurrentAppVersionLaunched();
+      }
+      if (!outcome.backgroundControlsReconciled &&
+          outcome.dataHealthy &&
+          outcome.allCriticalRead &&
+          outcome.backgroundSettingsRead &&
+          outcome.reminderSettingsRead) {
+        await reminderController.reconcileBackgroundControls();
+      }
+      if (outcome.dataHealthy &&
+          outcome.allCriticalRead &&
+          outcome.reminderSettingsRead &&
+          outcome.notebookRead &&
+          outcome.journalRead &&
+          !sessionController.journalRestoreFailed) {
+        await reminderController.maybeMigrateLegacyManualSchedules();
+      }
     },
     startPostLoginSync:
         ({
@@ -1187,6 +1342,17 @@ class _SessionScopeAdapter implements SessionAuthActions {
   ) => _root.sessionController.clearCloudCheckpointRecoveryBackup(
     expectedEpoch,
     fingerprint,
+  );
+
+  @override
+  Future<bool> dismissUnverifiedRecoveryCopy({
+    required int expectedEpoch,
+    required String bundleFingerprint,
+    required int slot,
+  }) => _root.sessionController.dismissUnverifiedRecoveryCopy(
+    expectedEpoch: expectedEpoch,
+    bundleFingerprint: bundleFingerprint,
+    slot: slot,
   );
 }
 
@@ -1541,6 +1707,8 @@ class _CloudSyncScopeAdapter implements CloudSyncActions {
   bool get hasUnverifiedCheckpointCopy =>
       _root.sessionController.hasUnverifiedCheckpointCopy;
   @override
+  bool get journalRestoreFailed => _root.sessionController.journalRestoreFailed;
+  @override
   String? get cloudCheckpointRecoveryFingerprint =>
       _root.sessionController.cloudCheckpointRecoveryFingerprint;
 
@@ -1592,6 +1760,16 @@ class _CloudSyncScopeAdapter implements CloudSyncActions {
   ) => _root.sessionController.clearCloudCheckpointRecoveryBackup(
     expectedEpoch,
     fingerprint,
+  );
+  @override
+  Future<bool> dismissUnverifiedRecoveryCopy({
+    required int expectedEpoch,
+    required String bundleFingerprint,
+    required int slot,
+  }) => _root.sessionController.dismissUnverifiedRecoveryCopy(
+    expectedEpoch: expectedEpoch,
+    bundleFingerprint: bundleFingerprint,
+    slot: slot,
   );
 }
 

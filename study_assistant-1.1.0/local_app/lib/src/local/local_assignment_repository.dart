@@ -6,6 +6,9 @@ import 'package:flutter/foundation.dart'
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:journal_core/journal_core.dart';
 import 'package:journal_data/journal_data.dart';
+import 'account_switch_recovery_codec.dart';
+import 'account_switch_recovery_machine.dart';
+import 'local_journal_state.dart';
 import 'reminder_and_background_prefs_codec.dart' as bg_codec;
 import 'package:chaoxing_client/chaoxing_client.dart';
 
@@ -18,76 +21,6 @@ export 'package:journal_data/journal_data.dart'
         StaleSessionWriteException;
 
 const int _kRepoIsolateJsonThreshold = 32 * 1024;
-
-int _estimateJsonChars(
-  Object? node, {
-  int limit = _kRepoIsolateJsonThreshold + 1,
-}) {
-  var total = 0;
-  void visit(Object? value) {
-    if (total >= limit) return;
-    if (value == null) {
-      total += 4;
-    } else if (value is String) {
-      total += value.length + 2;
-    } else if (value is num || value is bool) {
-      total += 8;
-    } else if (value is List) {
-      total += 2;
-      for (final item in value) {
-        visit(item);
-        if (total >= limit) return;
-      }
-    } else if (value is Map) {
-      total += 2;
-      for (final entry in value.entries) {
-        total += entry.key.toString().length + 4;
-        visit(entry.value);
-        if (total >= limit) return;
-      }
-    } else {
-      total += 16;
-    }
-  }
-
-  visit(node);
-  return total;
-}
-
-String _encodeAndVerifyNotebookStatic(Map<String, dynamic> payload) {
-  final raw = jsonEncode(payload);
-  StudyNotebook.decode(raw);
-  return raw;
-}
-
-String _encodeAndVerifyPersonalStatic(Map<String, dynamic> payload) {
-  final raw = jsonEncode(payload);
-  PersonalWorkspace.decode(raw);
-  return raw;
-}
-
-String _encodeAndVerifyNoticesStatic(Map<String, dynamic> payload) {
-  final raw = jsonEncode(payload);
-  CourseNoticeCollection.decode(raw);
-  return raw;
-}
-
-String _encodeAndVerifyChaptersStatic(Map<String, dynamic> payload) {
-  final raw = jsonEncode(payload);
-  CourseChapterCatalog.decode(raw);
-  return raw;
-}
-
-String _encodeJournalStatic(Map<String, dynamic> payload) {
-  final raw = jsonEncode(payload);
-  final decoded = jsonDecode(raw);
-  if (decoded is! Map<String, dynamic> ||
-      decoded['records'] is! List ||
-      decoded['hidden'] is! List) {
-    throw const FormatException('本机课业记录写前校验失败');
-  }
-  return raw;
-}
 
 bool _isFakeAsyncWidgetTestZone() {
   var inDebugOrTest = false;
@@ -107,7 +40,11 @@ Future<String> _encodeVerifiedPayload(
   String Function(Map<String, dynamic>) encodeAndVerify,
 ) {
   if (!_isFakeAsyncWidgetTestZone() &&
-      _estimateJsonChars(payload) > _kRepoIsolateJsonThreshold) {
+      AccountSwitchRecoveryCodec.estimateJsonChars(
+            payload,
+            limit: _kRepoIsolateJsonThreshold + 1,
+          ) >
+          _kRepoIsolateJsonThreshold) {
     return SyncTimingRecorder.runInIsolate(() => encodeAndVerify(payload));
   }
   return Future<String>.value(encodeAndVerify(payload));
@@ -234,18 +171,23 @@ class LocalAssignmentRepository
       StorageKeyRegistry.journalAccountSwitchRecoveryBackups;
   static const _switchRecoveryOwnerKey =
       StorageKeyRegistry.journalAccountSwitchRecoveryOwner;
+  static const _recoveryStateKey =
+      StorageKeyRegistry.journalAccountSwitchRecoveryStateV1;
   static const _unverifiedActivePrefix =
       StorageKeyRegistry.journalAccountUnverifiedActivePrefix;
-  static const _unclaimed = 'unclaimed';
+  static const _unverifiedHistoryPrefix =
+      StorageKeyRegistry.journalAccountUnverifiedHistoryPrefix;
   static const _switchRecoveryWarning = '云同步检查点无法读取，原记录已备份，云同步和备份导出暂缓。';
   static const _archivePrefix = StorageKeyRegistry.journalAccountArchivePrefix;
   static final List<String> _scopedKeys = StorageKeyRegistry.scopedKeys;
 
+  bool _prefsCacheDirtyAfterFailedReload = false;
+  bool _hasActiveScopeFence = false;
+
   static String _owner(String account) => AccountIdentity.hash(account);
 
   @override
-  Future<HomeFilters> loadHomeFilters() => _serialized(() async {
-    final prefs = await SharedPreferences.getInstance();
+  Future<HomeFilters> loadHomeFilters() => runScopedRead((prefs) async {
     final raw = prefs.get(_homeFiltersKey);
     return HomeFilters.decode(raw is String ? raw : null);
   });
@@ -546,11 +488,7 @@ class LocalAssignmentRepository
 
   @override
   Future<Set<String>> loadAcknowledgedDeadlineChangeIds(String account) =>
-      _serialized(() async {
-        final prefs = await SharedPreferences.getInstance();
-        _checkOwner(prefs, account);
-        return readAcknowledgedDeadlineChangeIdsInPrefs(prefs);
-      });
+      runScopedRead(readAcknowledgedDeadlineChangeIdsInPrefs, account: account);
 
   Future<void> writeAcknowledgedDeadlineChangeIdsInPrefs(
     SharedPreferences prefs,
@@ -574,12 +512,10 @@ class LocalAssignmentRepository
 
   @override
   Future<bool> loadAllowUrgentNightBreakthrough(String account) =>
-      _serialized(() async {
-        final prefs = await SharedPreferences.getInstance();
-        _checkOwner(prefs, account);
+      runScopedRead((prefs) async {
         final raw = prefs.get(allowUrgentNightBreakthroughKey);
         return raw is bool ? raw : false;
-      });
+      }, account: account);
 
   Future<void> writeAllowUrgentNightBreakthroughInPrefs(
     SharedPreferences prefs,
@@ -606,12 +542,10 @@ class LocalAssignmentRepository
 
   @override
   Future<String?> loadDeadlineChannelId(String account) =>
-      _serialized(() async {
-        final prefs = await SharedPreferences.getInstance();
-        _checkOwner(prefs, account);
+      runScopedRead((prefs) async {
         final raw = prefs.get(deadlineNotificationChannelKey);
         return raw is String ? normalizeDeadlineChannelId(raw) : null;
-      });
+      }, account: account);
 
   Future<void> writeDeadlineChannelIdInPrefs(
     SharedPreferences prefs,
@@ -640,17 +574,15 @@ class LocalAssignmentRepository
   }
 
   @override
-  Future<StudyNotebook> loadNotebook() => _serialized(() async {
-    final p = await SharedPreferences.getInstance();
-    await _recoverNotebookCheckpoint(p);
-    return _readProtected(
+  Future<StudyNotebook> loadNotebook() => runScopedRead(
+    (p) => _readProtected(
       p,
       _notebookKey,
       StudyNotebook.decode,
       StudyNotebook.new,
       _notebookRecoveryWarning,
-    );
-  });
+    ),
+  );
   @override
   Future<void> saveNotebook(StudyNotebook value, String account) =>
       _serialized(() async {
@@ -668,7 +600,7 @@ class LocalAssignmentRepository
         );
         final raw = await _encodeVerifiedPayload(
           value.toJson(),
-          _encodeAndVerifyNotebookStatic,
+          AccountSwitchRecoveryCodec.encodeAndVerifyNotebookStatic,
         );
         _checkOwner(p, account);
         await _writeVerified(p, _notebookKey, raw, '个人待办与学期归档保存失败');
@@ -779,7 +711,7 @@ class LocalAssignmentRepository
         await _checkSyncCommit(canCommit);
         final raw = await _encodeVerifiedPayload(
           update(current).toJson(),
-          _encodeAndVerifyNotebookStatic,
+          AccountSwitchRecoveryCodec.encodeAndVerifyNotebookStatic,
         );
         await _checkSyncCommit(canCommit);
         _checkOwner(p, account);
@@ -891,6 +823,7 @@ class LocalAssignmentRepository
     required Future<bool> Function() canCommit,
     Map<String, CourseworkSyncChange> courseworkChanges = const {},
     void Function(LocalCourseworkState)? didCommit,
+    bool promoteStagedPinReconcile = false,
   }) => runScopedWrite(
     (prefs) async {
       _checkSettingsSnapshot(prefs, expected);
@@ -945,6 +878,12 @@ class LocalAssignmentRepository
           }
         });
       }
+      if (promoteStagedPinReconcile) {
+        await AccountSwitchRecoveryMachine.promoteStagedPinReconcileAndClearBaseline(
+          _driver(prefs),
+          ownerHash: _owner(account),
+        );
+      }
       didCommit?.call(nextWork);
       return true;
     },
@@ -980,76 +919,15 @@ class LocalAssignmentRepository
     CloudSyncLocalSnapshot current,
     StudyNotebook next,
     DateTime now,
-  ) {
-    final metadata = current.settings.metadata;
-    if (metadata == null) return (next, current.settings);
-    final previous = {
-      for (final entry in current.notebook.entries) entry.id: entry,
-    };
-    final dirty = {...metadata.dirtyEntryIds};
-    final tombstones = {...metadata.tombstones};
-    final utc = now.toUtc();
-    final entries = <ManualEntry>[];
-    for (final entry in next.entries) {
-      final old = previous.remove(entry.id);
-      if (old != null &&
-          ManualEntryHash.payloadHash(old) ==
-              ManualEntryHash.payloadHash(entry)) {
-        final previousTime = old.updatedAt;
-        final nextTime = entry.updatedAt;
-        entries.add(
-          previousTime != null &&
-                  (nextTime == null || nextTime.isBefore(previousTime))
-              ? entry.copyWith(updatedAt: previousTime)
-              : entry,
-        );
-        continue;
-      }
-      if (isCloudSyncEntryId(entry.id)) {
-        dirty.add(entry.id);
-        // A portable backup can reintroduce a deleted ID. Keep the confirmed
-        // tombstone so the engine preserves that content under a conflict ID.
-        if (metadata.itemVersions[entry.id]?.deleted != true) {
-          tombstones.remove(entry.id);
-        }
-      }
-      final prior = old?.updatedAt?.toUtc();
-      var updatedAt = utc;
-      if (prior != null && !utc.isAfter(prior)) {
-        updatedAt = prior.add(const Duration(microseconds: 1));
-        if (updatedAt.year > 2200) updatedAt = prior;
-      }
-      entries.add(entry.copyWith(updatedAt: updatedAt));
-    }
-    for (final id in previous.keys.where(isCloudSyncEntryId)) {
-      if (metadata.itemVersions[id]?.deleted == true) {
-        dirty.remove(id);
-      } else {
-        dirty.add(id);
-        tombstones[id] = utc;
-      }
-    }
-    return (
-      next.withEntries(entries),
-      (
-        metadata: metadata.copyWith(
-          dirtyEntryIds: dirty,
-          tombstones: tombstones,
-        ),
-        alternateKey: current.settings.alternateKey,
-      ),
-    );
-  }
+  ) => AccountSwitchRecoveryCodec.trackManualChanges(
+    current.notebook,
+    current.settings,
+    next,
+    now,
+  );
 
-  static String? _encodeCloudSyncSettings(CloudSyncSettings settings) {
-    final metadata = settings.metadata;
-    return metadata == null
-        ? null
-        : jsonEncode({
-            ...metadata.toJson(),
-            'alternateKey': settings.alternateKey,
-          });
-  }
+  static String? _encodeCloudSyncSettings(CloudSyncSettings settings) =>
+      AccountSwitchRecoveryCodec.encodeCloudSyncSettings(settings);
 
   static final List<String> _notebookCheckpointKeys =
       StorageKeyRegistry.notebookCheckpointKeys;
@@ -1067,7 +945,7 @@ class LocalAssignmentRepository
   }) async {
     final notebookRaw = await _encodeVerifiedPayload(
       notebook.toJson(),
-      _encodeAndVerifyNotebookStatic,
+      AccountSwitchRecoveryCodec.encodeAndVerifyNotebookStatic,
     );
     final settingsRaw = _encodeCloudSyncSettings(settings);
     if (stageKey != null) {
@@ -1118,6 +996,8 @@ class LocalAssignmentRepository
     final before = <String, dynamic>{
       _notebookCheckpointMarker: true,
       if (settings) _settingsCheckpointMarker: true,
+      AccountSwitchRecoveryCodec.trustedProvenanceKey:
+          AccountSwitchRecoveryCodec.trustedProvenanceVersion,
       'owner': p.getString(_ownerKey),
       'values': {
         for (final key in keys) key: p.get(key),
@@ -1153,14 +1033,58 @@ class LocalAssignmentRepository
     }
   }
 
+  Future<void> _backupDamagedSwitchRaw(
+    SharedPreferences p,
+    Object pending,
+  ) async {
+    final raw = pending is String ? pending : jsonEncode(pending);
+    final oversized = utf8.encode(raw).length > _maxRecoveryValueBytes;
+    if (!oversized) {
+      try {
+        await _backupDamagedValue(p, _switchKey, raw, _switchRecoveryWarning);
+      } on Object catch (error) {
+        debugPrint(
+          '[JournalRecovery] checkpoint_backup_dropped=1 (${error.runtimeType})',
+        );
+        await p.reload();
+      } finally {
+        _recoveryStatusByKey.remove(_switchKey);
+      }
+    } else {
+      debugPrint('[JournalRecovery] checkpoint_backup_dropped=1');
+    }
+    if (!p.containsKey(_switchRecoveryKey)) {
+      await _writeVerified(
+        p,
+        _switchRecoveryKey,
+        jsonEncode(<String, Object?>{
+          'type': 'checkpoint_backup_unavailable',
+          'size': oversized ? 'above_4_mib' : 'up_to_4_mib',
+        }),
+        '同步检查点备份失败',
+      );
+    }
+  }
+
   Future<void> _recoverNotebookCheckpoint(
     SharedPreferences p, {
     bool includeAccountSwitch = false,
   }) async {
     _refreshCheckpointRecovery(p);
     final pending = p.get(_switchKey);
-    if (pending == null) return;
-    Map<String, dynamic>? snapshot;
+    if (pending == null) {
+      // Settle a committed Stage II before a later write changes its evidence,
+      // even when Stage III has no hidden assignments to update.
+      final owner = p.get(_ownerKey);
+      if (!_hasActiveScopeFence && owner is String) {
+        await AccountSwitchRecoveryMachine.promoteStagedPinReconcileAndClearBaseline(
+          _driver(p),
+          ownerHash: owner,
+          requireCommittedDigest: true,
+        );
+      }
+      return;
+    }
     var recognizedSync = false;
     try {
       final decoded = pending is String ? jsonDecode(pending) : null;
@@ -1169,92 +1093,117 @@ class LocalAssignmentRepository
       }
       recognizedSync =
           decoded[_notebookCheckpointMarker] == true &&
+          decoded[AccountSwitchRecoveryCodec.quarantineRestoreMarker] != true &&
           (!decoded.containsKey(_settingsCheckpointMarker) ||
               decoded[_settingsCheckpointMarker] == true) &&
           decoded['owner'] is String &&
           decoded['owner'] == p.getString(_ownerKey);
-      final scope = _validateScope(p, decoded);
-      if (!scope.sync && !includeAccountSwitch) return;
-      snapshot = decoded;
-    } on FormatException {
-      final raw = pending is String ? pending : jsonEncode(pending);
-      final oversized = utf8.encode(raw).length > _maxRecoveryValueBytes;
-      if (!oversized) {
-        try {
-          await _backupDamagedValue(p, _switchKey, raw, _switchRecoveryWarning);
-        } catch (_) {
-          // The damaged source is expendable. Existing recovery copies stay.
-          debugPrint('[JournalRecovery] checkpoint_backup_dropped=1');
-          await p.reload();
-        } finally {
-          _recoveryStatusByKey.remove(_switchKey);
-        }
-      } else {
-        debugPrint('[JournalRecovery] checkpoint_backup_dropped=1');
+      final scope = AccountSwitchRecoveryCodec.validateScope(
+        p.getString(_ownerKey),
+        decoded,
+      );
+      if (scope.sync) {
+        _lastVerifiedRawByKey.clear();
+        await _restoreScope(p, decoded);
+        await _removeVerified(p, _switchKey);
+        _refreshCheckpointRecovery(p);
+        return;
       }
-      try {
-        if (!p.containsKey(_switchRecoveryKey)) {
-          await _writeVerified(
-            p,
-            _switchRecoveryKey,
-            jsonEncode({
-              'type': 'checkpoint_backup_unavailable',
-              'size': oversized ? 'above_4_mib' : 'up_to_4_mib',
-            }),
-            '同步检查点备份失败',
-          );
-        }
-        if (!recognizedSync) {
-          final owner = p.getString(_ownerKey) ?? _unclaimed;
-          await _writeVerified(
-            p,
-            _switchRecoveryOwnerKey,
-            owner,
-            '检查点恢复标记保存失败',
-          );
-        }
-      } catch (_) {
-        // Keep the checkpoint as the durable fence if the marker cannot be written.
-        debugPrint('[JournalRecovery] checkpoint_recovery_deferred=1');
+      // Class C (regular switch or quarantineRestore): non-activation callers
+      // never replay or remove the switch fence.
+      if (!includeAccountSwitch) {
         _refreshCheckpointRecovery(p, includePending: true);
         return;
       }
+      return;
+    } on FormatException {
+      // Class D (unrecognized damaged checkpoint): non-activation callers keep
+      // disk strictly untouched in S1_DAMAGED_RAW and let the fence throw.
+      if (!recognizedSync && !includeAccountSwitch) {
+        _refreshCheckpointRecovery(p, includePending: true);
+        return;
+      }
+      if (recognizedSync) {
+        // Class B (damaged same-account cloud sync transaction, CT-03b):
+        // active scope stays owned & readable; block cloud push until ack.
+        try {
+          await _backupDamagedSwitchRaw(p, pending);
+          final owner = p.getString(_ownerKey);
+          if (owner != null) {
+            final decodedState = _tryDecodeRecoveryState(p);
+            if (!decodedState.corrupted) {
+              final nextState = decodedState.state
+                  .copyWith(
+                    activeScopeProvenanceOwner:
+                        decodedState.state.activeScopeProvenanceOwner ??
+                        (AccountSwitchRecoveryMachine.hasAnyNonEmptyArchive(
+                              _driver(p),
+                            )
+                            ? null
+                            : owner),
+                    rawBackupPendingOwners:
+                        AccountSwitchRecoveryMachine.unionOwner(
+                          decodedState.state.rawBackupPendingOwners,
+                          owner,
+                        ),
+                  )
+                  .updateAccount(
+                    owner,
+                    (entry) => entry.copyWith(requiresRecoveryAck: true),
+                  );
+              await _writeVerified(
+                p,
+                _recoveryStateKey,
+                nextState.encode(),
+                '恢复状态保存失败',
+              );
+            }
+          }
+          await _removeVerified(p, _switchKey);
+          _refreshCheckpointRecovery(p);
+        } on Object catch (error) {
+          debugPrint(
+            '[JournalRecovery] checkpoint_recovery_deferred=1 (${error.runtimeType})',
+          );
+          _refreshCheckpointRecovery(p, includePending: true);
+        }
+      }
     }
-    if (snapshot != null) {
-      _lastVerifiedRawByKey.clear();
-      await _restoreScope(p, snapshot);
-    }
-    await _removeVerified(p, _switchKey);
-    _refreshCheckpointRecovery(p);
   }
 
-  static Future<void> _removeVerified(SharedPreferences p, String key) async {
+  Future<void> _removeVerified(SharedPreferences p, String key) async {
     try {
       if (await p.remove(key)) return;
-    } catch (_) {
-      // A platform error can be reported after the remove reached disk.
+    } on Object catch (error) {
+      debugPrint('[JournalRecovery] remove_verify_retry=${error.runtimeType}');
     }
-    await p.reload();
+    try {
+      await p.reload();
+      _prefsCacheDirtyAfterFailedReload = false;
+    } catch (reloadError) {
+      _prefsCacheDirtyAfterFailedReload = true;
+      throw LocalStorageWriteException('待办同步本机记录删除结果未确认；重新读取也失败：$reloadError');
+    }
     if (p.containsKey(key)) {
-      throw LocalStorageWriteException('待办同步本机记录删除失败');
+      throw const LocalStorageWriteException('待办同步本机记录删除失败');
     }
   }
 
   @override
-  Future<PersonalWorkspace> loadPersonalWorkspace() => _serialized(() async {
-    final p = await SharedPreferences.getInstance();
-    return _readProtected(
+  Future<PersonalWorkspace> loadPersonalWorkspace() => runScopedRead(
+    (p) => _readProtected(
       p,
       _personalKey,
       PersonalWorkspace.decode,
       PersonalWorkspace.new,
       '部分个人计划与记录无法读取，原始数据已保留备份；空记录仅为临时显示，请勿覆盖原数据。',
-    );
-  });
+    ),
+  );
   @override
   Future<void> savePersonalWorkspace(PersonalWorkspace value, String account) =>
       _serialized(() async {
         final p = await SharedPreferences.getInstance();
+        await _recoverNotebookCheckpoint(p);
         _checkOwner(p, account);
         await _protectExisting(
           p,
@@ -1264,7 +1213,7 @@ class LocalAssignmentRepository
         );
         final raw = await _encodeVerifiedPayload(
           value.toJson(),
-          _encodeAndVerifyPersonalStatic,
+          AccountSwitchRecoveryCodec.encodeAndVerifyPersonalStatic,
         );
         _checkOwner(p, account);
         await _writeVerified(p, _personalKey, raw, '个人计划与记录保存失败');
@@ -1291,7 +1240,7 @@ class LocalAssignmentRepository
       await _checkSyncCommit(canCommit);
       final raw = await _encodeVerifiedPayload(
         update(previous).toJson(),
-        _encodeAndVerifyPersonalStatic,
+        AccountSwitchRecoveryCodec.encodeAndVerifyPersonalStatic,
       );
       await _checkSyncCommit(canCommit);
       _checkOwner(prefs, account);
@@ -1303,16 +1252,15 @@ class LocalAssignmentRepository
   );
 
   @override
-  Future<CourseNoticeCollection> loadCourseNotices() => _serialized(() async {
-    final p = await SharedPreferences.getInstance();
-    return _readProtected(
+  Future<CourseNoticeCollection> loadCourseNotices() => runScopedRead(
+    (p) => _readProtected(
       p,
       _noticesKey,
       CourseNoticeCollection.decode,
       CourseNoticeCollection.new,
       '部分课程通知缓存无法读取，原始数据已保留备份；空记录仅为临时显示，请重新同步获取。',
-    );
-  });
+    ),
+  );
 
   @override
   Future<void> saveCourseNotices(
@@ -1320,6 +1268,7 @@ class LocalAssignmentRepository
     String account,
   ) => _serialized(() async {
     final p = await SharedPreferences.getInstance();
+    await _recoverNotebookCheckpoint(p);
     _checkOwner(p, account);
     await _protectExisting(
       p,
@@ -1329,28 +1278,28 @@ class LocalAssignmentRepository
     );
     final raw = await _encodeVerifiedPayload(
       value.toJson(),
-      _encodeAndVerifyNoticesStatic,
+      AccountSwitchRecoveryCodec.encodeAndVerifyNoticesStatic,
     );
     _checkOwner(p, account);
     await _writeVerified(p, _noticesKey, raw, '课程通知保存失败');
   });
 
   @override
-  Future<CourseChapterCatalog> loadCourseChapters() => _serialized(() async {
-    final p = await SharedPreferences.getInstance();
-    return _readProtected(
+  Future<CourseChapterCatalog> loadCourseChapters() => runScopedRead(
+    (p) => _readProtected(
       p,
       _chaptersKey,
       CourseChapterCatalog.decode,
       CourseChapterCatalog.new,
       '部分章节进度缓存无法读取，原始数据已保留备份；空记录仅为临时显示，请重新手动读取。',
-    );
-  });
+    ),
+  );
 
   @override
   Future<void> saveCourseChapters(CourseChapterCatalog value, String account) =>
       _serialized(() async {
         final p = await SharedPreferences.getInstance();
+        await _recoverNotebookCheckpoint(p);
         _checkOwner(p, account);
         await _protectExisting(
           p,
@@ -1360,7 +1309,7 @@ class LocalAssignmentRepository
         );
         final raw = await _encodeVerifiedPayload(
           value.toJson(),
-          _encodeAndVerifyChaptersStatic,
+          AccountSwitchRecoveryCodec.encodeAndVerifyChaptersStatic,
         );
         _checkOwner(p, account);
         await _writeVerified(p, _chaptersKey, raw, '章节进度保存失败');
@@ -1417,21 +1366,73 @@ class LocalAssignmentRepository
     }
   }
 
+  ScopedPrefDriver _driver(SharedPreferences prefs) =>
+      _PrefsDriver(this, prefs);
+
+  ({bool corrupted, AccountSwitchRecoveryState state}) _tryDecodeRecoveryState(
+    SharedPreferences prefs,
+  ) => AccountSwitchRecoveryMachine.tryDecodeState(_driver(prefs));
+
+  bool hasUnresolvedDoubtfulActiveScopeInPrefs(SharedPreferences prefs) =>
+      AccountSwitchRecoveryMachine.hasUnresolvedDoubtfulActiveScope(
+        _driver(prefs),
+      );
+
+  bool canReadActiveScopeInPrefs(SharedPreferences prefs, {String? account}) =>
+      AccountSwitchRecoveryMachine.canReadActiveScope(
+        _driver(prefs),
+        account: account,
+      );
+
+  void ensureActiveScopeReadableInPrefs(
+    SharedPreferences prefs, {
+    String? account,
+    bool throwStale = false,
+    String? message,
+  }) {
+    final driver = _driver(prefs);
+    _hasActiveScopeFence = !AccountSwitchRecoveryMachine.canReadActiveScope(
+      driver,
+    );
+    if (!AccountSwitchRecoveryMachine.canReadActiveScope(
+      driver,
+      account: account,
+    )) {
+      final detail =
+          message ??
+          (throwStale ? '当前账号会话已变化，旧写入已拒绝提交' : '账号本机记录切换未完成，请重新登录后恢复');
+      if (throwStale) throw StaleSessionWriteException(detail);
+      throw StateError(detail);
+    }
+  }
+
+  bool hasQuarantineOrRecoveryZoneInPrefs(SharedPreferences prefs) =>
+      AccountSwitchRecoveryMachine.hasQuarantineOrRecoveryZone(_driver(prefs));
+
+  Future<T> runScopedRead<T>(
+    Future<T> Function(SharedPreferences prefs) action, {
+    String? account,
+  }) => _serialized(() async {
+    final prefs = await SharedPreferences.getInstance();
+    await _recoverNotebookCheckpoint(prefs);
+    ensureActiveScopeReadableInPrefs(prefs, account: account);
+    return action(prefs);
+  });
+
   void _checkOwner(
     SharedPreferences prefs,
     String account, {
     String message = '当前账号会话已变化，旧写入已拒绝提交',
-  }) {
-    if (account.trim().isEmpty ||
-        prefs.getString(_ownerKey) != _owner(account) ||
-        prefs.containsKey(_switchKey)) {
-      throw StaleSessionWriteException(message);
-    }
-  }
+  }) => ensureActiveScopeReadableInPrefs(
+    prefs,
+    account: account,
+    throwStale: true,
+    message: message,
+  );
 
   /// Runs an account-scoped preference or cross-engine side-effect inside the
   /// serialized repository queue (holding the native write lease when enabled),
-  /// reloading preferences and verifying the commit gate and active account owner.
+  /// verifying the commit gate, checkpoint recovery, and active scope fence.
   Future<T> runScopedWrite<T>(
     Future<T> Function(SharedPreferences prefs) action, {
     String? account,
@@ -1448,8 +1449,12 @@ class LocalAssignmentRepository
     await _recoverNotebookCheckpoint(prefs);
     if (account != null) {
       _checkOwner(prefs, account, message: rejectedMessage);
-    } else if (prefs.containsKey(_switchKey)) {
-      throw StaleSessionWriteException('账号本机记录切换未完成，请重新登录后恢复');
+    } else {
+      ensureActiveScopeReadableInPrefs(
+        prefs,
+        throwStale: true,
+        message: '账号本机记录切换未完成，请重新登录后恢复',
+      );
     }
     return action(prefs);
   });
@@ -1471,6 +1476,7 @@ class LocalAssignmentRepository
   Future<void> validateBackupOwner(BackupSnapshot snapshot, String account) =>
       _serialized(() async {
         final prefs = await SharedPreferences.getInstance();
+        await _recoverNotebookCheckpoint(prefs);
         _checkOwner(prefs, account, message: '当前账号已变化，请重新打开备份页面');
         if (snapshot.owner != _owner(account)) throw StateError('此备份不属于当前账号');
       });
@@ -1768,96 +1774,20 @@ class LocalAssignmentRepository
     rejectedMessage: '当前账号已变化，请重新打开备份页面',
   );
 
-  // Archive before switching. A durable checkpoint restores the old active
-  // scope if the process stops between individual SharedPreferences writes.
+  // Forward-recovery account switching state machine (W0..W9).
   @override
   Future<void> activateAccount(String account, {String? previousAccount}) =>
       _serialized(() async {
         recoveryWarning = null;
         _lastVerifiedRawByKey.clear();
         final prefs = await SharedPreferences.getInstance();
-        await _recoverNotebookCheckpoint(prefs, includeAccountSwitch: true);
-        final target = _owner(account);
-        final current = prefs.getString(_ownerKey);
-        if (current == target) return;
-        if (prefs.containsKey(_switchKey)) {
-          throw const LocalStorageWriteException('未能保存账号本机记录，原记录已保留');
-        }
-        final recoveryOwner = prefs.getString(_switchRecoveryOwnerKey);
-        if (current == null && previousAccount?.trim() == account.trim()) {
-          if (recoveryOwner == _unclaimed) {
-            await _writeVerified(
-              prefs,
-              _switchRecoveryOwnerKey,
-              target,
-              '检查点恢复标记保存失败',
-            );
-          }
-          await _require(prefs.setString(_ownerKey, target));
-          return;
-        }
-        final before = <String, dynamic>{
-          'owner':
-              current ??
-              (previousAccount == null ? null : _owner(previousAccount)),
-          'values': {
-            for (final key in _scopedKeys)
-              if (!_legacyHistoricalSweepKeys.contains(key) &&
-                  prefs.containsKey(key))
-                key: prefs.get(key),
-          },
-        };
-        final archived = prefs.getString('$_archivePrefix$target');
-        final after = archived == null
-            ? <String, dynamic>{'owner': target, 'values': <String, dynamic>{}}
-            : jsonDecode(archived) as Map<String, dynamic>;
-        if (after['owner'] != target) throw StateError('账号本机记录归属不一致');
-        final checkpoint = jsonEncode(before);
-        final archivedValues = Map<String, dynamic>.of(
-          before['values'] as Map<String, dynamic>,
-        )..remove(_syncWatermarkKey);
-        final source = before['owner'] ?? _unclaimed;
-        final archiveKey = '$_archivePrefix$source';
-        final archive = prefs.getString(archiveKey);
-        final unverifiedScope =
-            recoveryOwner == source ||
-            (current == null && recoveryOwner == _unclaimed);
-        final archiveValue = jsonEncode({
-          'owner': before['owner'],
-          'values': archivedValues,
-        });
-        if (!unverifiedScope || archive == null) {
-          await _require(prefs.setString(archiveKey, archiveValue));
-        } else if (archive != archiveValue) {
-          await _require(
-            prefs.setString('$_unverifiedActivePrefix$source', checkpoint),
-          );
-        }
-        await _require(prefs.setString(_switchKey, checkpoint));
-        try {
-          await _restoreScope(prefs, after);
-          if (prefs.containsKey(_syncWatermarkKey)) {
-            await _require(prefs.remove(_syncWatermarkKey));
-          }
-          await _require(prefs.remove(_switchKey));
-          _lastVerifiedRawByKey.clear();
-        } catch (_) {
-          // Keep the checkpoint if rollback itself fails; next activation will
-          // retry it before exposing or merging any active records.
-          _lastVerifiedRawByKey.clear();
-          await _restoreScope(prefs, before);
-          await _require(prefs.remove(_switchKey));
-          rethrow;
-        }
-        if (unverifiedScope || (archived != null && recoveryOwner == target)) {
-          try {
-            await _removeVerified(prefs, _switchRecoveryOwnerKey);
-          } catch (_) {
-            // Activation is already durable. A stale marker stays conservative.
-            debugPrint('[JournalRecovery] checkpoint_marker_clear_failed=1');
-          }
-        }
-        _refreshCheckpointRecovery(prefs);
+        await AccountSwitchRecoveryMachine.activateAccount(
+          _driver(prefs),
+          account,
+          previousAccount: previousAccount,
+          recoverSameAccountSyncCheckpoint: () =>
+              _recoverNotebookCheckpoint(prefs, includeAccountSwitch: false),
+        );
       });
 
   static Future<void> _require(Future<bool> write) async {
@@ -1887,7 +1817,9 @@ class LocalAssignmentRepository
     _lastVerifiedRawByKey.remove(key);
     try {
       await prefs.reload();
+      _prefsCacheDirtyAfterFailedReload = false;
     } catch (reloadError) {
+      _prefsCacheDirtyAfterFailedReload = true;
       throw LocalStorageWriteException(
         '$failureMessage，写入结果未确认；重新读取也失败：$reloadError',
       );
@@ -1913,54 +1845,11 @@ class LocalAssignmentRepository
     SharedPreferences prefs,
     Map<String, dynamic> snapshot,
   ) {
-    final settings = snapshot.containsKey(_settingsCheckpointMarker);
-    final sync = settings || snapshot.containsKey(_notebookCheckpointMarker);
-    if (sync &&
-        (snapshot[_notebookCheckpointMarker] != true ||
-            (settings && snapshot[_settingsCheckpointMarker] != true))) {
-      throw const FormatException('云同步检查点事务标记无效');
-    }
-    final raw = snapshot['values'];
-    final owner = snapshot['owner'];
-    if (!snapshot.containsKey('owner') ||
-        (owner != null && owner is! String) ||
-        raw is! Map<String, dynamic> ||
-        (sync && raw.isEmpty)) {
-      throw const FormatException('本机检查点值格式无效');
-    }
-    if (sync) {
-      final required = {
-        ..._notebookCheckpointKeys,
-        if (settings) ..._settingsCheckpointKeys,
-      };
-      if (owner is! String ||
-          prefs.getString(_ownerKey) != owner ||
-          !required.every(raw.containsKey) ||
-          raw.entries.any((entry) {
-            final value = entry.value;
-            return !(required.contains(entry.key) ||
-                    (settings && entry.key == _courseworkStateKey)) ||
-                (value != null &&
-                    value is! String &&
-                    !(entry.key == _pinnedKey &&
-                        value is List &&
-                        value.every((item) => item is String))) ||
-                (entry.key == _pinnedKey && value is String);
-          })) {
-        throw const FormatException('云同步检查点账号或字段不匹配');
-      }
-    } else if (raw.containsValue(null) ||
-        raw.entries.any((entry) {
-          final value = entry.value;
-          return _scopedKeys.contains(entry.key) &&
-              value is! String &&
-              value is! int &&
-              value is! bool &&
-              !(value is List && value.every((item) => item is String));
-        })) {
-      throw const FormatException('本机账号检查点字段格式无效');
-    }
-    return (sync: sync, values: raw);
+    final validated = AccountSwitchRecoveryCodec.validateScope(
+      prefs.getString(_ownerKey),
+      snapshot,
+    );
+    return (sync: validated.sync, values: validated.values);
   }
 
   static Future<void> _restoreScope(
@@ -2052,18 +1941,13 @@ class LocalAssignmentRepository
     SharedPreferences prefs, {
     bool includePending = false,
   }) {
-    final owner = prefs.get(_ownerKey);
-    _unverifiedRecoveryAccount =
-        owner is String && prefs.containsKey('$_unverifiedActivePrefix$owner')
-        ? owner
-        : null;
-    final backup = prefs.get(_switchRecoveryKey);
-    final pending = includePending ? prefs.get(_switchKey) : null;
-    _checkpointRecoveryFingerprint = backup == null && pending == null
-        ? null
-        : AccountIdentity.hash(
-            jsonEncode([backup, prefs.get(_switchRecoveryHistoryKey), pending]),
-          );
+    final summary = AccountSwitchRecoveryMachine.computeRecoveryStatus(
+      _driver(prefs),
+      includePending: includePending,
+    );
+    _hasActiveScopeFence = summary.hasActiveScopeFence;
+    _unverifiedRecoveryAccount = summary.unverifiedRecoveryAccount;
+    _checkpointRecoveryFingerprint = summary.checkpointRecoveryFingerprint;
     if (_checkpointRecoveryFingerprint != null) {
       _recoveryStatusByKey[_switchRecoveryKey] = _switchRecoveryWarning;
     } else {
@@ -2079,134 +1963,156 @@ class LocalAssignmentRepository
     if (!await canCommit()) return null;
     final prefs = await SharedPreferences.getInstance();
     if (!crossEngineLockEnabled) await prefs.reload();
-    final owner = _owner(account);
-    if (!await canCommit() || prefs.get(_ownerKey) != owner) return null;
-    final primary = prefs.get(_switchRecoveryKey);
-    final history = prefs.get(_switchRecoveryHistoryKey);
-    final active = prefs.get('$_unverifiedActivePrefix$owner');
-    final archived = active == null ? null : prefs.get('$_archivePrefix$owner');
-    final pending = prefs.get(_switchKey);
-    if (primary == null &&
-        history == null &&
-        active == null &&
-        pending == null) {
-      return null;
-    }
-    final verifiedArchive = _checkpointValues(archived, owner);
-    final slots = history is List
-        ? history.take(_maxAdditionalRecoveryBackups).toList()
-        : const [];
-    final copies = <CheckpointRecoveryCopy>[
-      if (primary != null || pending != null)
-        _exportRecoveryCopy(
-          primary,
-          owner,
-          CheckpointRecoverySource.primary,
-          0,
-        ),
-      for (var index = 0; index < slots.length; index++)
-        _exportRecoveryCopy(
-          slots[index],
-          owner,
-          CheckpointRecoverySource.history,
-          index,
-        ),
-      if (active != null)
-        _exportRecoveryCopy(
-          active,
-          owner,
-          CheckpointRecoverySource.unverifiedActive,
-          0,
-          corroboratedBy: verifiedArchive ?? const {},
-        ),
-    ];
-    return (
-      fingerprint: AccountIdentity.hash(
-        jsonEncode([owner, primary, history, active, archived, pending]),
-      ),
-      copies: List<CheckpointRecoveryCopy>.unmodifiable(copies),
+    if (!await canCommit()) return null;
+    return AccountSwitchRecoveryMachine.buildRecoveryCopies(
+      _driver(prefs),
+      _owner(account),
     );
   });
 
-  static Map<String, dynamic>? _checkpointValues(Object? raw, String owner) {
-    if (raw is! String ||
-        raw.length > _maxRecoveryValueBytes ||
-        utf8.encode(raw).length > _maxRecoveryValueBytes) {
-      return null;
-    }
-    try {
-      final decoded = jsonDecode(raw);
-      if (decoded is! Map<String, dynamic> || decoded['owner'] != owner) {
-        return null;
-      }
-      final values = decoded['values'];
-      return values is Map<String, dynamic> ? values : null;
-    } on FormatException {
-      return null;
-    }
-  }
+  @override
+  bool get hasActiveScopeFence => _hasActiveScopeFence;
 
-  static CheckpointRecoveryCopy _exportRecoveryCopy(
-    Object? raw,
-    String owner,
-    CheckpointRecoverySource source,
-    int slot, {
-    Map<String, dynamic>? corroboratedBy,
-  }) {
-    final values = _checkpointValues(raw, owner);
-    final data = <String, Object?>{};
-    var state =
-        raw == null ||
-            (raw is String &&
-                raw.length < 128 &&
-                raw.startsWith('{"type":"checkpoint_backup_unavailable"'))
-        ? CheckpointRecoveryState.unavailable
-        : CheckpointRecoveryState.unverified;
-    if (values != null) {
-      const exportKeys = {
-        _notebookKey,
-        _pinnedV2Key,
-        _courseworkStateKey,
-        _courseTermPreferencesKey,
-      };
-      var skipped = false;
-      for (final key in exportKeys) {
-        final value = values[key];
-        if (value == null) continue;
-        // The account-switch recovery slot can contain a partial transaction.
-        // Its key/header alone cannot prove which account wrote each value.
-        if (value is! String ||
-            (corroboratedBy != null && corroboratedBy[key] != value)) {
-          skipped = true;
-          continue;
-        }
-        try {
-          data[key] = switch (key) {
-            _notebookKey => StudyNotebook.decode(value).toJson(portable: true),
-            _pinnedV2Key => PinnedAssignments.decode(value).toJson(),
-            _courseworkStateKey => LocalCourseworkState.decode(value).toJson(),
-            _ => CourseTermPreferences.decode(value).toJson(),
-          };
-        } on FormatException {
-          skipped = true;
-        }
-      }
-      if (data.isNotEmpty) {
-        state = skipped
-            ? CheckpointRecoveryState.partial
-            : CheckpointRecoveryState.verified;
-      } else if (!skipped) {
-        state = CheckpointRecoveryState.unavailable;
-      }
+  @override
+  Future<bool> checkActiveScopeFence() => _serialized(() async {
+    final prefs = await SharedPreferences.getInstance();
+    _refreshCheckpointRecovery(prefs, includePending: true);
+    return _hasActiveScopeFence;
+  });
+
+  @override
+  Future<void> deactivateActiveScopePreservingRecords() => _serialized(
+    () async {
+      final prefs = await SharedPreferences.getInstance();
+      await AccountSwitchRecoveryMachine.deactivateActiveScopePreservingRecords(
+        _driver(prefs),
+      );
+    },
+  );
+
+  @override
+  Future<void> clearOnLogout({
+    Future<bool> Function()? revokeCredentials,
+  }) => _serialized(() async {
+    final prefs = await SharedPreferences.getInstance();
+    final preserve = hasQuarantineOrRecoveryZoneInPrefs(prefs);
+    if (preserve) {
+      await AccountSwitchRecoveryMachine.deactivateActiveScopePreservingRecords(
+        _driver(prefs),
+      );
     }
-    return (
-      source: source,
+    if (revokeCredentials != null && !await revokeCredentials()) return;
+    if (!preserve) await _clearAllInPrefs(prefs);
+  });
+
+  @override
+  Future<bool> dismissUnverifiedRecoveryCopy(
+    String account, {
+    required int slot,
+    required String bundleFingerprint,
+    required Future<bool> Function() canCommit,
+  }) => _serialized(() async {
+    final prefs = await SharedPreferences.getInstance();
+    return AccountSwitchRecoveryMachine.dismissUnverifiedRecoveryCopy(
+      _driver(prefs),
+      account,
       slot: slot,
-      state: state,
-      fingerprint: data.isEmpty ? null : AccountIdentity.hash(raw! as String),
-      data: data.isEmpty ? null : Map.unmodifiable(data),
+      bundleFingerprint: bundleFingerprint,
+      canCommit: canCommit,
     );
-  }
+  });
+
+  @override
+  Future<SettingsRollbackBaseline?> readPendingSettingsRollbackBaseline(
+    String account,
+  ) => runScopedRead(
+    (prefs) async =>
+        AccountSwitchRecoveryMachine.readPendingSettingsRollbackBaseline(
+          _driver(prefs),
+          account,
+        ),
+    account: account,
+  );
+
+  @override
+  Future<PendingPinReconcileIntent?> readPendingPinReconcileIntent(
+    String account,
+  ) => runScopedRead(
+    (prefs) async => AccountSwitchRecoveryMachine.readPendingPinReconcileIntent(
+      _driver(prefs),
+      account,
+    ),
+    account: account,
+  );
+
+  @override
+  Future<void> savePendingPinReconcileIntent(
+    String account,
+    PendingPinReconcileIntent intent, {
+    required Future<bool> Function() canCommit,
+  }) => runScopedWrite(
+    (prefs) => AccountSwitchRecoveryMachine.savePendingPinReconcileIntent(
+      _driver(prefs),
+      account,
+      intent,
+    ),
+    account: account,
+    canCommit: canCommit,
+  );
+
+  @override
+  Future<void> clearStagedPinReconcileIntent(
+    String account, {
+    required Future<bool> Function() canCommit,
+  }) => runScopedWrite(
+    (prefs) => AccountSwitchRecoveryMachine.clearStagedPinReconcileIntent(
+      _driver(prefs),
+      account,
+    ),
+    account: account,
+    canCommit: canCommit,
+  );
+
+  @override
+  Future<void> markSettingsRollbackReconciled(
+    String account, {
+    required Future<bool> Function() canCommit,
+  }) => runScopedWrite(
+    (prefs) => AccountSwitchRecoveryMachine.markSettingsRollbackReconciled(
+      _driver(prefs),
+      account,
+    ),
+    account: account,
+    canCommit: canCommit,
+  );
+
+  @override
+  Future<void> clearPendingPinUnhideKeys(
+    String account, {
+    required Future<bool> Function() canCommit,
+  }) => runScopedWrite(
+    (prefs) => AccountSwitchRecoveryMachine.clearPendingPinUnhideKeys(
+      _driver(prefs),
+      account,
+    ),
+    account: account,
+    canCommit: canCommit,
+  );
+
+  @override
+  Future<void> acknowledgeObservedPinKeys(
+    String account,
+    Set<String> observedPinKeys, {
+    Future<bool> Function()? canCommit,
+  }) => runScopedWrite(
+    (prefs) => AccountSwitchRecoveryMachine.acknowledgeObservedPinKeys(
+      _driver(prefs),
+      account,
+      observedPinKeys,
+    ),
+    account: account,
+    canCommit: canCommit,
+  );
 
   @override
   Future<bool> clearCloudCheckpointRecoveryBackup(
@@ -2217,17 +2123,14 @@ class LocalAssignmentRepository
     await _checkSyncCommit(canCommit);
     final prefs = await SharedPreferences.getInstance();
     if (!crossEngineLockEnabled) await prefs.reload();
-    if (prefs.getString(_ownerKey) != _owner(account)) {
-      throw StaleSessionWriteException('当前账号已变化，请重新打开备份页面');
-    }
-    _refreshCheckpointRecovery(prefs, includePending: true);
-    if (checkpointRecoveryFingerprint != fingerprint) return false;
-    await _checkSyncCommit(canCommit);
-    for (final key in [_switchRecoveryHistoryKey, _switchRecoveryKey]) {
-      if (prefs.containsKey(key)) await _removeVerified(prefs, key);
-    }
-    _refreshCheckpointRecovery(prefs, includePending: true);
-    return !syncCheckpointNeedsRecovery;
+    return AccountSwitchRecoveryMachine.clearCloudCheckpointRecoveryBackup(
+      _driver(prefs),
+      account,
+      fingerprint: fingerprint,
+      currentAckFingerprint: () => checkpointRecoveryFingerprint,
+      currentNeedsRecovery: () => syncCheckpointNeedsRecovery,
+      checkCommit: () => _checkSyncCommit(canCommit),
+    );
   });
   @override
   String? get recoveryWarning => _recoveryStatusByKey.isEmpty
@@ -2247,10 +2150,11 @@ class LocalAssignmentRepository
 
   Future<List<CourseRef>> _loadCourses({String? account}) async {
     final p = await SharedPreferences.getInstance();
+    await _recoverNotebookCheckpoint(p);
     if (account != null) {
       _checkOwner(p, account);
-    } else if (p.containsKey(_switchKey)) {
-      throw StateError('账号本机记录切换未完成，请重新登录后恢复');
+    } else {
+      ensureActiveScopeReadableInPrefs(p);
     }
     final raw = p.get(StorageKeyRegistry.courseRefs);
     final valid = <CourseRef>[];
@@ -2296,10 +2200,15 @@ class LocalAssignmentRepository
     if (canCommit != null && !await canCommit()) {
       throw StaleSessionWriteException('账号会话已变化，旧课程结果已拒绝提交');
     }
+    await _recoverNotebookCheckpoint(p);
     if (account != null) {
       _checkOwner(p, account);
-    } else if (p.containsKey(_switchKey)) {
-      throw StaleSessionWriteException('账号本机记录切换未完成，请重新登录后恢复');
+    } else {
+      ensureActiveScopeReadableInPrefs(
+        p,
+        throwStale: true,
+        message: '账号本机记录切换未完成，请重新登录后恢复',
+      );
     }
     await _writeVerified(
       p,
@@ -2318,10 +2227,21 @@ class LocalAssignmentRepository
 
   Future<void>? _tail;
 
+  Future<void> _reloadPrefsClearingDirtyFlag(SharedPreferences prefs) async {
+    await prefs.reload();
+    _prefsCacheDirtyAfterFailedReload = false;
+  }
+
   Future<T> _serialized<T>(Future<T> Function() action) {
     // Seed lazily in the caller's zone, including WidgetTester's fake clock.
     final result = (_tail ?? Future<void>.value()).then((_) async {
-      if (!crossEngineLockEnabled) return action();
+      if (!crossEngineLockEnabled) {
+        if (_prefsCacheDirtyAfterFailedReload) {
+          final prefs = await SharedPreferences.getInstance();
+          await _reloadPrefsClearingDirtyFlag(prefs);
+        }
+        return action();
+      }
       final acquired = await _backgroundReminderGateway.acquireWriteLease(
         _writeOwner,
       );
@@ -2332,7 +2252,7 @@ class LocalAssignmentRepository
       StackTrace? primaryStack;
       try {
         final prefs = await SharedPreferences.getInstance();
-        await prefs.reload();
+        await _reloadPrefsClearingDirtyFlag(prefs);
         return await action();
       } catch (error, stack) {
         primaryError = error;
@@ -2451,15 +2371,25 @@ class LocalAssignmentRepository
     Set<String> hiddenCompletedIds = const {},
     bool includeCompleted = false,
   }) {
-    final state = _Journal(existing, {...hiddenCompletedIds}, null);
+    final state = LocalJournalState(existing, {...hiddenCompletedIds}, null);
     state.merge(incoming);
     return includeCompleted ? state.journal : state.pending;
   }
 
   @override
   Future<void> clear() => _serialized(() async {
-    _lastVerifiedRawByKey.clear();
     final prefs = await SharedPreferences.getInstance();
+    if (hasQuarantineOrRecoveryZoneInPrefs(prefs)) {
+      await AccountSwitchRecoveryMachine.deactivateActiveScopePreservingRecords(
+        _driver(prefs),
+      );
+      return;
+    }
+    await _clearAllInPrefs(prefs);
+  });
+
+  Future<void> _clearAllInPrefs(SharedPreferences prefs) async {
+    _lastVerifiedRawByKey.clear();
     var failures = 0;
     for (final key in {
       StorageKeyRegistry.syncAttemptAt,
@@ -2478,30 +2408,32 @@ class LocalAssignmentRepository
       _switchRecoveryKey,
       _switchRecoveryHistoryKey,
       _switchRecoveryOwnerKey,
+      _recoveryStateKey,
       StorageKeyRegistry.journalAccountSwitchRecoveryScopes,
       ...prefs.getKeys().where(
         (key) =>
             key.startsWith(_archivePrefix) ||
-            key.startsWith(_unverifiedActivePrefix),
+            key.startsWith(_unverifiedActivePrefix) ||
+            key.startsWith(_unverifiedHistoryPrefix),
       ),
     }) {
       try {
         await _removeVerified(prefs, key);
-      } catch (_) {
+      } on Object {
         failures++;
       }
     }
+    _refreshCheckpointRecovery(prefs);
     if (failures != 0) {
       debugPrint('[JournalRecovery] logout_cleanup_failed=$failures');
       throw const LocalStorageWriteException('待办同步本机记录删除失败');
     }
-  });
+  }
 
-  Future<_Journal> _read() async {
+  Future<LocalJournalState> _read() async {
     final prefs = await SharedPreferences.getInstance();
-    if (prefs.containsKey(_switchKey)) {
-      throw StateError('账号本机记录切换未完成，请重新登录后恢复');
-    }
+    await _recoverNotebookCheckpoint(prefs);
+    ensureActiveScopeReadableInPrefs(prefs);
     final encoded = prefs.getString(_key);
     if (encoded != null) {
       try {
@@ -2518,7 +2450,7 @@ class LocalAssignmentRepository
           encoded,
           courseTaskKeys: courseTaskKeys,
         );
-        return _Journal(
+        return LocalJournalState(
           valid,
           Set<String>.from(decoded['hidden'] as List),
           DateTime.tryParse(decoded['lastSync'] as String? ?? '')?.toLocal(),
@@ -2526,11 +2458,16 @@ class LocalAssignmentRepository
         );
       } on FormatException {
         await _backupDamaged(prefs, encoded);
-        return _Journal([], {}, null);
+        return LocalJournalState([], {}, null);
       } on TypeError {
         await _backupDamaged(prefs, encoded);
-        return _Journal([], {}, null);
+        return LocalJournalState([], {}, null);
       }
+    }
+    if (!prefs.containsKey(_oldItems) &&
+        !prefs.containsKey(_oldHidden) &&
+        !prefs.containsKey(_oldSync)) {
+      return LocalJournalState([], {}, null);
     }
     final rawLegacy = prefs.getString(_oldItems) ?? '[]';
     List<Assignment> items;
@@ -2563,7 +2500,7 @@ class LocalAssignmentRepository
     }
     final foreignOnly =
         retained.isEmpty && items.any((item) => obsolete(item.id));
-    final state = _Journal(
+    final state = LocalJournalState(
       retained,
       hidden,
       foreignOnly
@@ -2667,14 +2604,14 @@ class LocalAssignmentRepository
   }
 
   Future<void> _save(
-    _Journal state, {
+    LocalJournalState state, {
     Future<bool> Function()? canCommit,
     String rejectedMessage = '账号会话已变化，旧写入已拒绝提交',
   }) async {
     final prefs = await SharedPreferences.getInstance();
     final raw = await _encodeVerifiedPayload(
       state.toJson(),
-      _encodeJournalStatic,
+      AccountSwitchRecoveryCodec.encodeJournalStatic,
     );
     if (canCommit != null && !await canCommit()) {
       throw StaleSessionWriteException(rejectedMessage);
@@ -2686,304 +2623,50 @@ class LocalAssignmentRepository
   }
 }
 
-class _Journal {
-  _Journal(
-    List<Assignment> records,
-    this.hidden,
-    this.lastSync, {
-    Map<String, String> courseTaskKeys = const {},
-  }) : byId = {
-         // The UI reads the full journal, so migrate legacy completion labels
-         // into status instead of filtering them only from the pending getter.
-         for (final a in records)
-           a.id: _oldCompletedPeerReview(a)
-               ? a.copyWith(status: 'submitted')
-               : a,
-       },
-       courseTaskKeys = {
-         ...courseTaskKeys,
-         for (final a in records)
-           if (a.source == AssignmentSource.classroomActivity &&
-               a.courseTaskKey != null)
-             a.id: a.courseTaskKey!,
-       };
-  final Map<String, Assignment> byId;
-  final Map<String, String> courseTaskKeys;
-  final Set<String> hidden;
-  DateTime? lastSync;
-  int identityConflictCount = 0;
-  final identityConflictSources = <String>{};
+class _PrefsDriver implements ScopedPrefDriver {
+  const _PrefsDriver(this._repo, this._prefs);
 
-  Map<String, dynamic> toJson() => {
-    'schemaVersion': 2,
-    'records': byId.values
-        .map(
-          (a) => {
-            ...a.toJson(),
-            if (courseTaskKeys[a.id] != null)
-              'courseTaskKey': courseTaskKeys[a.id],
-          },
-        )
-        .toList(),
-    'hidden': hidden.toList()..sort(),
-    'lastSync': lastSync?.toUtc().toIso8601String(),
-  };
-  List<Assignment> get journal =>
-      byId.values.where((a) => !hidden.contains(a.id)).toList()
-        ..sort(Assignment.compareByDeadline);
-  List<Assignment> get pending => journal
-      .where((a) => !a.isCompleted && !_oldCompletedPeerReview(a))
-      .toList();
+  final LocalAssignmentRepository _repo;
+  final SharedPreferences _prefs;
 
-  // Only old parsed peer-review rows used a combined label in place of status.
-  static bool _oldCompletedPeerReview(Assignment a) =>
-      !_isTypedClassroomTask(a) &&
-      a.status == 'pending' &&
-      RegExp(
-        r'^互评作业\s+(已互评|已完成|已提交|已评价|评价完成|互评完成)$',
-      ).hasMatch(a.requirementsText.trim());
+  @override
+  Object? readRaw(String key) => _prefs.get(key);
 
-  static bool _isTypedClassroomTask(Assignment a) =>
-      a.source == AssignmentSource.classroomActivity &&
-      const {35, 42, 77}.contains(a.activityType);
+  @override
+  String? readString(String key) => _prefs.getString(key);
 
-  static String? _workKey(Assignment a) {
-    // A classroom task may carry a work URL, but activeId is not workId.
-    if (a.source == AssignmentSource.classroomActivity &&
-        a.activityType != null) {
-      return null;
-    }
-    if (a.id.startsWith('cx:work:')) return a.id;
-    final uri = Uri.tryParse(a.submitUrl ?? '');
-    if (uri == null || !uri.host.endsWith('.chaoxing.com')) return null;
-    final q = uri.queryParameters.map((k, v) => MapEntry(k.toLowerCase(), v));
-    final course = q['courseid'],
-        clazz = q['classid'] ?? q['clazzid'] ?? q['jclassid'];
-    final work = q['workid'] ?? q['taskrefid'];
-    if ([course, clazz, work].any((v) => v == null || v.isEmpty)) return null;
-    return 'cx:work:$course:$clazz:$work';
-  }
+  @override
+  bool hasKey(String key) => _prefs.containsKey(key);
 
-  static String? _activityKey(Assignment a) {
-    if (a.source == AssignmentSource.classroomActivity &&
-        a.courseTaskKey != null) {
-      return a.courseTaskKey;
-    }
-    final uri = Uri.tryParse(a.submitUrl ?? '');
-    if (uri == null || !uri.host.endsWith('.chaoxing.com')) return null;
-    final q = uri.queryParameters.map((k, v) => MapEntry(k.toLowerCase(), v));
-    final course = q['courseid'],
-        clazz = q['classid'] ?? q['clazzid'] ?? q['jclassid'];
-    final active = q['activeid'];
-    if ([course, clazz, active].any((v) => v == null || v.isEmpty)) return null;
-    return 'cx:${a.id.startsWith('cx:exam:') ? 'exam' : 'activity'}:$course:$clazz:$active';
-  }
+  @override
+  Set<String> allKeys() => _prefs.getKeys();
 
-  static String? _classroomTaskKey(Assignment a) {
-    if (a.activityType != null &&
-        !const {35, 42, 77}.contains(a.activityType)) {
-      return null;
-    }
-    if (a.source == AssignmentSource.legacyUnknown) {
-      // Older rows may predate source classification. Only a model-validated
-      // activity identity can upgrade them, never a title or work-ID suffix.
-      return a
-          .copyWith(source: AssignmentSource.classroomActivity)
-          .courseTaskKey;
-    }
-    return a.source == AssignmentSource.classroomActivity
-        ? _activityKey(a)
-        : null;
-  }
+  @override
+  Future<bool> putString(String key, String value) =>
+      _prefs.setString(key, value);
 
-  void _mergeClassroomTask(Assignment item) {
-    final key = item.courseTaskKey!;
-    item = item.copyWith(persistedCourseTaskKey: key);
-    final matches = byId.values
-        .where((a) => (_classroomTaskKey(a) ?? courseTaskKeys[a.id]) == key)
-        .toList();
-    final incompatible = matches.any(
-      (a) => a.activityType != null && a.activityType != item.activityType,
-    );
-    Assignment? prior;
-    if (matches.length > 1 || incompatible) {
-      // Never choose one alias and delete the others. Their IDs may each own
-      // personal notes, attachment references and daily-plan entries.
-      identityConflictCount++;
-      identityConflictSources.add(item.reminderSourceKey!);
-      for (final alias in matches) {
-        if (alias.id == item.id) continue;
-        byId[alias.id] = alias.copyWith(
-          status: 'unknown',
-          availability: AssignmentAvailability.unknown,
-          clearCompletedAt: true,
-        );
-      }
-      prior = byId[item.id];
-      if (prior != null &&
-          ((_classroomTaskKey(prior) ?? courseTaskKeys[prior.id]) != key ||
-              (prior.activityType != null &&
-                  prior.activityType != item.activityType))) {
-        return;
-      }
-    } else if (matches.isNotEmpty) {
-      prior = matches.single;
-    } else if (byId.containsKey(item.id)) {
-      // A reused storage ID with another business identity is also ambiguous.
-      identityConflictCount++;
-      identityConflictSources.add(item.reminderSourceKey!);
-      return;
-    }
-    if (prior != null) {
-      if (item.lastSyncedAt.isBefore(prior.lastSyncedAt)) return;
-      item = item.copyWith(
-        id: prior.id,
-        submitUrl: item.submitUrl ?? prior.submitUrl,
-        aiPracticePublishUuid: item.submitUrl == null
-            ? prior.aiPracticePublishUuid
-            : item.aiPracticePublishUuid,
-      );
-      // An opaque legacy ID depends on its verified activity URL. A work URL
-      // or a URL for another activity must not change that retained identity.
-      if (item.submitUrl != null && item.linkedActivityKey != key) {
-        item = item.copyWith(
-          submitUrl: prior.submitUrl,
-          aiPracticePublishUuid: prior.aiPracticePublishUuid,
-          clearAiPracticePublishUuid: prior.aiPracticePublishUuid == null,
-          clearSubmitUrl: prior.submitUrl == null,
-        );
-      }
-      item = _preserveFailedDeadline(item, prior);
-    }
-    // Personal activity evidence can reopen a task. Unknown is also the
-    // current observation, so a previous completedAt must not imply completion.
-    if (!item.isCompleted) item = item.copyWith(clearCompletedAt: true);
-    byId[item.id] = item;
-    courseTaskKeys[item.id] = key;
-  }
+  @override
+  Future<bool> deleteKey(String key) => _prefs.remove(key);
 
-  static Assignment _preserveFailedDeadline(Assignment item, Assignment prior) {
-    var next = item;
-    // Restored observations carry an epoch sync marker. Their portable times
-    // cannot become server-backed archive evidence merely because one later
-    // sync matches the identity; only an earlier genuine sync may be carried
-    // forward when the new response omits these fields.
-    if (prior.lastSyncedAt.millisecondsSinceEpoch > 0) {
-      if (next.publishedAt == null && prior.publishedAt != null) {
-        next = next.copyWith(publishedAt: prior.publishedAt);
-      }
-      final hasIncomingStart =
-          next.availableFromAt != null || next.availableFromText != null;
-      if (!hasIncomingStart) {
-        next = next.copyWith(
-          availableFromAt: prior.availableFromAt,
-          availableFromText: prior.availableFromText,
-        );
-      }
-    }
-    // Completed work sometimes stops exposing its deadline in a refreshed
-    // list. That absence is not evidence that the previous time was wrong.
-    final preserveCompleted =
-        next.isCompleted &&
-        !next.deadlineTrusted &&
-        prior.deadlineTrusted &&
-        prior.deadlineAt != null;
-    if (!next.deadlineReadFailed && !preserveCompleted) return next;
-    return next.copyWith(
-      deadlineAt: prior.deadlineAt,
-      deadlineTrusted: prior.deadlineTrusted,
-      deadlineRawText: prior.deadlineRawText,
-      clearDeadlineRawText: prior.deadlineRawText == null,
-      clearDeadlineAt: prior.deadlineAt == null,
-    );
-  }
+  @override
+  Future<void> writeVerified(String key, String value, String failureMessage) =>
+      _repo._writeVerified(_prefs, key, value, failureMessage);
 
-  void merge(List<Assignment> incoming) {
-    final oldIds = <String, List<String>>{};
-    for (final a in byId.values) {
-      if (_isTypedClassroomTask(a)) continue;
-      for (final key in {_workKey(a), _activityKey(a)}) {
-        if (key != null) (oldIds[key] ??= []).add(a.id);
-      }
-    }
-    for (var item in incoming) {
-      if (item.hasExamIdentity) {
-        final prior = byId[item.id];
-        if (prior == null || !item.lastSyncedAt.isBefore(prior.lastSyncedAt)) {
-          if (prior?.hasExamIdentity == true) {
-            final info = item.exam!.retainingHistoricalTimes(prior!.exam!);
-            item = item.copyWith(
-              exam: info,
-              deadlineAt: info.endAt,
-              deadlineTrusted: info.endTrusted,
-              clearDeadlineAt: info.endAt == null,
-            );
-          }
-          byId[item.id] = item.isCompleted
-              ? item
-              : item.copyWith(clearCompletedAt: true);
-        }
-        continue;
-      }
-      if (item.isSupportedClassroomTask) {
-        _mergeClassroomTask(item);
-        continue;
-      }
-      // Generic activity observations cannot replace typed personal evidence,
-      // even when an earlier upgrade retained an opaque journal ID.
-      final classroomKey = _classroomTaskKey(item);
-      if (classroomKey != null &&
-          byId.values.any(
-            (a) =>
-                _isTypedClassroomTask(a) &&
-                (_classroomTaskKey(a) ?? courseTaskKeys[a.id]) == classroomKey,
-          )) {
-        continue;
-      }
-      final key = _workKey(item) ?? _activityKey(item) ?? item.id;
-      var prior = byId[key];
-      if (prior != null && _isTypedClassroomTask(prior)) continue;
-      final aliases =
-          <String>{
-            ...oldIds.remove(key) ?? const <String>[],
-            ...oldIds.remove(_activityKey(item)) ?? const <String>[],
-          }..removeWhere(
-            (id) => byId[id] != null && _isTypedClassroomTask(byId[id]!),
-          );
-      final candidates = {if (prior != null) key, ...aliases};
-      if (candidates.length > 1) {
-        identityConflictCount++;
-        aliases.clear();
-      }
-      for (final alias in aliases) {
-        if (alias == key) continue;
-        final old = byId.remove(alias);
-        courseTaskKeys.remove(alias);
-        prior ??= old;
-        if (hidden.remove(alias)) hidden.add(key);
-      }
-      if (item.id != key) item = item.copyWith(id: key);
-      if (prior != null) {
-        if (item.lastSyncedAt.isBefore(prior.lastSyncedAt)) {
-          byId[key] = prior.copyWith(id: key);
-          continue;
-        }
-        item = _preserveFailedDeadline(item, prior);
-        // An ambiguous response cannot undo a verified submission. Reopening
-        // requires the student's explicit returned / redo state.
-        if (prior.isCompleted &&
-            !item.isCompleted &&
-            item.status != 'returned') {
-          item = item.copyWith(
-            status: prior.status,
-            completedAt: prior.completedAt,
-          );
-        }
-      }
-      if (_oldCompletedPeerReview(item)) {
-        item = item.copyWith(status: 'submitted');
-      }
-      byId[key] = item;
-    }
-  }
+  @override
+  Future<void> removeVerified(String key) => _repo._removeVerified(_prefs, key);
+
+  @override
+  Future<void> restoreScope(Map<String, dynamic> snapshot) =>
+      LocalAssignmentRepository._restoreScope(_prefs, snapshot);
+
+  @override
+  Future<void> backupDamagedSwitchRaw(Object pending) =>
+      _repo._backupDamagedSwitchRaw(_prefs, pending);
+
+  @override
+  void refreshCheckpointRecovery({bool includePending = false}) =>
+      _repo._refreshCheckpointRecovery(_prefs, includePending: includePending);
+
+  @override
+  void clearVerifiedCache() => _repo._lastVerifiedRawByKey.clear();
 }

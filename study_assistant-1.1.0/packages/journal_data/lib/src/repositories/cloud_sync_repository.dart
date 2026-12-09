@@ -83,6 +83,7 @@ abstract interface class CloudSyncRepository {
     required Future<bool> Function() canCommit,
     Map<String, CourseworkSyncChange> courseworkChanges = const {},
     void Function(LocalCourseworkState)? didCommit,
+    bool promoteStagedPinReconcile = false,
   });
 
   Future<void> clearCloudSettingsMetadata(

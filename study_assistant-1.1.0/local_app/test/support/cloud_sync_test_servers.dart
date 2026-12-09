@@ -157,6 +157,36 @@ class SettingsServer implements CloudSyncTransport {
     );
   }
 
+  Future<void> seedPins(
+    CloudSyncKeyMaterial keys,
+    PinnedAssignments pins, {
+    int? version,
+  }) async {
+    final vault = _vaults.putIfAbsent(keys.vaultId, () => {});
+    final firstId = cloudSettingsPinId(0);
+    final recordVersion = version ?? (vault[firstId]?.version ?? 0) + 1;
+    for (var slot = 0; slot < cloudSettingsPinShardCount; slot++) {
+      final id = cloudSettingsPinId(slot);
+      _retain(keys.vaultId, id, vault[id]);
+      final shard = PinnedAssignments(
+        keys: pins.keys.skip(slot * 13).take(13),
+        manuallyOrdered: pins.manuallyOrdered,
+      );
+      vault[id] = CloudSyncRemoteItem(
+        entryId: id,
+        version: recordVersion,
+        seq: ++_seq,
+        deleted: false,
+        envelope: await _crypto.encryptSettingsPayload(
+          keys: keys,
+          entryId: id,
+          recordVersion: recordVersion,
+          payload: shard.toJson(),
+        ),
+      );
+    }
+  }
+
   @override
   Future<CloudSyncPullPage> pull({
     required CloudSyncKeyMaterial keys,

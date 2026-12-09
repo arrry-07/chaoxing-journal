@@ -49,6 +49,7 @@ class BackgroundCheckResult {
   });
 
   static const outsideWindowSkipReason = 'outsideWindow';
+  static const checkpointRecoveryFenceSkipReason = 'checkpoint_recovery_fence';
 
   final bool success;
   final bool skipped;

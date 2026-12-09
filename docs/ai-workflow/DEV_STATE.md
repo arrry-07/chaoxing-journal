@@ -3,6 +3,12 @@
 > 阶段收口或停机交接提交时更新本文件（同阶段中间小提交无需重复刷写）；只保留最近 5 条主记录且全文件 ≤55 行（由 `scripts/check_docs_freshness.py` 机检），更早记录随发布收口归档。
 > 每条固定三段：已完成改动 / 当前提交与状态 / 下一步，每段 1–2 句，只留结论与证据指针。
 
+## 2026-12-09 · 问题 b 恢复重设计 R3b 跨厂商增量复审停机交接（未发版）
+
+- 已完成改动。在隔离工作树 `wt-issue-b-v270`（`fix/issue-b-v270-recovery`）完成问题 b Phase 1 + Phase 2 架构简化收口与 R3 5 项阻断修复（代码提交 `2a010a0d`，相对 `origin/main @ f8250869` 领先 17 个提交，未推送、未冻结发版）；证据链全绿：`23/23` 同块严格断言变异 `PASS-RED`、UTC 全量（Flutter `2598 pass / 1 skip`）、真实三偏移多时区（`+480/-480/-420`，280×3）、Android `--local-fast` 与治理/安全/Pigeon 四道门禁均 `EXIT=0`。
+- 当前提交与状态。`codex/gpt-6.2-astra (xhigh)` R3b 增量只读复审（`ctx_f3114651e91d`）确认 `01`、`05` 与双证据缺口已关闭，但因剩余 1 项 P0 + 2 项重大 P1 给出 `BLOCK`：① `03` 同号受损归档登出后未围栏导致无凭据冷开可读 A 活跃数据、误清提醒偏移及非字符串归档抛错早于清认证；② `09` 仅待观测置顶在冷开逻辑提升后，下一次普通同步丢失 `reconcileToken` 致旧基线复活并撤销取消置顶；③ `10` Stage 7/8 读失败后仍用默认夜间设置重排个人日程，且设备全局恢复提前清零失败守门位。已触达 2 轮复审硬刹并按维护者要求停机收口；详细检查点见本机 `commander-state.md` 与 `D:/campus-tools/release-evidence/v2.7.0/2026-12-09-issue-b-astra-review-r3b.md`。
+- 下一步。待维护者回归拍板剩余 3 项阻断修复分工（沿 `ctx_f3114651e91d` 由 Astra 续修后交 Gemini 复核，或由 Gemini 修复后再审）取得 `PASS`，随后进入 Stage 2 正式冻结与三端验收发版，最终交接 P0.0 物理目录搬迁。
+
 ## 2026-12-08 · v2.6.0+177 工程治理终态正式发布
 
 - 已完成改动。冻结并正式发布 Route A 全周期终态（P2 存储收口、P3 领域控制器、P4 11 通道 / 88 方法 Pigeon 27.3.0 化与 7 文件单锁 `ReminderDatabase` 拆分、P5 终态 ADR 0007–0011、棘轮封顶与 Archify 架构图刷新），附带在 `a5cea46a` 修复 `pigeon 27.3.0` `useJni` 未定义参数并使本地 `verify_local_gate.py` 纳入 `pigeons/` 对齐 CI。
@@ -26,12 +32,6 @@
 - 已完成改动。按 `C3.1`–`C3.5` 五个子检查点依次抽离 `SessionController`（共享 `SerialOperationQueue`）、`SyncController` / `ReturnCheckTracker`（锁定 Ruling P3-3 提交时序夹具）、`ReminderController`（不可变视图与乐观并发版本校验）、`PersonalController` / `DisplayPreferencesController` / `CloudSyncController`（`_cloudPauseRequested` 不阻断新 `revision` 禁用态落盘）并归位 `CampusController`（收口 `CapturedCampusPayload` 零闭包边界）与 `AppUpdateController`；`C3.5` 建立轻量 `JournalScope` 与 8 组窄只读/动作接口，迁移全部 `lib/src/features/**`、入口与测试，物理删除 `assignment_store.dart` 及 5 个 part，加严 `features/ -> domain/` 与 Tarjan SCC==1 无环架构守卫；棘轮收紧至 `assignment_store_fields_max=0`、`assignment_store_lib_importers_max=0`、`local_repository_lines_max=2989`、`silent_catch_underscore_max=78`，26 张页面金样树哈希 `8c6988d6` 零变化。
 - 当前提交与状态。执行分支 `refactor/p3-domain-controllers`（基于 `origin/dev @ d3319ba2`），代码终审基点 `a2c5b34b`（`C3.1`–`C3.5` 全部通过 `codex/gpt-6.2-astra (xhigh)` 跨厂商独立只读复审 `PASS`）；`a2c5b34b` 串行三项门禁全绿（UTC 全量 `+2544 ~1`、Dual-TZ `+205`、Android `--local-fast` 29s，`EXIT_CODE=0`、`OOM=0`）。C3 原签双 ABI 自测包（SHA-256 `c4aa0ab5…`，`verify_apk_and_report.py` 全过）已完成华为真机（`MKB4C20605047402`，`firstInstallTime=2026-11-11 22:53:16` 保留）、MuMu「学习通」（`127.0.0.1:16448`，`firstInstallTime=2026-11-04 19:05:10` 与 CE/DE inode 保留）保数据覆装、FB-005 双向排序、浅深主题、多页巡检及 0 崩溃日志与原图复核，并互斥完成隔离 AVD `cx-journal-iso35` `v2.4.0+175 -> C3` 直升与 C3 `AppUpdateController.install()` 拉起系统安装器实测；缺隔离测试账号/样本的旧版 `.xxtbackup` 实导、跨账号 A/B 备份拒绝与 AVD 多账号旧数据直升按确认口径顺延记账（自动化单测/契约测试已覆盖）。[P3 交接单](../archive/handoffs/2026-12-08-v2.5.1-P3状态层重构收口与续接交接单.md)
 - 下一步。快进推送 `origin/dev` 并清理 `refactor/p3-domain-controllers` worktree 与本地分支，按维护者全量发布授权继续进入 P4（Pigeon 通道化 + `ReminderDatabase.kt` 按表拆分）→ P5 → 正式发布。
-
-## 2026-12-08 · Route A 治理迭代阶段 P2 存储收口（第一、二部分与 C2 设备证据收口完成）
-
-- 已完成改动。第一部分落盘零 Flutter 纯包 `packages/journal_data`、5 个甲类主接口与 8 个乙类窄接口/跨界端口、五张清单金样测试（57/2/4/6/10）及两层 37 条契约测试（46 项变异全红，`5f63d904` 收口）。第二部分落盘声明式 `StorageKeyRegistry` 并派生五张清单（金样零改动全绿）；将 `CampusStore`、`AppUpdateController`、`LocalNotificationService`、`ReminderRuleStore`、`BackgroundCheckSettingsStore`、`AssignmentChangeLog`、`NativeSharedPrefsAdapter`、`DemoDataCatalog` 及 `AssignmentStore` 主文件与 4 个 `part` 全部收回至 `local_app/lib/src/local/` 仓储实现层（共用单一 `LocalAssignmentRepository` 写队列与 `WriteLeasePort` 租约，30 处 `reload` 位置与动态触发时序 1:1 保持）；以「静态守卫 + 调试期 `assert` + 运行时键子集测试」三层收口「存储键必须登记」，26 张页面金样树哈希 `8c6988d6` 未变。
-- 当前提交与状态。已合入 `v2.5.0+176` 收口基线并快进推送至 `origin/dev @ d3319ba24d32b8ffae2a09f3c245a35e62deb650`（`codex/gpt-6.2-astra (xhigh)` 复审 `PASS`，UTC `+2490 ~1` / Dual-TZ / Android 快检全绿，临时分支与 worktree 已清理）；C2 设备验收已完成 MuMu 保数据升级与冷备、隔离 AVD `2.4.0+175 -> C2` 覆盖升级、演示包隔离及真实应用内更新（`2.4.0+175 -> 2.5.0+176`），缺隔离测试凭据的旧业务迁移/旧备份导入/成对 AVD 云同步如实单列顺延；`CampusStore` 闭包解码 P2 已在 P3 `C3.4` 收口，问题 b 保留独立分支待发版后重设计，其余既有顺延项见[反馈台账](../待处理体验反馈.md)。
-- 下一步。已交棒进入 P3 状态层去上帝类（见首条记录）。
 
 <a id="工作流成效观察"></a>
 

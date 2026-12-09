@@ -169,6 +169,8 @@ class ReminderController extends ChangeNotifier {
   bool _allowUrgentDeadlineNightBreakthrough = false;
   String _deadlineChannelId = DeadlineChannelIds.assignmentV3;
   bool _migratedDeadlineChannelToV3ThisRestore = false;
+  bool _reminderSettingsRestoreFailed = false;
+  bool _backgroundSettingsRestoreFailed = false;
   BackgroundCheckSettings _backgroundCheckSettings =
       ReminderSettingsView.defaultBackgroundCheckSettings;
 
@@ -352,8 +354,14 @@ class ReminderController extends ChangeNotifier {
     _allowUrgentDeadlineNightBreakthrough = false;
     _deadlineChannelId = DeadlineChannelIds.assignmentV3;
     _migratedDeadlineChannelToV3ThisRestore = false;
-    notificationService.activeDeadlineChannelId =
-        DeadlineChannelIds.assignmentV3;
+    _reminderSettingsRestoreFailed = _session.isAuthenticated;
+    _backgroundSettingsRestoreFailed = _session.isAuthenticated;
+    _backgroundCheckSettings =
+        ReminderSettingsView.defaultBackgroundCheckSettings;
+    if (!_session.isAuthenticated) {
+      notificationService.activeDeadlineChannelId =
+          DeadlineChannelIds.assignmentV3;
+    }
     _error = null;
     _hooks.onReminderErrorUpdated?.call(null);
     syncNotifiersOnly();
@@ -373,6 +381,17 @@ class ReminderController extends ChangeNotifier {
     _error = null;
     _hooks.onReminderErrorUpdated?.call(null);
     syncNotifiersOnly();
+  }
+
+  bool get _reminderSettingsReady =>
+      !_reminderSettingsRestoreFailed && !_backgroundSettingsRestoreFailed;
+
+  void markRestoreSettingsHealth({
+    required bool reminderSettingsRead,
+    required bool backgroundSettingsRead,
+  }) {
+    _reminderSettingsRestoreFailed = !reminderSettingsRead;
+    _backgroundSettingsRestoreFailed = !backgroundSettingsRead;
   }
 
   Future<void> restorePrivacyStage({
@@ -521,18 +540,27 @@ class ReminderController extends ChangeNotifier {
     notificationService.activeDeadlineChannelId = snap.authenticated
         ? _deadlineChannelId
         : DeadlineChannelIds.assignmentV3;
+    _reminderSettingsRestoreFailed = false;
     syncNotifiersOnly();
   }
 
   Future<void> restoreBackgroundCheckSettingsStage() async {
     final snap = _session.captureSnapshot();
+    if (!snap.authenticated || snap.account == null) {
+      _backgroundCheckSettings =
+          ReminderSettingsView.defaultBackgroundCheckSettings;
+      _backgroundSettingsRestoreFailed = false;
+      syncNotifiersOnly();
+      return;
+    }
     final loaded = await reminderSettingsDirectWrites
         .loadAndMigrateBackgroundCheck(
-          account: snap.authenticated ? snap.account : null,
+          account: snap.account,
           canCommit: _session.scopedWriteGateFor(snap),
         );
     if (!_session.isSessionCurrent(snap)) return;
     _backgroundCheckSettings = loaded;
+    _backgroundSettingsRestoreFailed = false;
     syncNotifiersOnly();
   }
 
@@ -1100,19 +1128,25 @@ class ReminderController extends ChangeNotifier {
         return false;
       }
     }
+    final settingsReady = !snap.authenticated || _reminderSettingsReady;
+    final effectiveUpdateAssignmentReminders =
+        updateAssignmentReminders && settingsReady;
+    final effectiveUpdateManual = updateManual && settingsReady;
+    final effectiveUpdateSummary =
+        updateSummary && !_reminderSettingsRestoreFailed;
     var manualRescheduleSucceeded = false;
     final fullRefresh =
-        updateAssignmentReminders &&
-        updateSummary &&
-        updateManual &&
+        effectiveUpdateAssignmentReminders &&
+        effectiveUpdateSummary &&
+        effectiveUpdateManual &&
         updateWidget;
     if (fullRefresh) {
       _warningBuckets.clearAll();
     } else {
       _warningBuckets.clearSelectedBuckets(
-        deadline: updateAssignmentReminders,
-        summary: updateSummary,
-        manual: updateManual,
+        deadline: effectiveUpdateAssignmentReminders,
+        summary: effectiveUpdateSummary,
+        manual: effectiveUpdateManual,
         widget: updateWidget,
       );
     }
@@ -1146,13 +1180,15 @@ class ReminderController extends ChangeNotifier {
         ? (_hooks.readDailyPlanAssignmentLookup?.call() ??
               const <String, Assignment>{})
         : const <String, Assignment>{};
-    notificationService.allowUrgentNightBreakthrough =
-        snap.authenticated && _allowUrgentDeadlineNightBreakthrough;
-    notificationService.activeDeadlineChannelId = snap.authenticated
-        ? _deadlineChannelId
-        : DeadlineChannelIds.assignmentV3;
+    if (settingsReady) {
+      notificationService.allowUrgentNightBreakthrough =
+          snap.authenticated && _allowUrgentDeadlineNightBreakthrough;
+      notificationService.activeDeadlineChannelId = snap.authenticated
+          ? _deadlineChannelId
+          : DeadlineChannelIds.assignmentV3;
+    }
     if (!_privacyCleanupPending) {
-      if (updateAssignmentReminders) {
+      if (effectiveUpdateAssignmentReminders) {
         if (_session.nativeReminderAvailable && snap.authenticated) {
           final controlsApplied = await SyncTimingRecorder.measure(
             SyncTimingStage.remindersNative,
@@ -1250,7 +1286,7 @@ class ReminderController extends ChangeNotifier {
         }
       }
       if (!_session.isSessionCurrent(snap)) return false;
-      if (manageBackgroundSchedule && updateSummary) {
+      if (manageBackgroundSchedule && effectiveUpdateSummary) {
         final personal = snap.authenticated
             ? (_hooks.readPersonalWorkspace?.call() ?? PersonalWorkspace())
             : PersonalWorkspace();
@@ -1304,7 +1340,7 @@ class ReminderController extends ChangeNotifier {
         );
         if (!_session.isSessionCurrent(snap)) return false;
       }
-      if (manageBackgroundSchedule && updateManual) {
+      if (manageBackgroundSchedule && effectiveUpdateManual) {
         final entries = snap.authenticated
             ? (_hooks.readNotebook?.call().entries ?? const <ManualEntry>[])
             : const <ManualEntry>[];
@@ -1626,6 +1662,7 @@ class ReminderController extends ChangeNotifier {
     bool? legacyAssignmentVerified,
   }) async {
     if (!_session.isAuthenticated ||
+        !_reminderSettingsReady ||
         !manageBackgroundSchedule ||
         _privacyCleanupPending ||
         isDisposed) {
@@ -1934,6 +1971,9 @@ class ReminderController extends ChangeNotifier {
   Future<bool> reconcileBackgroundControls({DateTime? now}) async {
     if (!_session.nativeReminderAvailable) return true;
     final snap = _session.captureSnapshot();
+    if (snap.authenticated && !_reminderSettingsReady) {
+      return false;
+    }
     final current = now ?? _clock();
     final accountHash = snap.accountHash;
     try {

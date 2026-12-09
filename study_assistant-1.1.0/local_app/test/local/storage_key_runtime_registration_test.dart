@@ -236,15 +236,17 @@ void main() {
       };
       bootstrapRepo.dispose();
 
-      // Seed first wave of damaged payloads across all 10 singleAndHistoryBackups
-      // primary keys (including journal_account_switch; acknowledgedDeadlineChangesV1
-      // is a StringList slot so a non-List String triggers TypeError inside
+      // Seed first wave of damaged payloads across the 9 single-domain
+      // singleAndHistoryBackups primary keys (acknowledgedDeadlineChangesV1 is
+      // a StringList slot so a non-List String triggers TypeError inside
       // _readProtected -> _backupDamagedValue) and trigger recovery.
+      // `journal_account_switch` is exercised separately via `activateAccount`
+      // below because v2.7.0 fences scoped reads while a Class D switch
+      // checkpoint is unresolved on a multi-account device.
       TestStorageSeeder.seed(
         extra: <String, Object>{
           ...baseSnapshot,
           StorageKeyRegistry.chaoxingJournalV2: '{damaged-journal-1',
-          StorageKeyRegistry.journalAccountSwitch: '{damaged-switch-1',
           StorageKeyRegistry.notebookV1: '{damaged-notebook-1',
           StorageKeyRegistry.personalWorkspaceV1: '{damaged-personal-1',
           StorageKeyRegistry.pinnedAssignmentsV2: '{damaged-pins-1',
@@ -276,8 +278,8 @@ void main() {
         recordObservedInto: observed,
       );
 
-      // Seed a second distinct damaged payload on each of the 10 primaries to
-      // trigger `historyRecoveryBackupsOf(...)` (`*_recovery_backups`).
+      // Seed a second distinct damaged payload on each of the 9 single-domain
+      // primaries to trigger `historyRecoveryBackupsOf(...)`.
       final Map<String, Object> afterWave1 = <String, Object>{
         for (final String k in prefs.getKeys()) k: prefs.get(k)!,
       };
@@ -285,7 +287,6 @@ void main() {
         extra: <String, Object>{
           ...afterWave1,
           StorageKeyRegistry.chaoxingJournalV2: '{damaged-journal-2',
-          StorageKeyRegistry.journalAccountSwitch: '{damaged-switch-2',
           StorageKeyRegistry.notebookV1: '{damaged-notebook-2',
           StorageKeyRegistry.personalWorkspaceV1: '{damaged-personal-2',
           StorageKeyRegistry.pinnedAssignmentsV2: '{damaged-pins-2',
@@ -316,15 +317,70 @@ void main() {
         context: 'second-wave history recovery backups before account switch',
         recordObservedInto: observed,
       );
-      // Switching away after a damaged switch checkpoint on an account with an
-      // older archive also exercises `journal_account_unverified_active_<hash>`.
-      await wave2Repo.activateAccount(accountB, previousAccount: accountA);
+
+      // Now seed the 10th damaged slot (`journal_account_switch`) twice with
+      // distinct active notebooks to exercise the v2.7.0 read fence, single +
+      // history switch backups, recovery state v1, and unverified primary +
+      // history quarantine slots.
+      await prefs.setString(
+        StorageKeyRegistry.notebookV1,
+        StudyNotebook(
+          entries: const <ManualEntry>[
+            ManualEntry(
+              id: 'm-doubtful-1',
+              title: 'doubtful-active-1',
+              kind: ManualEntry.kindTodo,
+            ),
+          ],
+        ).encode(),
+      );
+      await prefs.setString(
+        StorageKeyRegistry.journalAccountSwitch,
+        '{damaged-switch-1',
+      );
+      await expectLater(wave2Repo.loadNotebook(), throwsStateError);
       expectPrefsSubsetOfRegistry(
         prefs,
-        context: 'unverified-active switch after damaged checkpoint',
+        context: 'fenced read under unresolved damaged switch checkpoint',
+        recordObservedInto: observed,
+      );
+      await wave2Repo.activateAccount(accountA);
+      expectPrefsSubsetOfRegistry(
+        prefs,
+        context: 'first-wave damaged switch checkpoint recovery',
         recordObservedInto: observed,
       );
 
+      await prefs.setString(
+        StorageKeyRegistry.notebookV1,
+        StudyNotebook(
+          entries: const <ManualEntry>[
+            ManualEntry(
+              id: 'm-doubtful-2',
+              title: 'doubtful-active-2',
+              kind: ManualEntry.kindTodo,
+            ),
+          ],
+        ).encode(),
+      );
+      await prefs.setString(
+        StorageKeyRegistry.journalAccountSwitch,
+        '{damaged-switch-2',
+      );
+      await wave2Repo.activateAccount(accountB, previousAccount: accountA);
+      expectPrefsSubsetOfRegistry(
+        prefs,
+        context:
+            'second-wave unverified-active switch after damaged checkpoint',
+        recordObservedInto: observed,
+      );
+
+      expect(
+        isRegisteredRuntimeKey(
+          StorageKeyRegistry.journalAccountSwitchRecoveryOwner,
+        ),
+        isTrue,
+      );
       expect(
         observed,
         containsAll(<String>[
@@ -332,7 +388,7 @@ void main() {
           StorageKeyRegistry.chaoxingJournalV2RecoveryBackups,
           StorageKeyRegistry.journalAccountSwitchRecoveryBackup,
           StorageKeyRegistry.journalAccountSwitchRecoveryBackups,
-          StorageKeyRegistry.journalAccountSwitchRecoveryOwner,
+          StorageKeyRegistry.journalAccountSwitchRecoveryStateV1,
           StorageKeyRegistry.singleRecoveryBackupOf(
             StorageKeyRegistry.notebookV1,
           ),
@@ -351,6 +407,14 @@ void main() {
         observed.any(
           (String k) => k.startsWith(
             StorageKeyRegistry.journalAccountUnverifiedActivePrefix,
+          ),
+        ),
+        isTrue,
+      );
+      expect(
+        observed.any(
+          (String k) => k.startsWith(
+            StorageKeyRegistry.journalAccountUnverifiedHistoryPrefix,
           ),
         ),
         isTrue,

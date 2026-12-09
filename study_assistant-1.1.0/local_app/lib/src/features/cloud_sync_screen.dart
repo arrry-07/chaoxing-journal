@@ -382,43 +382,90 @@ class _CloudSyncScreenState extends State<CloudSyncScreen> {
         setState(() => _notice = '当前账号没有可核对的恢复副本。');
         return;
       }
-      final selected = await showDialog<CheckpointRecoveryCopy>(
-        context: context,
-        builder: (dialog) => AlertDialog(
-          title: const Text('选择恢复副本'),
-          scrollable: true,
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              for (final copy in bundle.copies)
-                ListTile(
-                  title: Text(switch (copy.source) {
-                    CheckpointRecoverySource.primary => '主恢复副本',
-                    CheckpointRecoverySource.history => '历史副本 ${copy.slot + 1}',
-                    CheckpointRecoverySource.unverifiedActive => '待核对的本机副本',
-                  }),
-                  subtitle: Text(switch (copy.state) {
-                    CheckpointRecoveryState.verified => '可导出已核对的课业记录',
-                    CheckpointRecoveryState.partial => '仅可导出已核对的部分',
-                    CheckpointRecoveryState.unavailable => '没有可用的业务记录',
-                    CheckpointRecoveryState.unverified => '归属或内容无法核对',
-                  }),
-                  enabled: copy.data != null,
-                  onTap: copy.data == null
-                      ? null
-                      : () => Navigator.pop(dialog, copy),
+      final selected =
+          await showDialog<({CheckpointRecoveryCopy copy, bool dismiss})>(
+            context: context,
+            builder: (dialog) => AlertDialog(
+              title: const Text('选择恢复副本'),
+              scrollable: true,
+              content: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  for (final copy in bundle.copies)
+                    ListTile(
+                      title: Text(switch (copy.source) {
+                        CheckpointRecoverySource.primary => '主恢复副本',
+                        CheckpointRecoverySource.history =>
+                          '历史副本 ${copy.slot + 1}',
+                        CheckpointRecoverySource.unverifiedActive =>
+                          copy.slot == 0
+                              ? '待核对的本机副本'
+                              : '待核对的本机副本 ${copy.slot + 1}',
+                      }),
+                      subtitle: Text(switch (copy.state) {
+                        CheckpointRecoveryState.verified => '可导出已核对的课业记录',
+                        CheckpointRecoveryState.partial => '仅可导出已核对的部分',
+                        CheckpointRecoveryState.unavailable => '没有可用的业务记录',
+                        CheckpointRecoveryState.unverified => '归属或内容无法核对',
+                      }),
+                      enabled:
+                          copy.data != null ||
+                          copy.source ==
+                              CheckpointRecoverySource.unverifiedActive,
+                      trailing:
+                          copy.source ==
+                              CheckpointRecoverySource.unverifiedActive
+                          ? IconButton(
+                              tooltip: '清理此待核对副本',
+                              icon: const Icon(Icons.delete_outline),
+                              onPressed: () => Navigator.pop(dialog, (
+                                copy: copy,
+                                dismiss: true,
+                              )),
+                            )
+                          : null,
+                      onTap: copy.data == null
+                          ? null
+                          : () => Navigator.pop(dialog, (
+                              copy: copy,
+                              dismiss: false,
+                            )),
+                    ),
+                ],
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(dialog),
+                  child: const Text('关闭'),
                 ),
-            ],
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(dialog),
-              child: const Text('关闭'),
+              ],
             ),
-          ],
-        ),
-      );
+          );
       if (selected == null || !mounted || _session != session) return;
+      if (selected.dismiss) {
+        final confirmed = await _confirm(
+          title: '清理这份待核对副本？',
+          message: '清理后将仅移除该槽位副本并腾出隔离槽，不会影响已核对的正式归档。此操作无法撤销。',
+          confirmLabel: '清理副本',
+          destructive: true,
+        );
+        if (!confirmed || !mounted || _session != session) return;
+        final dismissed = await _actions.dismissUnverifiedRecoveryCopy(
+          expectedEpoch: epoch,
+          bundleFingerprint: bundle.fingerprint,
+          slot: selected.copy.slot,
+        );
+        if (!mounted || _session != session) return;
+        setState(
+          () => _notice = !dismissed
+              ? '副本状态已变化，请重新打开列表核对。'
+              : (_actions.journalRestoreFailed
+                    ? '已清理该待核对副本，但本机记录重新加载未完成，请稍后重试恢复。'
+                    : '已清理该待核对副本，隔离槽已腾出。'),
+        );
+        return;
+      }
+      final copyToExport = selected.copy;
 
       final form = GlobalKey<FormState>();
       var passphrase = '';
@@ -461,8 +508,8 @@ class _CloudSyncScreenState extends State<CloudSyncScreen> {
       final saved = await _actions.exportCheckpointRecoveryCopy(
         epoch: epoch,
         bundleFingerprint: bundle.fingerprint,
-        source: selected.source,
-        slot: selected.slot,
+        source: copyToExport.source,
+        slot: copyToExport.slot,
         password: password,
       );
       if (!mounted || _session != session) return;

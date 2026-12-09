@@ -999,7 +999,9 @@ void main() {
       'journal_account_switch',
       'journal_account_archive_',
       'journal_account_unverified_active_',
+      'journal_account_unverified_history_',
       'journal_account_switch_recovery_owner',
+      'journal_account_switch_recovery_state_v1',
       'notification_schedule_v2_journal_',
       'notification_schedule_v2_active_',
       'notification_summary_evidence_v1',
@@ -1048,7 +1050,7 @@ void main() {
         if (spec.valueKind == StorageValueKind.dynamicMapPrefix) spec.key,
     ];
     expect(registeredKeys.length, greaterThanOrEqualTo(80));
-    expect(dynamicPrefixes, hasLength(4));
+    expect(dynamicPrefixes, hasLength(5));
     final dynamicPrefixSet = dynamicPrefixes.toSet();
 
     final registrySourceFile = File(
@@ -1069,7 +1071,7 @@ void main() {
         fixedKeyRegistryExprs.add('StorageKeyRegistry.$member');
       }
     }
-    expect(dynamicPrefixRegistryExprs, hasLength(4));
+    expect(dynamicPrefixRegistryExprs, hasLength(5));
     expect(fixedKeyRegistryExprs.length, greaterThanOrEqualTo(50));
 
     const registryCollectionExprs = <String>{
@@ -1652,7 +1654,7 @@ void main() {
         prefsVars.add(m.group(1)!);
       }
       for (final m in RegExp(
-        r'\b_?runScopedWrite(?:<[^>]+>)?\s*\((?:[^()]*,\s*)?\(\s*(?:SharedPreferences\??\s+)?([A-Za-z_]\w*)\s*\)',
+        r'\b_?runScoped(?:Write|Read)(?:<[^>]+>)?\s*\((?:[^()]*,\s*)?\(\s*(?:SharedPreferences\??\s+)?([A-Za-z_]\w*)\s*\)',
       ).allMatches(codeWithoutComments)) {
         prefsVars.add(m.group(1)!);
       }

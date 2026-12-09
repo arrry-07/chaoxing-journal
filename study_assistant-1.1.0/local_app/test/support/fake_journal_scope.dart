@@ -454,6 +454,16 @@ class DelegatingSessionAuthActions implements SessionAuthActions {
     int expectedEpoch,
     String fingerprint,
   ) => base.clearCloudCheckpointRecoveryBackup(expectedEpoch, fingerprint);
+  @override
+  Future<bool> dismissUnverifiedRecoveryCopy({
+    required int expectedEpoch,
+    required String bundleFingerprint,
+    required int slot,
+  }) => base.dismissUnverifiedRecoveryCopy(
+    expectedEpoch: expectedEpoch,
+    bundleFingerprint: bundleFingerprint,
+    slot: slot,
+  );
 }
 
 class DelegatingDisplayPreferencesActions implements DisplayPreferencesActions {
@@ -837,6 +847,8 @@ class DelegatingCloudSyncActions implements CloudSyncActions {
   @override
   bool get hasUnverifiedCheckpointCopy => base.hasUnverifiedCheckpointCopy;
   @override
+  bool get journalRestoreFailed => base.journalRestoreFailed;
+  @override
   String? get cloudCheckpointRecoveryFingerprint =>
       base.cloudCheckpointRecoveryFingerprint;
   @override
@@ -883,6 +895,16 @@ class DelegatingCloudSyncActions implements CloudSyncActions {
     int expectedEpoch,
     String fingerprint,
   ) => base.clearCloudCheckpointRecoveryBackup(expectedEpoch, fingerprint);
+  @override
+  Future<bool> dismissUnverifiedRecoveryCopy({
+    required int expectedEpoch,
+    required String bundleFingerprint,
+    required int slot,
+  }) => base.dismissUnverifiedRecoveryCopy(
+    expectedEpoch: expectedEpoch,
+    bundleFingerprint: bundleFingerprint,
+    slot: slot,
+  );
 }
 
 class DelegatingHomeCourseworkFeed implements HomeCourseworkFeed {
@@ -1764,6 +1786,12 @@ class _StubSessionActions implements SessionAuthActions {
     int expectedEpoch,
     String fingerprint,
   ) async => false;
+  @override
+  Future<bool> dismissUnverifiedRecoveryCopy({
+    required int expectedEpoch,
+    required String bundleFingerprint,
+    required int slot,
+  }) async => false;
 }
 
 class _StubDisplayActions implements DisplayPreferencesActions {
@@ -2092,6 +2120,8 @@ class _StubCloudSyncActions implements CloudSyncActions {
   @override
   bool get hasUnverifiedCheckpointCopy => false;
   @override
+  bool get journalRestoreFailed => false;
+  @override
   String? get cloudCheckpointRecoveryFingerprint => null;
   @override
   void setCloudForegroundActive(bool active) {}
@@ -2130,6 +2160,12 @@ class _StubCloudSyncActions implements CloudSyncActions {
     int expectedEpoch,
     String fingerprint,
   ) async => false;
+  @override
+  Future<bool> dismissUnverifiedRecoveryCopy({
+    required int expectedEpoch,
+    required String bundleFingerprint,
+    required int slot,
+  }) async => false;
 }
 
 class _StubHomeFeed implements HomeCourseworkFeed {

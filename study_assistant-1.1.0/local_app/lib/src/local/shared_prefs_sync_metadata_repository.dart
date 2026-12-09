@@ -108,14 +108,16 @@ class SharedPrefsSyncMetadataRepository implements SyncMetadataRepository {
   Future<DateTime?> reloadServerBackoff() async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.reload();
+    _repository.ensureActiveScopeReadableInPrefs(prefs);
     return DateTime.tryParse(
       prefs.getString(_serverBackoffPref) ?? '',
     )?.toLocal();
   }
 
   @override
-  Future<SyncMetadataSnapshot> loadSyncMetadata([String? account]) async {
-    final prefs = await SharedPreferences.getInstance();
+  Future<SyncMetadataSnapshot> loadSyncMetadata([
+    String? account,
+  ]) => _repository.runScopedRead((prefs) async {
     final lastSyncAttemptAt = DateTime.tryParse(
       prefs.getString(_syncAttemptAtPref) ?? '',
     )?.toLocal();
@@ -164,7 +166,7 @@ class SharedPrefsSyncMetadataRepository implements SyncMetadataRepository {
       rawReportPhase: rawReportPhase,
       reportDamaged: reportDamaged,
     );
-  }
+  }, account: account);
 
   @override
   Future<void> saveSyncReport(
@@ -262,7 +264,8 @@ class SharedPrefsSyncMetadataRepository implements SyncMetadataRepository {
         syncDataAt: null,
       );
     }
-    if (prefs.containsKey(_switchPref)) {
+    if (prefs.containsKey(_switchPref) ||
+        _repository.hasUnresolvedDoubtfulActiveScopeInPrefs(prefs)) {
       return (
         switchCheckpointPresent: true,
         ownerMatches: false,
@@ -301,7 +304,8 @@ class SharedPrefsSyncMetadataRepository implements SyncMetadataRepository {
     final prefs = await SharedPreferences.getInstance();
     await prefs.reload();
     if ((isSessionCurrent != null && !isSessionCurrent()) ||
-        prefs.containsKey(_switchPref)) {
+        prefs.containsKey(_switchPref) ||
+        _repository.hasUnresolvedDoubtfulActiveScopeInPrefs(prefs)) {
       return null;
     }
     final owner = prefs.getString(_ownerPref);
@@ -368,7 +372,10 @@ class SharedPrefsSyncMetadataRepository implements SyncMetadataRepository {
 
   @override
   Future<List<AssignmentChange>> loadAssignmentChanges([String? account]) =>
-      loadAssignmentChangesUnlocked();
+      _repository.runScopedRead(
+        (prefs) => loadAssignmentChangesUnlocked(prefs: prefs),
+        account: account,
+      );
 
   @override
   Future<({List<AssignmentChange> all, List<AssignmentChange> delta})>

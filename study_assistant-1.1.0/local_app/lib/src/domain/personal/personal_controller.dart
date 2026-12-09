@@ -100,6 +100,7 @@ class PersonalCollaborationHooks {
     this.invalidateHomeDisplayIndex,
     this.reloadJournal,
     this.republishCloudStateIfPending,
+    this.completePendingPinUnhideIntent,
     this.readCloudSettings,
     this.onTrackedNotebookCloudSettingsUpdated,
     this.scheduleCloudEdit,
@@ -152,6 +153,12 @@ class PersonalCollaborationHooks {
   final VoidCallback? invalidateHomeDisplayIndex;
   final Future<void> Function()? reloadJournal;
   final Future<bool> Function()? republishCloudStateIfPending;
+  final Future<void> Function(
+    SessionSnapshot session, {
+    required Future<bool> Function() canCommit,
+    bool refreshDependents,
+  })?
+  completePendingPinUnhideIntent;
   final CloudSyncSettings Function()? readCloudSettings;
   final void Function(
     CloudSyncSettings next, {
@@ -1592,7 +1599,7 @@ class PersonalController extends ChangeNotifier {
   ) async {
     final snap = _session.captureSnapshot();
     if (!snap.authenticated || snap.account == null) return false;
-    return _mutateCourseworkState(snap, (state) {
+    final saved = await _mutateCourseworkState(snap, (state) {
       final current = _hooks.findAnyAssignment != null
           ? _resolveFindAnyAssignment(assignment.id)
           : assignment;
@@ -1603,6 +1610,38 @@ class PersonalController extends ChangeNotifier {
         completed: completed,
       );
     }, leaseWarning: '本机完成状态已保存，本机写入通道释放未确认，请稍后重试其他写入');
+    if (saved && completed && _session.isSessionCurrent(snap)) {
+      await _acknowledgeObservedPinsBestEffort(snap, <String>{
+        ..._pinAliases(assignment),
+        assignment.id,
+      });
+    }
+    return saved;
+  }
+
+  Future<void> _acknowledgeObservedPinsBestEffort(
+    SessionSnapshot snap,
+    Set<String> pinKeys,
+  ) async {
+    final account = snap.account;
+    if (account == null ||
+        pinKeys.isEmpty ||
+        !_session.isSessionCurrent(snap)) {
+      return;
+    }
+    try {
+      await accountSessionRepository.acknowledgeObservedPinKeys(
+        account,
+        pinKeys,
+        canCommit: _session.scopedWriteGateFor(snap),
+      );
+    } on StaleSessionWriteException {
+      return;
+    } on Object catch (error) {
+      debugPrint(
+        '[PersonalController] acknowledgeObservedPinKeys: ${error.runtimeType}',
+      );
+    }
   }
 
   Future<void> reconcileCourseworkState() async {
@@ -1736,12 +1775,20 @@ class PersonalController extends ChangeNotifier {
     if (!canToggle()) return false;
     final aliasList = List<String>.of(aliases);
     final pin = !pinnedAssignments.containsAny(<String>[key, ...aliasList]);
-    return _queuePinChange(
+    final snap = _session.captureSnapshot();
+    final saved = await _queuePinChange(
       (pins) => pins.containsAny(<String>[key, ...aliasList]) == pin
           ? pins
           : pins.toggle(key, aliasList),
       canApply: canToggle,
     );
+    if (saved && !pin && _session.isSessionCurrent(snap)) {
+      await _acknowledgeObservedPinsBestEffort(snap, <String>{
+        key,
+        ...aliasList,
+      });
+    }
+    return saved;
   }
 
   Future<bool> reorderPinned(List<String> visibleOrderedKeys) async {
@@ -1874,17 +1921,61 @@ class PersonalController extends ChangeNotifier {
         accountSessionRepository.recoveryWarning != null) {
       return;
     }
+    final session = _session.captureSnapshot();
+    final gate = _session.scopedWriteGateFor(session);
+    await _hooks.completePendingPinUnhideIntent?.call(
+      session,
+      canCommit: gate,
+      refreshDependents: false,
+    );
+    if (!_session.isSessionCurrent(session)) return;
+    final pendingPinIntent = await accountSessionRepository
+        .readPendingPinReconcileIntent(account);
+    final pendingRollbackBaseline = await accountSessionRepository
+        .readPendingSettingsRollbackBaseline(account);
+    final rollbackBaselinePinKeys = <String>{};
+    final baselinePinsRaw = pendingRollbackBaseline?.pinsRaw;
+    if (baselinePinsRaw != null && baselinePinsRaw.isNotEmpty) {
+      try {
+        rollbackBaselinePinKeys.addAll(
+          PinnedAssignments.decode(baselinePinsRaw).keys,
+        );
+      } on FormatException {
+        /* Ignore unreadable baseline pins snapshot during prune protection. */
+      } on TypeError {
+        /* Ignore unreadable baseline pins snapshot during prune protection. */
+      }
+    }
+    final protectedUnobserved = <String>{
+      ...?pendingPinIntent?.awaitingObservationPinKeys,
+      ...?pendingPinIntent?.stagedAwaitingObservationPinKeys,
+      ...rollbackBaselinePinKeys,
+    };
+    final groups = _resolveLocalRecordGroups();
+    final rollbackHiddenPinKeys = pendingRollbackBaseline == null
+        ? const <String>{}
+        : AssignmentPersonalStateCoordinator.rollbackHiddenPinAliases(
+            localRecordGroups: groups,
+            baselineHiddenIds: pendingRollbackBaseline.hiddenIds,
+            restrictToPinKeys: rollbackBaselinePinKeys,
+          );
+    final protectedUnhide = <String>{
+      ...?pendingPinIntent?.unhidePinKeys,
+      ...rollbackHiddenPinKeys,
+    };
     final metadata = _hooks.readCloudSettings?.call().metadata;
     final syncing = metadata?.enabled == true;
     final retained = AssignmentPersonalStateCoordinator.computePrunedPins(
       current: _pinned,
-      localRecordGroups: _resolveLocalRecordGroups(),
+      localRecordGroups: groups,
       notebook: _notebook,
       now: _clock(),
       isLocallyCompleted: _resolveIsLocallyCompleted,
       knownManualDeletions: syncing
           ? <String>{...metadata!.tombstones.keys, ...removedManualCopy}
           : null,
+      protectedUnobservedPinKeys: protectedUnobserved,
+      protectedUnhidePinKeys: protectedUnhide,
     );
     if (retained == _pinned && !_pinsNeedSave) return;
     final beforePrune = _pinned;
@@ -1892,9 +1983,7 @@ class PersonalController extends ChangeNotifier {
     _pinned = retained;
     _pinsNeedSave = true;
     syncNotifiersOnly();
-    final session = _session.captureSnapshot();
     final generation = session.generation;
-    final gate = _session.scopedWriteGateFor(session);
     try {
       final persisted = await _savePins(
         _pinned,
@@ -2199,6 +2288,18 @@ class PersonalController extends ChangeNotifier {
         requireNotDisposed: false,
       )) {
         return;
+      }
+      if (hidden) {
+        final affectedKeys = <String>{
+          ...ids,
+          for (final id in ids)
+            if (_resolveFindAnyAssignment(id) case final assignment?)
+              ..._pinAliases(assignment),
+        };
+        await _acknowledgeObservedPinsBestEffort(
+          _session.captureSnapshot(),
+          affectedKeys,
+        );
       }
       await _hooks.reloadJournal?.call();
       saved = true;

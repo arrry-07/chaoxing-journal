@@ -109,6 +109,46 @@ class AssignmentPersonalStateCoordinator {
     return aliases;
   }
 
+  /// Expands [baselineHiddenIds] across [localRecordGroups] into pin aliases,
+  /// optionally restricting to groups whose aliases intersect
+  /// [restrictToPinKeys] so `T1` coursework that was BOTH pinned and hidden in
+  /// `T1` stays protected from pre-reconcile auto-pruning while post-recovery
+  /// new user hides prune normally.
+  static Set<String> rollbackHiddenPinAliases({
+    required Iterable<CourseworkGroup> localRecordGroups,
+    required Set<String> baselineHiddenIds,
+    Set<String>? restrictToPinKeys,
+  }) {
+    if (baselineHiddenIds.isEmpty) return const <String>{};
+    if (restrictToPinKeys != null && restrictToPinKeys.isEmpty) {
+      return const <String>{};
+    }
+    final out = <String>{
+      if (restrictToPinKeys == null) ...baselineHiddenIds,
+      if (restrictToPinKeys != null)
+        for (final id in baselineHiddenIds)
+          if (restrictToPinKeys.contains(id)) id,
+    };
+    for (final group in localRecordGroups) {
+      final isBaselineHidden =
+          baselineHiddenIds.contains(group.primary.id) ||
+          group.sources.any(
+            (Assignment source) => baselineHiddenIds.contains(source.id),
+          );
+      if (!isBaselineHidden) continue;
+      final aliases = <String>{
+        ...pinAliases(group.primary),
+        for (final source in group.sources) ...pinAliases(source),
+      };
+      if (restrictToPinKeys != null &&
+          !aliases.any(restrictToPinKeys.contains)) {
+        continue;
+      }
+      out.addAll(aliases);
+    }
+    return out;
+  }
+
   /// Computes the migrated and pruned pins. When cloud sync supplies known
   /// deletions, a pin can arrive one pull before its manual entry.
   static PinnedAssignments computePrunedPins({
@@ -119,17 +159,28 @@ class AssignmentPersonalStateCoordinator {
     required bool Function(Assignment assignment) isLocallyCompleted,
     Set<String>? knownManualDeletions,
     Map<String, String>? aliasToCanonical,
+    Set<String> protectedUnobservedPinKeys = const <String>{},
+    Set<String> protectedUnhidePinKeys = const <String>{},
   }) {
     final explicitlyCompletedOrHiddenKeys = <String>{};
     for (final group in localRecordGroups) {
-      if (group.hidden ||
-          group.primary.isCompleted ||
+      final groupAliases = <String>{
+        ...pinAliases(group.primary),
+        for (final source in group.sources) ...pinAliases(source),
+      };
+      final isProtectedUnobserved =
+          protectedUnobservedPinKeys.isNotEmpty &&
+          groupAliases.any(protectedUnobservedPinKeys.contains);
+      final isProtectedUnhide =
+          protectedUnhidePinKeys.isNotEmpty &&
+          groupAliases.any(protectedUnhidePinKeys.contains);
+      final effectiveHidden = group.hidden && !isProtectedUnhide;
+      if (effectiveHidden ||
           isLocallyCompleted(group.primary) ||
-          AssignmentQuery.isExamEnded(group.primary, now)) {
-        explicitlyCompletedOrHiddenKeys.addAll(pinAliases(group.primary));
-        for (final source in group.sources) {
-          explicitlyCompletedOrHiddenKeys.addAll(pinAliases(source));
-        }
+          (!isProtectedUnobserved &&
+              (group.primary.isCompleted ||
+                  AssignmentQuery.isExamEnded(group.primary, now)))) {
+        explicitlyCompletedOrHiddenKeys.addAll(groupAliases);
       }
     }
     final complete = {
