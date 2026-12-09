@@ -615,6 +615,51 @@ class JournalControllers implements JournalScopeData {
     syncController.resetAccountMemoryState();
   }
 
+  Future<void> _completePendingPinUnhideIntentIfAny(
+    SessionSnapshot session, {
+    required Future<bool> Function() canCommit,
+    bool refreshDependents = false,
+  }) async {
+    final account = session.account;
+    if (!session.authenticated || account == null || !await canCommit()) return;
+    if (await accountSessionRepository.checkActiveScopeFence()) return;
+    final intent = await accountSessionRepository.readPendingPinReconcileIntent(
+      account,
+    );
+    if (intent == null || intent.unhidePinKeys.isEmpty) return;
+    final hiddenAssignments = await syncController.courseworkRepository
+        .loadHiddenAssignments();
+    final targetIds = <String>{
+      for (final assignment in hiddenAssignments)
+        if (intent.unhidePinKeys.contains(assignment.id) ||
+            AssignmentPersonalStateCoordinator.pinAliases(
+              assignment,
+            ).any(intent.unhidePinKeys.contains))
+          assignment.id,
+    };
+    if (targetIds.isNotEmpty) {
+      await syncController.courseworkRepository.updateCompletionMany(
+        targetIds,
+        false,
+        canCommit: canCommit,
+      );
+    }
+    if (!await canCommit() || !sessionController.isSessionCurrent(session)) {
+      return;
+    }
+    await syncController.reloadJournal(updateDependents: false);
+    if (!await canCommit() || !sessionController.isSessionCurrent(session)) {
+      return;
+    }
+    await accountSessionRepository.clearPendingPinUnhideKeys(
+      account,
+      canCommit: canCommit,
+    );
+    if (refreshDependents && sessionController.isSessionCurrent(session)) {
+      await reminderController.afterAssignmentsChanged();
+    }
+  }
+
   Future<AccountRestoreOutcome> _restoreAccountData({
     PendingCloudPublication? pendingPublication,
     bool afterBackupImport = false,
@@ -705,6 +750,15 @@ class JournalControllers implements JournalScopeData {
       personalController.restoreNotebookStage,
     );
     await requiredStage('待办云同步', cloudSyncController.restoreCloudSyncStage);
+    await stage('置顶解隐对账', () async {
+      final session = sessionController.captureSnapshot();
+      if (!session.authenticated || session.account == null) return;
+      await _completePendingPinUnhideIntentIfAny(
+        session,
+        canCommit: sessionController.scopedWriteGateFor(session),
+        refreshDependents: false,
+      );
+    });
     await stage('课程通知', personalController.restoreCourseNoticesStage);
     await stage('章节进度', personalController.restoreCourseChaptersStage);
     final journalRead = await requiredStage('作业记录', () async {
@@ -779,6 +833,7 @@ class JournalControllers implements JournalScopeData {
         reloadJournal: () => syncController.reloadJournal(),
         republishCloudStateIfPending:
             cloudSyncController.republishCloudStateIfPending,
+        completePendingPinUnhideIntent: _completePendingPinUnhideIntentIfAny,
         readCloudSettings: () => cloudSyncController.cloudSettings,
         onTrackedNotebookCloudSettingsUpdated:
             cloudSyncController.applyTrackedNotebookSettings,
@@ -827,6 +882,7 @@ class JournalControllers implements JournalScopeData {
         savePendingPinsForCloudSettings:
             personalController.savePendingPinsForCloudSettings,
         reconcileCourseworkState: personalController.reconcileCourseworkState,
+        completePendingPinUnhideIntent: _completePendingPinUnhideIntentIfAny,
         applyCommittedNotebook: (next) {
           personalController.applyCommittedCloudNotebook(next);
           _pendingPersonalProjectionBump = true;
@@ -888,6 +944,8 @@ class JournalControllers implements JournalScopeData {
     republishCloudStateIfPending:
         cloudSyncController.republishCloudStateIfPending,
     checkActiveScopeFence: accountSessionRepository.checkActiveScopeFence,
+    acknowledgeObservedPinKeys:
+        accountSessionRepository.acknowledgeObservedPinKeys,
     readCourseNotices: () => personalController.courseNotices,
     writeCourseNotices: personalController.setCourseNoticesFromSync,
     readCourseChapters: () => personalController.courseChapters,

@@ -1226,6 +1226,76 @@ void main() {
       expect(server.batches, isEmpty);
     },
   );
+
+  group('Issue-b Step 4 rollback baseline merge', () {
+    test(
+      'M17 engine: preserves same-version cloud pins not unpinned after recovery and merges post-recovery course edits per field',
+      () async {
+        // T0: cloud has pins v1={w1} and course 1:1 v1=auto.
+        a.pins = PinnedAssignments(keys: ['w1']);
+        a.setCourse('1:1', const CourseTermOverride());
+        expect(await a.sync(), CloudSyncStatus.synced);
+        expect(await b.sync(), CloudSyncStatus.synced);
+
+        // T2 on peer B: course 1:1 goes archived (v2) then back to auto (v3),
+        // while cloud pins stay at v1={w1}.
+        b.setCourse('1:1', _archived);
+        expect(await b.sync(), CloudSyncStatus.synced);
+        b.setCourse('1:1', const CourseTermOverride());
+        expect(await b.sync(), CloudSyncStatus.synced);
+
+        // T1 rollback snapshot on A had local pins={} and course 1:1=archived.
+        final baseline = SettingsRollbackBaseline(
+          pinsRaw: const PinnedAssignments.empty().encode(),
+          coursesRaw: CourseTermPreferences(
+            entries: {'1:1': _archived},
+          ).encode(),
+        );
+        // After recovery, user explicitly adds p_new and sets 1:1 blockMode=allowed
+        // (leaving 1:1 archiveMode untouched at T1's archived).
+        a.pins = PinnedAssignments(keys: ['p_new']);
+        a.setCourse(
+          '1:1',
+          _archived.copyWith(blockMode: CourseBlockMode.allowed),
+        );
+        final capturedProtected = <String>{};
+        final status = await a.syncWithBaseline(
+          baseline,
+          onProtectedPins: capturedProtected.addAll,
+        );
+        expect(status, CloudSyncStatus.synced);
+        expect(capturedProtected, {'w1'});
+        expect(a.pins.keys, ['w1', 'p_new']);
+        // archiveMode yielded to newer cloud v3 (auto); blockMode kept user's post-recovery edit!
+        expect(
+          a.courses.entryFor('1:1'),
+          const CourseTermOverride(blockMode: CourseBlockMode.allowed),
+        );
+      },
+    );
+
+    test(
+      'M17 engine: respects explicit post-recovery unpin and does not revive pins deleted on newer cloud version',
+      () async {
+        a.pins = PinnedAssignments(keys: ['p_unpin', 'p_cloud_del']);
+        expect(await a.sync(), CloudSyncStatus.synced);
+        expect(await b.sync(), CloudSyncStatus.synced);
+
+        // Cloud v2 removes p_cloud_del, keeps p_unpin.
+        b.pins = PinnedAssignments(keys: ['p_unpin']);
+        expect(await b.sync(), CloudSyncStatus.synced);
+
+        // T1 had both p_unpin and p_cloud_del. After recovery user explicitly unpinned p_unpin.
+        final baseline = SettingsRollbackBaseline(
+          pinsRaw: PinnedAssignments(keys: ['p_unpin', 'p_cloud_del']).encode(),
+        );
+        a.pins = PinnedAssignments(keys: ['p_cloud_del']);
+        final status = await a.syncWithBaseline(baseline);
+        expect(status, CloudSyncStatus.synced);
+        expect(a.pins.keys, isEmpty);
+      },
+    );
+  });
 }
 
 class _Device {
@@ -1249,13 +1319,22 @@ class _Device {
     courses = CourseTermPreferences(entries: {...courses.entries, key: value});
   }
 
-  Future<CloudSyncStatus> sync() => SettingsCloudSyncEngine(server).sync(
+  Future<CloudSyncStatus> sync() => syncWithBaseline(null);
+
+  Future<CloudSyncStatus> syncWithBaseline(
+    SettingsRollbackBaseline? rollbackBaseline, {
+    void Function(Set<String> protectedPins)? onProtectedPins,
+  }) => SettingsCloudSyncEngine(server).sync(
     keys: keys,
     binding: 'a' * 64,
     pins: pins,
     courses: courses,
     metadataRaw: raw,
     aliasToCanonical: aliases,
+    rollbackBaseline: rollbackBaseline,
+    beforeCommit: onProtectedPins == null
+        ? null
+        : (protected) async => onProtectedPins(protected),
     canCommit: () async => true,
     saveProgress: (metadata) async => raw = metadata,
     readCoursework: () async => coursework,

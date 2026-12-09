@@ -119,17 +119,28 @@ class AssignmentPersonalStateCoordinator {
     required bool Function(Assignment assignment) isLocallyCompleted,
     Set<String>? knownManualDeletions,
     Map<String, String>? aliasToCanonical,
+    Set<String> protectedUnobservedPinKeys = const <String>{},
+    Set<String> protectedUnhidePinKeys = const <String>{},
   }) {
     final explicitlyCompletedOrHiddenKeys = <String>{};
     for (final group in localRecordGroups) {
-      if (group.hidden ||
-          group.primary.isCompleted ||
+      final groupAliases = <String>{
+        ...pinAliases(group.primary),
+        for (final source in group.sources) ...pinAliases(source),
+      };
+      final isProtectedUnobserved =
+          protectedUnobservedPinKeys.isNotEmpty &&
+          groupAliases.any(protectedUnobservedPinKeys.contains);
+      final isProtectedUnhide =
+          protectedUnhidePinKeys.isNotEmpty &&
+          groupAliases.any(protectedUnhidePinKeys.contains);
+      final effectiveHidden = group.hidden && !isProtectedUnhide;
+      if (effectiveHidden ||
           isLocallyCompleted(group.primary) ||
-          AssignmentQuery.isExamEnded(group.primary, now)) {
-        explicitlyCompletedOrHiddenKeys.addAll(pinAliases(group.primary));
-        for (final source in group.sources) {
-          explicitlyCompletedOrHiddenKeys.addAll(pinAliases(source));
-        }
+          (!isProtectedUnobserved &&
+              (group.primary.isCompleted ||
+                  AssignmentQuery.isExamEnded(group.primary, now)))) {
+        explicitlyCompletedOrHiddenKeys.addAll(groupAliases);
       }
     }
     final complete = {

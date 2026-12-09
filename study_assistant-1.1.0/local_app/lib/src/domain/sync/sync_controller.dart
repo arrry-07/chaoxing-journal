@@ -117,6 +117,7 @@ class SyncCollaborationHooks {
     this.readRepublishInFlight,
     this.republishCloudStateIfPending,
     this.checkActiveScopeFence,
+    this.acknowledgeObservedPinKeys,
     this.readCourseNotices,
     this.writeCourseNotices,
     this.readCourseChapters,
@@ -157,6 +158,12 @@ class SyncCollaborationHooks {
   final Future<bool>? Function()? readRepublishInFlight;
   final Future<bool> Function()? republishCloudStateIfPending;
   final Future<bool> Function()? checkActiveScopeFence;
+  final Future<void> Function(
+    String account,
+    Set<String> observedPinKeys, {
+    required Future<bool> Function() canCommit,
+  })?
+  acknowledgeObservedPinKeys;
 
   final CourseNoticeCollection Function()? readCourseNotices;
   final void Function(CourseNoticeCollection value)? writeCourseNotices;
@@ -956,6 +963,22 @@ class SyncController extends ChangeNotifier {
         canCommit: () async =>
             _session.isSessionStateCurrent(epoch: generation),
       );
+      if (!_session.isSessionStateCurrent(epoch: generation)) return;
+      final currentAccount = _session.account;
+      if (currentAccount != null && accepted.isNotEmpty) {
+        final observedKeys = <String>{
+          for (final item in accepted) ...<String>[
+            ...AssignmentPersonalStateCoordinator.pinAliases(item),
+            item.id,
+          ],
+        };
+        await _hooks.acknowledgeObservedPinKeys?.call(
+          currentAccount,
+          observedKeys,
+          canCommit: () async =>
+              _session.isSessionStateCurrent(epoch: generation),
+        );
+      }
       if (!_session.isSessionStateCurrent(epoch: generation)) return;
       await reloadJournal();
       if (!_session.isSessionStateCurrent(epoch: generation)) return;
@@ -2420,6 +2443,19 @@ class SyncController extends ChangeNotifier {
           canCommit: _session.scopedWriteGateFor(syncSession),
         ),
       );
+      if (syncSession.account != null && incoming.isNotEmpty) {
+        final observedKeys = <String>{
+          for (final item in incoming) ...<String>[
+            ...AssignmentPersonalStateCoordinator.pinAliases(item),
+            item.id,
+          ],
+        };
+        await _hooks.acknowledgeObservedPinKeys?.call(
+          syncSession.account!,
+          observedKeys,
+          canCommit: _session.scopedWriteGateFor(syncSession),
+        );
+      }
     } on StaleSessionWriteException {
       _ensureSyncActive(operation);
       rethrow;

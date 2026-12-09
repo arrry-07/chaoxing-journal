@@ -71,6 +71,7 @@ class CloudSyncCollaborationHooks {
     this.readPinsNeedSave,
     this.savePendingPinsForCloudSettings,
     this.reconcileCourseworkState,
+    this.completePendingPinUnhideIntent,
     this.applyCommittedNotebook,
     this.applyCommittedCloudSettings,
     this.applyPublishedCloudState,
@@ -99,6 +100,12 @@ class CloudSyncCollaborationHooks {
   })?
   savePendingPinsForCloudSettings;
   final Future<void> Function()? reconcileCourseworkState;
+  final Future<void> Function(
+    SessionSnapshot session, {
+    required Future<bool> Function() canCommit,
+    bool refreshDependents,
+  })?
+  completePendingPinUnhideIntent;
   final void Function(StudyNotebook next)? applyCommittedNotebook;
   final void Function({
     required PinnedAssignments pins,
@@ -1006,6 +1013,12 @@ class CloudSyncController extends ChangeNotifier {
           accountSessionRepository.recoveryWarning != null) {
         return CloudSyncStatus.invalidLocalData;
       }
+      await _hooks.completePendingPinUnhideIntent?.call(
+        session,
+        canCommit: canCommit,
+        refreshDependents: false,
+      );
+      if (!await canCommit()) return CloudSyncStatus.sessionChanged;
       await _hooks.reconcileCourseworkState?.call();
       if (!await canCommit()) return CloudSyncStatus.sessionChanged;
       if (_hooks.readPinsNeedSave?.call() == true) {
@@ -1019,6 +1032,10 @@ class CloudSyncController extends ChangeNotifier {
         if (!await canCommit()) return CloudSyncStatus.sessionChanged;
         if (!persisted) return CloudSyncStatus.invalidLocalData;
       }
+      final rollbackBaseline = await accountSessionRepository
+          .readPendingSettingsRollbackBaseline(account);
+      final existingPinIntent = await accountSessionRepository
+          .readPendingPinReconcileIntent(account);
       var snapshot = await cloudSyncRepository.loadCloudSettingsSnapshot(
         account,
         canCommit: canCommit,
@@ -1056,7 +1073,27 @@ class CloudSyncController extends ChangeNotifier {
       }
       final deletions = metadata!.tombstones.keys.toSet();
       final currentNotebook = _hooks.readNotebook?.call() ?? StudyNotebook();
-      return await _settingsCloudSync.sync(
+      final t1HiddenPinAliases = <String>{
+        ...?rollbackBaseline?.hiddenIds,
+        if (rollbackBaseline != null && rollbackBaseline.hiddenIds.isNotEmpty)
+          for (final group in groups)
+            if (rollbackBaseline.hiddenIds.contains(group.primary.id) ||
+                group.sources.any(
+                  (source) => rollbackBaseline.hiddenIds.contains(source.id),
+                )) ...<String>[
+              ...AssignmentPersonalStateCoordinator.pinAliases(group.primary),
+              for (final source in group.sources)
+                ...AssignmentPersonalStateCoordinator.pinAliases(source),
+            ],
+      };
+      Set<String> unhideKeysFor(Set<String> protectedCloudPinKeys) =>
+          rollbackBaseline == null
+          ? const <String>{}
+          : <String>{
+              for (final key in protectedCloudPinKeys)
+                if (t1HiddenPinAliases.contains(key)) key,
+            };
+      final syncStatus = await _settingsCloudSync.sync(
         keys: keys,
         binding: binding,
         pins: snapshot.pins,
@@ -1081,20 +1118,34 @@ class CloudSyncController extends ChangeNotifier {
         aliasToCanonical: aliases,
         canCommit: canCommit,
         recoveryPull: recoveryPull,
-        prunePins: (pins, projectedWork) =>
-            AssignmentPersonalStateCoordinator.computePrunedPins(
-              current: pins,
-              localRecordGroups: groups,
-              notebook: currentNotebook,
-              now: _clock(),
-              isLocallyCompleted: (assignment) =>
-                  CourseworkDeadline.isLocallyCompleted(
-                    assignment,
-                    projectedWork,
-                  ),
-              knownManualDeletions: deletions,
-              aliasToCanonical: aliases,
-            ),
+        rollbackBaseline: rollbackBaseline,
+        prunePinsWithProtected: (pins, projectedWork, protectedCloudPinKeys) {
+          final roundUnhide = unhideKeysFor(protectedCloudPinKeys);
+          final protectedUnobserved = <String>{
+            ...?existingPinIntent?.awaitingObservationPinKeys,
+            for (final key in protectedCloudPinKeys)
+              if (!ManualEntry.isManualKey(key)) key,
+          };
+          final protectedUnhide = <String>{
+            ...?existingPinIntent?.unhidePinKeys,
+            ...roundUnhide,
+          };
+          return AssignmentPersonalStateCoordinator.computePrunedPins(
+            current: pins,
+            localRecordGroups: groups,
+            notebook: currentNotebook,
+            now: _clock(),
+            isLocallyCompleted: (assignment) =>
+                CourseworkDeadline.isLocallyCompleted(
+                  assignment,
+                  projectedWork,
+                ),
+            knownManualDeletions: deletions,
+            aliasToCanonical: aliases,
+            protectedUnobservedPinKeys: protectedUnobserved,
+            protectedUnhidePinKeys: protectedUnhide,
+          );
+        },
         saveProgress: (raw) async {
           snapshot = await cloudSyncRepository.saveCloudSettingsProgress(
             account,
@@ -1105,6 +1156,32 @@ class CloudSyncController extends ChangeNotifier {
         },
         beforePush: () => _checkCloudPush(account, canCommit),
         ownsSession: ownsSession,
+        beforeCommit: (protectedCloudPinKeys) async {
+          if (rollbackBaseline == null) return;
+          final roundUnhide = unhideKeysFor(protectedCloudPinKeys);
+          final roundAwaiting = <String>{
+            for (final key in protectedCloudPinKeys)
+              if (!ManualEntry.isManualKey(key)) key,
+          };
+          final mergedIntent = PendingPinReconcileIntent(
+            gen: existingPinIntent?.gen ?? 1,
+            unhidePinKeys: <String>{
+              ...?existingPinIntent?.unhidePinKeys,
+              ...roundUnhide,
+            },
+            awaitingObservationPinKeys: <String>{
+              ...?existingPinIntent?.awaitingObservationPinKeys,
+              ...roundAwaiting,
+            },
+          );
+          if (!mergedIntent.isEmpty) {
+            await accountSessionRepository.savePendingPinReconcileIntent(
+              account,
+              mergedIntent,
+              canCommit: canCommit,
+            );
+          }
+        },
         commit: (pins, courses, changes, raw) async {
           final currentCourses =
               _hooks.readCourseTermPreferences?.call() ??
@@ -1158,6 +1235,12 @@ class CloudSyncController extends ChangeNotifier {
                   },
                 );
             if (!written) return false;
+            if (rollbackBaseline != null) {
+              await accountSessionRepository.markSettingsRollbackReconciled(
+                account,
+                canCommit: canCommit,
+              );
+            }
           } on LocalStorageLeaseReleaseException catch (_, stack) {
             if (!committed) rethrow;
             _warningLogger?.call(
@@ -1184,6 +1267,14 @@ class CloudSyncController extends ChangeNotifier {
           return true;
         },
       );
+      if (syncStatus == CloudSyncStatus.synced && await canCommit()) {
+        await _hooks.completePendingPinUnhideIntent?.call(
+          session,
+          canCommit: canCommit,
+          refreshDependents: true,
+        );
+      }
+      return syncStatus;
     } on StaleSessionWriteException {
       return CloudSyncStatus.sessionChanged;
     } on Exception catch (_, stack) {

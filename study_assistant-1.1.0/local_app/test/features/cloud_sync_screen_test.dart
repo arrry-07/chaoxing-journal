@@ -792,6 +792,89 @@ void main() {
     expect(find.text('待办云同步'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets(
+    'Phase 2 recovery copy dialog renders numbered unverified slots and confirms single-slot dismiss',
+    (tester) async {
+      final store = _Store()
+        ..checkpointBackupPresent = true
+        ..recoveryBundle = (
+          fingerprint: 'bundle-fp-1',
+          copies: <CheckpointRecoveryCopy>[
+            (
+              source: CheckpointRecoverySource.primary,
+              slot: 0,
+              state: CheckpointRecoveryState.verified,
+              fingerprint: 'p0',
+              data: <String, Object?>{'notebook_v1': '{}'},
+            ),
+            (
+              source: CheckpointRecoverySource.unverifiedActive,
+              slot: 0,
+              state: CheckpointRecoveryState.unverified,
+              fingerprint: null,
+              data: null,
+            ),
+            (
+              source: CheckpointRecoverySource.unverifiedActive,
+              slot: 1,
+              state: CheckpointRecoveryState.unverified,
+              fingerprint: null,
+              data: null,
+            ),
+          ],
+        );
+      addTearDown(store.dispose);
+      await tester.pumpWidget(
+        JournalScope(data: store, child: _app(CloudSyncScreen())),
+      );
+      await tester.pumpAndSettle();
+
+      final exportButton = find.text('导出恢复副本');
+      await tester.scrollUntilVisible(
+        exportButton.hitTestable(),
+        150,
+        scrollable: find
+            .descendant(
+              of: find.byType(ListView),
+              matching: find.byType(Scrollable),
+            )
+            .first,
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(exportButton);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 250));
+
+      expect(find.text('主恢复副本'), findsOneWidget);
+      expect(find.text('待核对的本机副本'), findsOneWidget);
+      expect(find.text('待核对的本机副本 2'), findsOneWidget);
+      // Delete button is shown ONLY on the 2 unverifiedActive rows.
+      final deleteButtons = find.byTooltip('清理此待核对副本');
+      expect(deleteButtons, findsNWidgets(2));
+
+      await tester.tap(deleteButtons.at(1));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 250));
+      expect(find.text('清理这份待核对副本？'), findsOneWidget);
+
+      await tester.tap(find.text('清理副本'));
+      await tester.pumpAndSettle();
+      expect(store.dismissedSlots, [(slot: 1, fingerprint: 'bundle-fp-1')]);
+      final notice = find.text('已清理该待核对副本，隔离槽已腾出。');
+      await tester.scrollUntilVisible(
+        notice,
+        -150,
+        scrollable: find
+            .descendant(
+              of: find.byType(ListView),
+              matching: find.byType(Scrollable),
+            )
+            .first,
+      );
+      expect(notice, findsOneWidget);
+    },
+  );
 }
 
 class _Store extends TestJournalScope {
@@ -814,6 +897,8 @@ class _Store extends TestJournalScope {
   bool throwStorage = false;
   bool checkpointBackupPresent = false;
   int checkpointClearCalls = 0;
+  CheckpointRecoveryCopies? recoveryBundle;
+  final dismissedSlots = <({int slot, String fingerprint})>[];
   int cloudDropped = 0, localUnabsorbed = 0;
 
   CloudSyncStatus nextStatus = CloudSyncStatus.synced;
@@ -895,6 +980,20 @@ class _CloudSessionFakeView extends DelegatingSessionAuthActions {
   String? get cloudCheckpointRecoveryFingerprint =>
       _owner.checkpointBackupPresent ? 'fixture-fingerprint' : null;
   @override
+  Future<CheckpointRecoveryCopies?> readCheckpointRecoveryCopies() async =>
+      _owner.recoveryBundle;
+
+  @override
+  Future<bool> dismissUnverifiedRecoveryCopy({
+    required int expectedEpoch,
+    required String bundleFingerprint,
+    required int slot,
+  }) async {
+    _owner.dismissedSlots.add((slot: slot, fingerprint: bundleFingerprint));
+    return true;
+  }
+
+  @override
   Future<bool> clearCloudCheckpointRecoveryBackup(
     int expectedEpoch,
     String fingerprint,
@@ -920,6 +1019,20 @@ class _CloudSyncFakeView extends DelegatingCloudSyncActions {
   @override
   String? get cloudCheckpointRecoveryFingerprint =>
       _owner.checkpointBackupPresent ? 'fixture-fingerprint' : null;
+  @override
+  Future<CheckpointRecoveryCopies?> readCheckpointRecoveryCopies() async =>
+      _owner.recoveryBundle;
+
+  @override
+  Future<bool> dismissUnverifiedRecoveryCopy({
+    required int expectedEpoch,
+    required String bundleFingerprint,
+    required int slot,
+  }) async {
+    _owner.dismissedSlots.add((slot: slot, fingerprint: bundleFingerprint));
+    return true;
+  }
+
   @override
   Future<bool> clearCloudCheckpointRecoveryBackup(
     int expectedEpoch,
