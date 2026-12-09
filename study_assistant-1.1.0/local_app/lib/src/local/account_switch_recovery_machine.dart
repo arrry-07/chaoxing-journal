@@ -1279,7 +1279,19 @@ abstract final class AccountSwitchRecoveryMachine {
     if (current != null && state.activeScopeProvenanceOwner == current) {
       final activeValues = _collectActiveScopedValues(d)
         ..remove(_syncWatermarkKey);
-      if (d.hasKey('$_archivePrefix$current') || activeValues.isNotEmpty) {
+      final existingArchiveRaw = d.readString('$_archivePrefix$current');
+      final existingArchiveProtected =
+          existingArchiveRaw != null &&
+          !AccountSwitchRecoveryCodec.isTrustedWellFormedArchiveRaw(
+            existingArchiveRaw,
+            current,
+          );
+      if (existingArchiveProtected) {
+        if (activeValues.isNotEmpty) {
+          d.refreshCheckpointRecovery(includePending: true);
+          return;
+        }
+      } else if (existingArchiveRaw != null || activeValues.isNotEmpty) {
         await d.writeVerified(
           '$_archivePrefix$current',
           AccountSwitchRecoveryCodec.buildTrustedArchive(current, activeValues),

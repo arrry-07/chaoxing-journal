@@ -663,9 +663,22 @@ abstract final class AccountSwitchRecoveryCodec {
   static SettingsRollbackBaseline extractRollbackBaseline(
     Map<String, dynamic> values,
   ) {
-    final pinsRaw = values[_pinnedV2Key] is String
+    String? pinsRaw = values[_pinnedV2Key] is String
         ? values[_pinnedV2Key] as String
         : null;
+    if (pinsRaw == null) {
+      final legacyRaw = values[_pinnedKey];
+      if (legacyRaw is List) {
+        final legacy = legacyRaw
+            .whereType<String>()
+            .map((id) => id.trim())
+            .where((id) => id.isNotEmpty)
+            .toList();
+        if (legacy.isNotEmpty) {
+          pinsRaw = PinnedAssignments.fromLegacyV1(legacy).encode();
+        }
+      }
+    }
     final coursesRaw = values[_courseTermPreferencesKey] is String
         ? values[_courseTermPreferencesKey] as String
         : null;

@@ -5,6 +5,7 @@ import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:journal_core/journal_core.dart';
+import 'package:study_assistant_mobile/src/local/account_switch_recovery_codec.dart';
 import 'package:study_assistant_mobile/src/services/cloud_sync_transport.dart';
 import 'package:study_assistant_mobile/src/services/settings_cloud_sync_engine.dart';
 
@@ -1335,6 +1336,25 @@ void main() {
         final status = await a.syncWithBaseline(baseline);
         expect(status, CloudSyncStatus.synced);
         expect(a.pins.keys, ['a', 'x']);
+      },
+    );
+
+    test(
+      'R3-P1-5-engine (P1-05): V1-only pinned_assignment_ids_v1 baseline preserves explicit post-recovery unpin',
+      () async {
+        a.pins = PinnedAssignments(keys: ['w1']);
+        expect(await a.sync(), CloudSyncStatus.synced);
+
+        final baseline = AccountSwitchRecoveryCodec.extractRollbackBaseline(
+          <String, dynamic>{
+            'pinned_assignment_ids_v1': <String>['w1'],
+          },
+        );
+        // User explicitly unpins w1 after recovery before first sync.
+        a.pins = const PinnedAssignments.empty();
+        final status = await a.syncWithBaseline(baseline);
+        expect(status, CloudSyncStatus.synced);
+        expect(a.pins.keys, isEmpty);
       },
     );
   });

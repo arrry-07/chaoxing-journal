@@ -8,6 +8,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 // ignore: depend_on_referenced_packages
 import 'package:shared_preferences_platform_interface/shared_preferences_platform_interface.dart';
+// ignore: depend_on_referenced_packages
+import 'package:shared_preferences_platform_interface/types.dart';
 import 'package:study_assistant_mobile/src/domain/domain_warning_logger.dart';
 import 'package:study_assistant_mobile/src/local/local_assignment_repository.dart';
 import 'package:journal_core/journal_core.dart';
@@ -5494,6 +5496,167 @@ void main() {
         expect(widget.totalSaveCalls, 0);
       },
     );
+
+    test(
+      'R3-P0-1 (P0-01): manual switch failure on cleanSanitizeSwitch checkpoint delete aligns session and disk scope without cross-account leakage',
+      () async {
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.setString(ownerKey, a);
+        await prefs.setString('notebook_v1', book('only-A'));
+        await prefs.setString('$archivePrefix$a', arc(a, book('only-A')));
+        await prefs.setString(
+          '$archivePrefix$b',
+          jsonEncode(<String, Object?>{
+            'owner': b,
+            'trustedProvenance': 1,
+            'values': <String, Object?>{'notebook_v1': book('only-B')},
+          }),
+        );
+        await prefs.setString(
+          'journal_account_switch_recovery_state_v1',
+          jsonEncode(<String, Object?>{
+            'version': 1,
+            'nextGen': 7,
+            'activeScopeProvenanceOwner': a,
+            'pendingOwner': null,
+            'pendingGen': null,
+            'settledOwner': null,
+            'settledGen': null,
+            'settledLegacyMarkerOwner': null,
+            'rawBackupPendingOwners': const <String>[],
+            'accounts': <String, Object?>{
+              b: <String, Object?>{
+                'requiresRecoveryAck': false,
+                'pendingSanitizeGen': 7,
+              },
+            },
+          }),
+        );
+        final original = SharedPreferencesStorePlatform.instance;
+        addTearDown(() => SharedPreferencesStorePlatform.instance = original);
+        final backend = _PhysicalDeleteNegReceiptStore(await original.getAll());
+        SharedPreferencesStorePlatform.instance = backend;
+
+        final store = await openStore(native: _SwitchingNative());
+        expect(store.session.isAuthenticated, isTrue);
+        expect(store.session.account, 'A');
+
+        backend.armDeleteNegReceiptOnce = true;
+        await login(store, 'B');
+        expect(store.sessionController.error, isNotNull);
+
+        // Session returned to A -> disk active scope MUST also be A (never B)!
+        expect(store.session.isAuthenticated, isTrue);
+        expect(store.session.account, 'A');
+        final activeBook =
+            await (store.accountSessionRepository as LocalAssignmentRepository)
+                .loadNotebook();
+        expect(activeBook.entries.map((e) => e.id), <String>['only-A']);
+        final disk = await backend.getAll();
+        expect(disk['flutter.$ownerKey'], a);
+      },
+    );
+
+    test(
+      'R3-P1-3 (P1-09): identical-value Stage II commit crash before promote still auto-promotes staged unhide on offline cold-start',
+      () async {
+        final settings = SettingsServer();
+        final w1 = core.sample('r3_p1_3_w1');
+        final w1PinKey = AssignmentPersonalStateCoordinator.pinKeyOf(w1);
+
+        final baseStore = await openStore(settings: settings);
+        final baseRepo =
+            baseStore.accountSessionRepository as LocalAssignmentRepository;
+        await baseRepo.mergeAndSave([w1]);
+        await baseStore.syncController.reloadJournal();
+        expect(await baseStore.home.togglePin(w1), isTrue);
+        await baseStore.cloudSync.enableCloudSyncWithNewKey();
+        expect(
+          (await baseStore.cloudSync.syncManualEntriesNow()).status,
+          CloudSyncStatus.synced,
+        );
+
+        await baseRepo.updateCompletionMany([w1.id], true);
+        final prefs = await SharedPreferences.getInstance();
+        // Keep pins, courses, and settingsMeta identical to cloud (only w1 is hidden in T1).
+        final t1Values = <String, Object?>{
+          'chaoxing_journal_v2': prefs.getString('chaoxing_journal_v2'),
+          _prefsMeta: prefs.getString(_prefsMeta),
+          _settingsMeta: prefs.getString(_settingsMeta),
+          'course_term_preferences_v1': prefs.getString(
+            'course_term_preferences_v1',
+          ),
+          _pinV2: prefs.getString(_pinV2),
+          _pinV1: prefs.getStringList(_pinV1),
+        };
+        await prefs.setString(
+          '$archivePrefix$a',
+          jsonEncode({'owner': a, 'trustedProvenance': 1, 'values': t1Values}),
+        );
+        await prefs.setString('$archivePrefix$b', arc(b, book('only-B')));
+        await prefs.setString('notebook_v1', book('polluted-r3p13'));
+        await prefs.setString(_checkpoint, '{damaged-r3p13');
+
+        final crashAfterStageIIRepo = _FailAfterStageIRepo()
+          ..crashAfterCheckpointBeforePromote = true;
+        final interrupted = await openStore(
+          settings: settings,
+          repository: crashAfterStageIIRepo,
+        );
+        expect(
+          await interrupted.session.clearCloudCheckpointRecoveryBackup(
+            interrupted.session.accountEpoch,
+            interrupted.session.cloudCheckpointRecoveryFingerprint!,
+          ),
+          isTrue,
+        );
+        await interrupted.cloudSync.syncManualEntriesNow();
+        expect(crashAfterStageIIRepo.commitAttempts, 1);
+        expect(prefs.containsKey(_checkpoint), isFalse);
+
+        final offlineCold = await openStore(settings: settings);
+        expect(
+          offlineCold.syncController.hiddenAssignments.map((item) => item.id),
+          isNot(contains(w1.id)),
+        );
+        expect(offlineCold.home.pinnedAssignments.keys, contains(w1PinKey));
+      },
+    );
+
+    test(
+      'R3-P1-4 (P1-10): Stage 7 reminderSettingsRead failure followed by successful post-login assignment fetch never pushes default reminder settings to native',
+      () async {
+        final native = _TrackingNative();
+        final repo = _FailStage7Repo(native);
+        final fetched = core.sample('fetched_after_stage7');
+        final client = _ProgrammableClient()..nextItems = [fetched];
+        final store = await openStore(
+          native: native,
+          repository: repo,
+          client: client,
+        );
+        expect(store.session.isAuthenticated, isTrue);
+        expect(repo.stage7Failed, isTrue);
+        expect(native.updateSettingsCalls, 0);
+        expect(native.reconcileDaytimeCalls, 0);
+
+        // Relogin with Stage 7 still failing, then complete real assignment fetch & save.
+        repo.stage7Failed = false;
+        await login(store, 'A');
+        await store.sync.syncAssignments();
+        await store.operationQueue.enqueue(() async {});
+
+        expect(repo.stage7Failed, isTrue);
+        expect(store.syncController.error, isNull);
+        expect(
+          store.syncController.assignments.map((item) => item.id),
+          contains(fetched.id),
+        );
+        expect(native.updateSettingsCalls, 0);
+        expect(native.reconcileDaytimeCalls, 0);
+        expect(native.applyPlanCalls, 0);
+      },
+    );
   });
 }
 
@@ -6038,7 +6201,55 @@ class _TrackingNative extends _SwitchingNative {
   int ensureActiveCalls = 0;
   int updateSettingsCalls = 0;
   int reconcileDaytimeCalls = 0;
+  int applyPlanCalls = 0;
   int syncLeaseCalls = 0;
+
+  @override
+  Future<void> releaseSyncLease({
+    required String accountHash,
+    required String requestId,
+  }) async {}
+
+  @override
+  Future<void> markPendingUpdate({
+    required String accountHash,
+    required int sessionEpoch,
+  }) async {}
+
+  @override
+  Future<ReminderPlanState> loadPlanState({
+    required String accountHash,
+    required int sessionEpoch,
+  }) async => ReminderPlanState(
+    accountHash: accountHash,
+    sessionEpoch: sessionEpoch,
+    baselineCompleted: true,
+    baselinedSources: null,
+    knownAssignmentIds: const <String>{},
+    sentNewAssignmentIds: const <String>{},
+    lastAttemptAt: null,
+    lastFullSuccessAt: null,
+    pendingUpdate: false,
+    mutationVersion: 1,
+  );
+
+  @override
+  Future<ReminderPlanApplyResult> applyPlan({
+    required String accountHash,
+    required int sessionEpoch,
+    required AssignmentReminderPlan plan,
+    required DateTime completedAt,
+    required String? failure,
+    required bool syncCompleted,
+    required int expectedMutationVersion,
+  }) async {
+    applyPlanCalls++;
+    return const ReminderPlanApplyResult(
+      scheduledDeadlineCount: 0,
+      pendingNewCount: 0,
+      warning: null,
+    );
+  }
 
   @override
   Future<int> ensureActiveAccount(String accountHash) async {
@@ -6144,6 +6355,14 @@ class _ProgrammableClient extends core.Client {
 
   @override
   Future<List<Assignment>> fetchAssignments() async => nextItems;
+
+  @override
+  Future<List<Assignment>> fetchAssignmentsWithOptions({
+    bool collectCourseNotices = false,
+    bool enableTaskEngineProbe = false,
+    bool preferIncrementalDetails = false,
+    SyncWatermarkState watermarks = const SyncWatermarkState.empty(),
+  }) async => nextItems;
 }
 
 class _FailFirstUnhideRepo extends LocalAssignmentRepository {
@@ -6221,6 +6440,44 @@ class _FailAfterStageIRepo extends LocalAssignmentRepository {
       didCommit: didCommit,
       promoteStagedPinReconcile: promoteStagedPinReconcile,
     );
+  }
+}
+
+class _PhysicalDeleteNegReceiptStore extends InMemorySharedPreferencesStore {
+  _PhysicalDeleteNegReceiptStore(super.data) : super.withData();
+
+  bool armDeleteNegReceiptOnce = false;
+  bool failNextGetAll = false;
+
+  @override
+  Future<bool> remove(String key) async {
+    if (armDeleteNegReceiptOnce && key == 'flutter.journal_account_switch') {
+      armDeleteNegReceiptOnce = false;
+      failNextGetAll = true;
+      await super.remove(key);
+      return false;
+    }
+    return super.remove(key);
+  }
+
+  @override
+  Future<Map<String, Object>> getAll() async {
+    if (failNextGetAll) {
+      failNextGetAll = false;
+      throw StateError('synthetic prefs cache refresh failure');
+    }
+    return super.getAll();
+  }
+
+  @override
+  Future<Map<String, Object>> getAllWithParameters(
+    GetAllParameters parameters,
+  ) async {
+    if (failNextGetAll) {
+      failNextGetAll = false;
+      throw StateError('synthetic prefs cache refresh failure');
+    }
+    return super.getAllWithParameters(parameters);
   }
 }
 

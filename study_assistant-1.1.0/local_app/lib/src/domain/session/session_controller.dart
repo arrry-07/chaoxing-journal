@@ -963,6 +963,7 @@ class SessionController extends ChangeNotifier implements SessionReadPort {
         final oldAvatar = _avatarUrl;
         var nativeSwitched = false;
         var repositoryActivated = false;
+        var repositoryActivationAttempted = false;
         try {
           if (_nativeReminderAvailable) {
             try {
@@ -1018,6 +1019,7 @@ class SessionController extends ChangeNotifier implements SessionReadPort {
             }
           }
           var enteredTargetBlockedFence = false;
+          repositoryActivationAttempted = true;
           try {
             await _accountSessionRepository.activateAccount(
               normalizedAccount,
@@ -1077,7 +1079,9 @@ class SessionController extends ChangeNotifier implements SessionReadPort {
                 _accountHash = null;
                 _nativeSessionEpoch = 0;
             }
-            if (repositoryActivated) {
+            if (repositoryActivated ||
+                (repositoryActivationAttempted &&
+                    !await _accountSessionRepository.checkActiveScopeFence())) {
               if (oldAccount != null) {
                 await _accountSessionRepository.activateAccount(oldAccount);
               } else {

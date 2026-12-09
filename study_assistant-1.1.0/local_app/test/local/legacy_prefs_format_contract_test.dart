@@ -3332,6 +3332,95 @@ void main() {
           );
         },
       );
+
+      test(
+        'R3-P0-2 (P0-03 same-account): corrupted archive_A rejected on cold-start is preserved untouched on logout without losing active data',
+        () async {
+          final hashA = AccountIdentity.hash('A');
+          final cleanStateA = jsonEncode(<String, Object?>{
+            'version': 1,
+            'nextGen': 0,
+            'activeScopeProvenanceOwner': hashA,
+            'pendingOwner': null,
+            'pendingGen': null,
+            'settledOwner': null,
+            'settledGen': null,
+            'settledLegacyMarkerOwner': null,
+            'rawBackupPendingOwners': const <String>[],
+            'accounts': const <String, Object?>{},
+          });
+          final corruptedA = jsonEncode(<String, Object?>{
+            'owner': hashA,
+            'values': <String>['unique-archive-A'],
+          });
+          final fixture =
+              await LegacyPrefsContractFixture.create(<String, Object>{
+                'journal_account_owner': hashA,
+                'notebook_v1': notebookWith('active-A').encode(),
+                'journal_account_switch_recovery_state_v1': cleanStateA,
+                'journal_account_archive_$hashA': corruptedA,
+              });
+          addTearDown(fixture.dispose);
+
+          await expectLater(
+            fixture.repository.activateAccount('A', previousAccount: 'A'),
+            throwsStateError,
+          );
+          await fixture.repository.clearOnLogout();
+
+          expect(
+            await fixture.readRawString('journal_account_archive_$hashA'),
+            corruptedA,
+          );
+          expect(
+            await fixture.readRawString('notebook_v1'),
+            contains('active-A'),
+          );
+        },
+      );
+
+      test(
+        'R3-P1-5 (P1-05 legacy V1-only pins): rollback baseline decodes pinned_assignment_ids_v1 identically to foreground loader',
+        () async {
+          final hashA = AccountIdentity.hash('A');
+          final hashB = AccountIdentity.hash('B');
+          final fixture = await LegacyPrefsContractFixture.create(
+            <String, Object>{
+              'journal_account_owner': hashA,
+              'notebook_v1': notebookWith('polluted-active').encode(),
+              'journal_account_switch_checkpoint_v1': '{damaged-r3-p1-5',
+              'journal_account_archive_$hashA': archiveJson(
+                hashA,
+                <String, Object?>{
+                  'notebook_v1': notebookWith('only-A').encode(),
+                  'pinned_assignment_ids_v1': <String>['w1'],
+                },
+              ),
+              'journal_account_archive_$hashB': archiveJson(
+                hashB,
+                <String, Object?>{
+                  'notebook_v1': notebookWith('only-B').encode(),
+                },
+              ),
+            },
+          );
+          addTearDown(fixture.dispose);
+
+          await fixture.repository.activateAccount('A', previousAccount: 'A');
+          final foregroundPins = await fixture.repository.loadPinnedAssignments(
+            'A',
+          );
+          expect(foregroundPins.keys, <String>['w1']);
+
+          final baseline = await fixture.repository
+              .readPendingSettingsRollbackBaseline('A');
+          expect(baseline, isNotNull);
+          expect(baseline!.pinsRaw, isNotNull);
+          expect(PinnedAssignments.decode(baseline.pinsRaw!).keys, <String>[
+            'w1',
+          ]);
+        },
+      );
     });
   });
 }

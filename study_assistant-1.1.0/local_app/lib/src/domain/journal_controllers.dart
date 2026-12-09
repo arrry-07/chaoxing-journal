@@ -738,6 +738,10 @@ class JournalControllers implements JournalScopeData {
       await reminderController.restoreBackgroundCheckSettingsStage();
       await syncController.reloadServerBackoffDuringRestore();
     });
+    reminderController.markRestoreSettingsHealth(
+      reminderSettingsRead: reminderSettingsRead,
+      backgroundSettingsRead: backgroundSettingsRead,
+    );
     await stage('同步记录', syncController.restoreSyncMetadataStage);
     await stage('课程关注', personalController.restoreUnfollowedCoursesStage);
     await requiredStage('课程资料', syncController.restoreCoursesStage);

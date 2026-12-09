@@ -582,6 +582,10 @@ class SettingsCloudSyncEngine {
           }
         }
         await _check(canCommit);
+        if (beforeCommit != null && rollbackBaseline != null) {
+          final prevSeq = int.tryParse(metadata.reconcileToken ?? '') ?? 0;
+          next.reconcileToken = '${prevSeq + 1}';
+        }
         final nextMetadataRaw = next.encode();
         if (beforeCommit != null && rollbackBaseline != null) {
           final expectedCommitDigest =
@@ -1378,6 +1382,10 @@ class SettingsCloudSyncEngine {
       metadata.hasTrustedLineage = false;
       return metadata;
     }
+    final rawReconcileToken = decoded['reconcileToken'];
+    if (rawReconcileToken is String && rawReconcileToken.isNotEmpty) {
+      metadata.reconcileToken = rawReconcileToken;
+    }
     _Record readRecord(String id, Object? raw) {
       final item = PersonalWorkspace.map(raw, {'version', 'payload'});
       final version = item['version'];
@@ -1552,6 +1560,7 @@ class _SettingsMetadata {
   final applied = <String, _Edit>{};
   final superseded = <String, _Edit>{};
   _Batch? outbox;
+  String? reconcileToken;
 
   String encode() {
     Map<String, Object?> record(_Record item) => {
@@ -1570,6 +1579,7 @@ class _SettingsMetadata {
       'binding': binding,
       'cursor': cursor,
       if (v2Pulled) 'v2Pulled': true,
+      if (reconcileToken != null) 'reconcileToken': reconcileToken,
       'ancestors': {
         for (final item in ancestors.entries) item.key: record(item.value),
       },
