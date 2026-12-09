@@ -2118,6 +2118,176 @@ void main() {
           );
         },
       );
+
+      test(
+        'Fingerprint-F1-PrimaryOnly & HistoryOnly (M10/M11): primary and history unverified slots independently rotate ack_v2 and bundle_v2',
+        () async {
+          final hashA = AccountIdentity.hash('A');
+          final formalA = archiveJson(hashA, <String, Object?>{
+            'notebook_v1': notebookWith('formal-A').encode(),
+          });
+          String slotJson(String id) => archiveJson(hashA, <String, Object?>{
+            'notebook_v1': notebookWith(id).encode(),
+          }, trusted: false);
+
+          final fixture = await LegacyPrefsContractFixture.create(
+            <String, Object>{
+              'journal_account_owner': hashA,
+              'journal_account_archive_$hashA': formalA,
+              'journal_account_switch_recovery_state_v1': jsonEncode(
+                <String, Object?>{
+                  'version': 1,
+                  'nextGen': 1,
+                  'activeScopeProvenanceOwner': hashA,
+                  'rawBackupPendingOwners': <String>[hashA],
+                  'accounts': <String, Object?>{
+                    hashA: <String, Object?>{'requiresRecoveryAck': true},
+                  },
+                },
+              ),
+              'journal_account_unverified_active_$hashA': slotJson('p0'),
+              'journal_account_unverified_history_$hashA': jsonEncode(<String>[
+                slotJson('h1'),
+              ]),
+            },
+          );
+          addTearDown(fixture.dispose);
+
+          await fixture.repository.activateAccount('A');
+          final ack0 = fixture.repository.checkpointRecoveryFingerprint!;
+          final bundle0 = (await fixture.repository
+              .readCheckpointRecoveryCopies('A', canCommit: () async => true))!;
+          expect(ack0, isNot(bundle0.fingerprint));
+
+          // M10: mutate ONLY primary unverified slot -> both ack_v2 and bundle_v2 rotate.
+          await fixture.writeRaw(
+            'journal_account_unverified_active_$hashA',
+            slotJson('p0-changed'),
+          );
+          await fixture.repository.activateAccount('A');
+          final ack1 = fixture.repository.checkpointRecoveryFingerprint!;
+          final bundle1 = (await fixture.repository
+              .readCheckpointRecoveryCopies('A', canCommit: () async => true))!;
+          expect(ack1, isNot(ack0));
+          expect(bundle1.fingerprint, isNot(bundle0.fingerprint));
+
+          // M11: mutate ONLY history unverified slot -> both ack_v2 and bundle_v2 rotate.
+          await fixture.writeRaw(
+            'journal_account_unverified_history_$hashA',
+            jsonEncode(<String>[slotJson('h1'), slotJson('h2')]),
+          );
+          await fixture.repository.activateAccount('A');
+          final ack2 = fixture.repository.checkpointRecoveryFingerprint!;
+          final bundle2 = (await fixture.repository
+              .readCheckpointRecoveryCopies('A', canCommit: () async => true))!;
+          expect(ack2, isNot(ack1));
+          expect(bundle2.fingerprint, isNot(bundle1.fingerprint));
+        },
+      );
+
+      test(
+        'Sample-2A & Sample-2B (M12): strict-equal active scope skips unverified copy while watermark-only diff quarantines, and both survive rejectMarkerRemoval across cold reopen and A->B->A',
+        () async {
+          final hashA = AccountIdentity.hash('A');
+          final hashB = AccountIdentity.hash('B');
+          final onlyA = notebookWith('only-A').encode();
+          final onlyB = notebookWith('only-B').encode();
+          final formalA = archiveJson(hashA, <String, Object?>{
+            'notebook_v1': onlyA,
+          });
+          final formalB = archiveJson(hashB, <String, Object?>{
+            'notebook_v1': onlyB,
+          });
+
+          // Sample-2A: strictly equal to formalA (no watermark) + W9 marker removal fails.
+          final s2a = await LegacyPrefsContractFixture.create(<String, Object>{
+            'journal_account_owner': hashA,
+            'journal_account_archive_$hashA': formalA,
+            'journal_account_archive_$hashB': formalB,
+            'notebook_v1': onlyA,
+            'journal_account_switch': '{damaged-2a',
+          });
+          addTearDown(s2a.dispose);
+          s2a.store.armPhysicalInterrupt(
+            unprefixedKey: 'journal_account_switch_recovery_owner',
+            op: 'remove',
+            occurrence: 1,
+            afterCommit: false,
+          );
+          await s2a.repository.activateAccount('A');
+          // Marker remains on disk because W9 failed, and strictly-equal scope created NO unverified copy.
+          expect(
+            await s2a.readRawString('journal_account_switch_recovery_owner'),
+            hashA,
+          );
+          expect(
+            await s2a.containsRaw('journal_account_unverified_active_$hashA'),
+            isFalse,
+          );
+          // Edit -> cold reopen -> A -> B -> A must keep 'A-new' and never mis-quarantine it!
+          final editedA = notebookWith('A-new');
+          await s2a.repository.saveNotebook(editedA, 'A');
+          await s2a.reopenRepository();
+          await s2a.repository.activateAccount('A');
+          expect(
+            (await s2a.repository.loadNotebook()).entries.single.id,
+            'A-new',
+          );
+          await s2a.repository.activateAccount('B', previousAccount: 'A');
+          await s2a.repository.activateAccount('A', previousAccount: 'B');
+          expect(
+            (await s2a.repository.loadNotebook()).entries.single.id,
+            'A-new',
+          );
+          expect(
+            await s2a.containsRaw('journal_account_unverified_active_$hashA'),
+            isFalse,
+          );
+
+          // Sample-2B: notebook equals formalA, ONLY sync_watermarks_v1 has foreign B watermark.
+          final foreignWatermark =
+              SyncWatermarkState(<String, CourseSyncWatermark>{
+                '9:9': CourseSyncWatermark(
+                  lastSyncedAtUtc: DateTime.utc(2026, 12, 1, 8),
+                  workListEntries: const <String, String>{},
+                  cachedDetails: const {},
+                ),
+              }).encode();
+          final s2b = await LegacyPrefsContractFixture.create(<String, Object>{
+            'journal_account_owner': hashA,
+            'journal_account_archive_$hashA': formalA,
+            'journal_account_archive_$hashB': formalB,
+            'notebook_v1': onlyA,
+            'sync_watermarks_v1': foreignWatermark,
+            'journal_account_switch': '{damaged-2b',
+          });
+          addTearDown(s2b.dispose);
+          s2b.store.armPhysicalInterrupt(
+            unprefixedKey: 'journal_account_switch_recovery_owner',
+            op: 'remove',
+            occurrence: 1,
+            afterCommit: false,
+          );
+          await s2b.repository.activateAccount('A');
+          expect(
+            await s2b.readRawString('journal_account_unverified_active_$hashA'),
+            contains('sync_watermarks_v1'),
+          );
+          expect(
+            (await s2b.repository.loadSyncWatermarks('A')).courses,
+            isEmpty,
+          );
+          await s2b.repository.saveNotebook(editedA, 'A');
+          await s2b.reopenRepository();
+          await s2b.repository.activateAccount('A');
+          await s2b.repository.activateAccount('B', previousAccount: 'A');
+          await s2b.repository.activateAccount('A', previousAccount: 'B');
+          expect(
+            (await s2b.repository.loadNotebook()).entries.single.id,
+            'A-new',
+          );
+        },
+      );
     });
   });
 }
