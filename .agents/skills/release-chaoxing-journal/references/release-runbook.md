@@ -198,6 +198,15 @@ if ($LASTEXITCODE -ne 0) { throw 'L9 预检未通过' }
 
 [离线对比入口](../../../../scripts/compare_l9_catalog.mjs)同时校验 CHECK 约束、扩展位置、迁移账本与 `recent_hashes` 列。合成回归在独立回环 PG16 建空库 `l9_catalog_test`，设 `L9_TEST_PGPORT` 后运行 `node --test supabase/tests/l9_catalog_test.mjs`。
 
+## Lessons from v2.7.0
+
+See the [release retrospective](../../../../docs/reviews/2026-12-09-v2.7.0-发布复盘与防再犯清单.md).
+
+- On Windows, UCRT ignores IANA `TZ` names (`Asia/Shanghai`, `America/Los_Angeles`) and silently falls back to UTC `[0,0]` in both Dart VM and `flutter_tester.exe`. Local multi-timezone verification scripts must pass POSIX `TZ` strings (`CST-8`, `PST8`, `PDT7`) and assert real non-UTC process offsets before executing Flutter tests.
+- When verifying recovery or mutation test suites, require `Expected:`, `Actual:/Which:`, `package:matcher` frames, and target test-file line frames inside the **same `[E]` failure block** so cross-block noise or unrelated runtime errors can never count as behavioral red-light proof.
+- When a damaged same-owner archive coexists with proven active data during logout, isolate the active scope with a durable checkpoint fence (`retained_` archive slot + switch fence) before revoking credentials, use `readRaw` rather than `readString` across archive enumeration, and guard both native settings and overnight manual reminders whenever Stage 7/8 restore fails.
+- Independent read-only visual QA must verify both Light and Dark themes explicitly (never assume the emulator launched in Dark mode) and check scrolled version/settings targets against the actual rendered screen.
+
 ## Lessons from v2.6.0
 
 See the [release retrospective](../../../../docs/reviews/2026-12-08-v2.6.0-发布复盘与防再犯清单.md).
@@ -208,7 +217,7 @@ See the [release retrospective](../../../../docs/reviews/2026-12-08-v2.6.0-发�
 
 ## Lessons from v2.5.0
 
-See the [release retrospective](../../../../docs/reviews/2026-12-08-v2.5.0-发布复盘与防再犯清单.md).
+See the [release retrospective](../../../../docs/archive/reviews/2026-12-08-v2.5.0-发布复盘与防再犯清单.md).
 
 - When a scheduler test exercises the real notification plugin with fixed dates, bind the service clock and the plugin's validation clock to the same instant. Keep the production plugin assertion and verify the scheduled UTC instant.
 - On Windows, confirm the test process UTC offset before claiming cross-time-zone coverage. Use Linux CI runs to verify Shanghai and Los Angeles when the Windows Dart process reports the same offset for both.
