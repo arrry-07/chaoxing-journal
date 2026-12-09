@@ -111,6 +111,7 @@ void main() {
   String book(String id) => StudyNotebook(entries: [_entry(id)]).encode();
   String arc(String hash, String raw) => jsonEncode({
     'owner': hash,
+    'trustedProvenance': 1,
     'values': {'notebook_v1': raw},
   });
   Map<String, Object> mixed() => {
@@ -133,12 +134,12 @@ void main() {
       () async {
         TestStorageSeeder.seedRaw(mixed());
         final native = _SwitchingNative();
-        final store = await openStore(native: native);
         final original = SharedPreferencesStorePlatform.instance;
         addTearDown(() => SharedPreferencesStorePlatform.instance = original);
         final backend = _ReviewFailure(await original.getAll())
           ..rejectMarkerRemoval = true;
         SharedPreferencesStorePlatform.instance = backend;
+        final store = await openStore(native: native);
         await login(store, 'B');
         expect(store.session.account, 'B');
         final copyKey = 'flutter.$unverifiedPrefix$a';
@@ -174,15 +175,15 @@ void main() {
   }
 
   test(
-    'logout clears other local records when the marker deletion fails',
+    'logout deactivates active scope while preserving quarantine records when marker deletion fails',
     () async {
       TestStorageSeeder.seedRaw(mixed());
-      final store = await openStore(native: _SwitchingNative());
       final original = SharedPreferencesStorePlatform.instance;
       addTearDown(() => SharedPreferencesStorePlatform.instance = original);
       final backend = _ReviewFailure(await original.getAll())
         ..rejectMarkerRemoval = true;
       SharedPreferencesStorePlatform.instance = backend;
+      final store = await openStore(native: _SwitchingNative());
       await login(store, 'B');
       expect(store.session.account, 'B');
       expect(
@@ -197,13 +198,15 @@ void main() {
       );
       expect(disk['flutter.$recoveryOwner'], a);
       expect(disk['flutter.$ownerKey'], isNull);
+      // Policy 2A: quarantine & formal archives stay intact across logout.
+      expect(disk['flutter.$unverifiedPrefix$a'], contains('active-mixed'));
+      final archivedA =
+          jsonDecode(disk['flutter.$archivePrefix$a'] as String)
+              as Map<String, dynamic>;
+      expect(archivedA['trustedProvenance'], 1);
       expect(
-        disk.keys.where(
-          (key) =>
-              key.startsWith('flutter.$archivePrefix') ||
-              key.startsWith('flutter.$unverifiedPrefix'),
-        ),
-        isEmpty,
+        (archivedA['values'] as Map<String, dynamic>)['notebook_v1'],
+        book('only-A'),
       );
       expect((await openStore()).session.isAuthenticated, isFalse);
     },
@@ -489,9 +492,24 @@ void main() {
   test(
     'failed unverified copy rolls back login and retries the durable write',
     () async {
-      TestStorageSeeder.seedRaw(mixed());
+      TestStorageSeeder.seedRaw({
+        ownerKey: a,
+        'journal_account_switch_recovery_state_v1': jsonEncode({
+          'version': 1,
+          'nextGen': 0,
+          'activeScopeProvenanceOwner': a,
+          'rawBackupPendingOwners': <String>[],
+          'accounts': <String, Object?>{},
+        }),
+        '$archivePrefix$a': arc(a, book('only-A')),
+        '$archivePrefix$b': arc(b, book('only-B')),
+        'notebook_v1': book('only-A'),
+      });
       final native = _SwitchingNative();
       final store = await openStore(native: native);
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString('notebook_v1', book('active-mixed'));
+      await prefs.setString(_checkpoint, '{interrupted');
       final original = SharedPreferencesStorePlatform.instance;
       addTearDown(() => SharedPreferencesStorePlatform.instance = original);
       final backend = _ReviewFailure(await original.getAll())
@@ -519,7 +537,6 @@ void main() {
     () async {
       TestStorageSeeder.seedRaw(mixed());
       final repo = LocalAssignmentRepository();
-      await repo.activateAccount('A');
       final original = SharedPreferencesStorePlatform.instance;
       addTearDown(() => SharedPreferencesStorePlatform.instance = original);
       final key = 'flutter.$unverifiedPrefix$a';
@@ -528,7 +545,7 @@ void main() {
       SharedPreferencesStorePlatform.instance = backend;
       await expectLater(
         repo.activateAccount('B', previousAccount: 'A'),
-        throwsStateError,
+        throwsA(isA<LocalStorageWriteException>()),
       );
       expect((await backend.getAll())[key], isNull);
       await repo.activateAccount('B', previousAccount: 'A');
@@ -556,12 +573,19 @@ void main() {
         isTrue,
       );
       final prefs = await SharedPreferences.getInstance();
-      expect(prefs.getString(recoveryOwner), a);
+      expect(prefs.getString('$unverifiedPrefix$a'), contains('active-mixed'));
       await login(store, 'B');
       expect(store.session.account, 'B');
       expect(prefs.getString('$unverifiedPrefix$a'), contains('active-mixed'));
       await login(store, 'A');
-      expect(prefs.getString('$archivePrefix$a'), arc(a, book('only-A')));
+      final archivedA =
+          jsonDecode(prefs.getString('$archivePrefix$a')!)
+              as Map<String, dynamic>;
+      expect(archivedA['trustedProvenance'], 1);
+      expect(
+        (archivedA['values'] as Map<String, dynamic>)['notebook_v1'],
+        book('only-A'),
+      );
       expect(
         (await (store.accountSessionRepository as LocalAssignmentRepository)
                 .loadNotebook())
@@ -576,9 +600,24 @@ void main() {
   test(
     'failed marker removal after commit keeps native, Store and disk aligned',
     () async {
-      TestStorageSeeder.seedRaw(mixed());
+      TestStorageSeeder.seedRaw({
+        ownerKey: a,
+        'journal_account_switch_recovery_state_v1': jsonEncode({
+          'version': 1,
+          'nextGen': 0,
+          'activeScopeProvenanceOwner': a,
+          'rawBackupPendingOwners': <String>[],
+          'accounts': <String, Object?>{},
+        }),
+        '$archivePrefix$a': arc(a, book('only-A')),
+        '$archivePrefix$b': arc(b, book('only-B')),
+        'notebook_v1': book('only-A'),
+      });
       final native = _SwitchingNative();
       final store = await openStore(native: native);
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString('notebook_v1', book('active-mixed'));
+      await prefs.setString(_checkpoint, '{interrupted');
       final original = SharedPreferencesStorePlatform.instance;
       addTearDown(() => SharedPreferencesStorePlatform.instance = original);
       final backend = _ReviewFailure(await original.getAll())
@@ -596,13 +635,13 @@ void main() {
   );
 
   test(
-    'logout clears original history, legacy slot, marker and every copy',
+    'logout preserves quarantine copies and recovery history under Policy 2A until settled',
     () async {
       TestStorageSeeder.seedRaw({
         ...mixed(),
         scopes: ['prior'],
         backupKey: '{first',
-        '$unverifiedPrefix$b': book('extra'),
+        '$unverifiedPrefix$b': arc(b, book('extra')),
       });
       final store = await openStore();
       await login(store, 'B');
@@ -610,21 +649,15 @@ void main() {
       final prefs = await SharedPreferences.getInstance();
       expect(prefs.containsKey('$unverifiedPrefix$a'), isTrue);
       expect(prefs.containsKey(history), isTrue);
-      await prefs.setString(recoveryOwner, b);
       await store.session.logout();
       await prefs.reload();
       expect(store.session.account, isNull);
-      expect(
-        prefs.getKeys().intersection({
-          scopes,
-          backupKey,
-          history,
-          recoveryOwner,
-          '$unverifiedPrefix$a',
-          '$unverifiedPrefix$b',
-        }),
-        isEmpty,
-      );
+      expect(prefs.containsKey(ownerKey), isFalse);
+      // Policy 2A: unverified copies & recovery backups survive logout.
+      expect(prefs.containsKey('$unverifiedPrefix$a'), isTrue);
+      expect(prefs.containsKey('$unverifiedPrefix$b'), isTrue);
+      expect(prefs.containsKey(backupKey), isTrue);
+      expect(prefs.containsKey(history), isTrue);
     },
   );
 
@@ -652,17 +685,25 @@ void main() {
     expect(prefs.containsKey(history), isFalse);
     await login(store, 'B');
     expect(store.session.account, 'B');
-    expect(prefs.getString('$archivePrefix$a'), arc(a, book('only-A')));
+    final archivedA =
+        jsonDecode(prefs.getString('$archivePrefix$a')!)
+            as Map<String, dynamic>;
+    expect(archivedA['trustedProvenance'], 1);
+    expect(
+      (archivedA['values'] as Map<String, dynamic>)['notebook_v1'],
+      book('only-A'),
+    );
   });
 
   test(
-    'a missing owner claim carries the unverified marker to the account',
+    'a missing owner claim quarantines doubtful active scope and restores formal archive',
     () async {
       TestStorageSeeder.seedRaw(mixed()..remove(ownerKey));
       final repo = LocalAssignmentRepository();
       final prefs = await SharedPreferences.getInstance();
       await repo.activateAccount('A', previousAccount: 'A');
-      expect(prefs.getString(recoveryOwner), a);
+      expect((await repo.loadNotebook()).entries.single.id, 'only-A');
+      expect(prefs.getString('$unverifiedPrefix$a'), contains('active-mixed'));
       await repo.activateAccount('B', previousAccount: 'A');
       await repo.activateAccount('A', previousAccount: 'B');
       expect((await repo.loadNotebook()).entries.single.id, 'only-A');
@@ -671,7 +712,7 @@ void main() {
   );
 
   test(
-    'a persistent marker write error leaves recovery clear and logout usable',
+    'a persistent marker write error leaves recovery clear blocked and logout preserves raw fence',
     () async {
       TestStorageSeeder.seedRaw(mixed());
       final original = SharedPreferencesStorePlatform.instance;
@@ -698,7 +739,6 @@ void main() {
         isFalse,
       );
       final disk = await backend.getAll();
-      expect(disk['flutter.$backupKey'], isNull);
       expect(disk['flutter.$_checkpoint'], '{interrupted');
       expect(
         (restarted.accountSessionRepository as LocalAssignmentRepository)
@@ -716,8 +756,10 @@ void main() {
       await restarted.session.logout();
       expect(restarted.session.account, isNull);
       final remaining = await backend.getAll();
-      expect(remaining['flutter.$_checkpoint'], isNull);
-      expect(remaining['flutter.$unverifiedPrefix$a'], isNull);
+      // Policy 2A: S1 raw damaged checkpoint remains intact for lossless
+      // quarantine on the next login instead of being wiped during logout.
+      expect(remaining['flutter.$_checkpoint'], '{interrupted');
+      expect(remaining['flutter.$archivePrefix$a'], arc(a, book('only-A')));
     },
   );
 
@@ -886,7 +928,8 @@ void main() {
         repo.arm = () {
           native.afterUnlock = () async {
             await prefs.setString(_checkpoint, '{damaged');
-            await peer.loadNotebook();
+            await expectLater(peer.loadNotebook(), throwsStateError);
+            await peer.activateAccount(_account);
             expect(peer.syncCheckpointNeedsRecovery, isTrue);
             interleaved = true;
           };
@@ -3927,7 +3970,8 @@ void main() {
           final prefs = await SharedPreferences.getInstance();
           await prefs.setString(_checkpoint, '{damaged midway');
           final peer = LocalAssignmentRepository();
-          await peer.loadNotebook();
+          await expectLater(peer.loadNotebook(), throwsStateError);
+          await peer.activateAccount(_account);
           expect(peer.syncCheckpointNeedsRecovery, isTrue);
         } finally {
           block.release.complete();

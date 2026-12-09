@@ -69,6 +69,49 @@ class ContractSharedPreferencesStore extends InMemorySharedPreferencesStore {
       NotificationCommitWriteFault.none;
   String? Function(String committedRaw, String? currentRaw)? _rawCommitFault;
   int _failNextGetAllCount = 0;
+  String? _physicalInterruptKey;
+  String? _physicalInterruptOp;
+  int _physicalInterruptOccurrence = 1;
+  bool _physicalInterruptAfterCommit = false;
+  bool _physicalInterruptFailNextReload = false;
+  int _physicalInterruptSeen = 0;
+  Map<String, Object>? _capturedPhysicalInterruptImage;
+
+  void armPhysicalInterrupt({
+    required String unprefixedKey,
+    String op = 'any',
+    int occurrence = 1,
+    bool afterCommit = false,
+    bool failNextReload = false,
+  }) {
+    _physicalInterruptKey = '$_prefsPrefix$unprefixedKey';
+    _physicalInterruptOp = op;
+    _physicalInterruptOccurrence = occurrence;
+    _physicalInterruptAfterCommit = afterCommit;
+    _physicalInterruptFailNextReload = failNextReload;
+    _physicalInterruptSeen = 0;
+    _capturedPhysicalInterruptImage = null;
+  }
+
+  void clearPhysicalInterrupt() {
+    _physicalInterruptKey = null;
+    _physicalInterruptOp = null;
+    _physicalInterruptOccurrence = 1;
+    _physicalInterruptAfterCommit = false;
+    _physicalInterruptFailNextReload = false;
+    _physicalInterruptSeen = 0;
+    _capturedPhysicalInterruptImage = null;
+  }
+
+  Map<String, Object>? takeCapturedPhysicalInterruptImage() {
+    final image = _capturedPhysicalInterruptImage;
+    clearPhysicalInterrupt();
+    return image;
+  }
+
+  void failNextGetAll([int count = 1]) {
+    _failNextGetAllCount = count;
+  }
 
   void failStep(LogicalWriteStep? step) {
     _failStep = step;
@@ -177,6 +220,30 @@ class ContractSharedPreferencesStore extends InMemorySharedPreferencesStore {
   @override
   Future<bool> setValue(String valueType, String key, Object value) async {
     writeCount++;
+    if (_physicalInterruptKey == key &&
+        (_physicalInterruptOp == 'any' || _physicalInterruptOp == 'set')) {
+      _physicalInterruptSeen++;
+      if (_physicalInterruptSeen == _physicalInterruptOccurrence) {
+        final afterCommit = _physicalInterruptAfterCommit;
+        final failReload = _physicalInterruptFailNextReload;
+        _physicalInterruptKey = null;
+        _physicalInterruptOp = null;
+        if (afterCommit) {
+          await super.setValue(
+            valueType,
+            key,
+            value is List<String> ? List<String>.from(value) : value,
+          );
+        }
+        _capturedPhysicalInterruptImage = await snapshotAllPrefixed();
+        if (failReload) _failNextGetAllCount = 1;
+        throw PlatformException(
+          code: afterCommit
+              ? 'synthetic_physical_interrupt_after'
+              : 'synthetic_physical_interrupt_before',
+        );
+      }
+    }
     if (_failNextV3MarkerWrite &&
         key ==
             '$_prefsPrefix${LocalAssignmentRepository.deadlineChannelV3AutoMigratedKey}') {
@@ -259,6 +326,26 @@ class ContractSharedPreferencesStore extends InMemorySharedPreferencesStore {
   @override
   Future<bool> remove(String key) async {
     writeCount++;
+    if (_physicalInterruptKey == key &&
+        (_physicalInterruptOp == 'any' || _physicalInterruptOp == 'remove')) {
+      _physicalInterruptSeen++;
+      if (_physicalInterruptSeen == _physicalInterruptOccurrence) {
+        final afterCommit = _physicalInterruptAfterCommit;
+        final failReload = _physicalInterruptFailNextReload;
+        _physicalInterruptKey = null;
+        _physicalInterruptOp = null;
+        if (afterCommit) {
+          await super.remove(key);
+        }
+        _capturedPhysicalInterruptImage = await snapshotAllPrefixed();
+        if (failReload) _failNextGetAllCount = 1;
+        throw PlatformException(
+          code: afterCommit
+              ? 'synthetic_physical_interrupt_after'
+              : 'synthetic_physical_interrupt_before',
+        );
+      }
+    }
     final interrupt = _interruptStep;
     if (interrupt != null && _matchesWriteStep(key, interrupt)) {
       _capturedInterruptImage = await snapshotAllPrefixed();
@@ -779,10 +866,31 @@ class LegacyPrefsContractFixture {
   }
 
   final SharedPreferencesStorePlatform _originalPlatform;
-  final ContractSharedPreferencesStore store;
+  ContractSharedPreferencesStore store;
   LocalAssignmentRepository repository;
   final _ContractNotificationsPlugin _plugin;
   final LocalNotificationService notificationService;
+
+  SharedPrefsSyncMetadataRepository createSyncMetadataRepository() =>
+      SharedPrefsSyncMetadataRepository(repository: repository);
+
+  SharedPrefsPersonalStateDirectWritesRepository
+  createPersonalStateDirectWritesRepository() =>
+      SharedPrefsPersonalStateDirectWritesRepository(repository: repository);
+
+  SharedPrefsReminderSettingsDirectWritesRepository
+  createReminderDirectWritesAdapter() =>
+      SharedPrefsReminderSettingsDirectWritesRepository(repository: repository);
+
+  Future<void> reopenFromImage(Map<String, Object> prefixedImage) async {
+    repository.dispose();
+    store = ContractSharedPreferencesStore(prefixedImage);
+    SharedPreferencesStorePlatform.instance = store;
+    SharedPreferences.resetStatic();
+    repository = LocalAssignmentRepository(
+      clock: () => DateTime.utc(2026, 12, 7, 10, 0),
+    );
+  }
 
   void seedPendingNotification(ContractPendingNotification notification) {
     _plugin.seedPending(notification);

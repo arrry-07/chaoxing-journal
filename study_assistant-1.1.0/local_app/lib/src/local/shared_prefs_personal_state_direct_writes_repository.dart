@@ -52,11 +52,13 @@ class SharedPrefsPersonalStateDirectWritesRepository
   );
 
   @override
-  Future<Set<String>> loadUnfollowedCourses([String? account]) async {
-    final prefs = await SharedPreferences.getInstance();
-    return (prefs.getStringList(_unfollowedCoursesPref) ?? const <String>[])
-        .toSet();
-  }
+  Future<Set<String>> loadUnfollowedCourses([String? account]) =>
+      _repository.runScopedRead(
+        (prefs) async =>
+            (prefs.getStringList(_unfollowedCoursesPref) ?? const <String>[])
+                .toSet(),
+        account: account,
+      );
 
   @override
   Future<void> saveUnfollowedCourses(

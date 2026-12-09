@@ -35,16 +35,18 @@ void main() {
           ),
         ],
       ).encode();
-      String checkpoint(String owner, String body) => jsonEncode({
-        'owner': owner,
-        'values': {'notebook_v1': body, 'secret_fixture': 'never-export'},
-      });
+      String checkpoint(String owner, String body, {bool trusted = false}) =>
+          jsonEncode({
+            'owner': owner,
+            if (trusted) 'trustedProvenance': 1,
+            'values': {'notebook_v1': body, 'secret_fixture': 'never-export'},
+          });
       SharedPreferences.setMockInitialValues({
         'journal_account_owner': a,
         '${checkpointKey}_recovery_backup': checkpoint(a, book),
         '${checkpointKey}_recovery_backups': [checkpoint(b, book), '{unknown'],
         'journal_account_unverified_active_$a': checkpoint(a, book),
-        'journal_account_archive_$a': checkpoint(a, book),
+        'journal_account_archive_$a': checkpoint(a, book, trusted: true),
       });
       final repo = LocalAssignmentRepository();
       await repo.activateAccount('A');
@@ -133,6 +135,7 @@ void main() {
       ).encode();
       final formal = jsonEncode({
         'owner': a,
+        'trustedProvenance': 1,
         'values': {'notebook_v1': largeBook('only-A')},
       });
       final active = largeBook('active');
@@ -165,6 +168,7 @@ void main() {
       ).encode();
       String archive(String owner, String raw) => jsonEncode({
         'owner': owner,
+        'trustedProvenance': 1,
         'values': {'notebook_v1': raw},
       });
       final onlyA = book('only-A'), onlyB = book('only-B');
@@ -178,6 +182,7 @@ void main() {
       final repo = LocalAssignmentRepository();
       await repo.activateAccount('A');
       expect(repo.syncCheckpointNeedsRecovery, isTrue);
+      expect((await repo.loadNotebook()).entries.single.id, 'only-A');
       await repo.activateAccount('B', previousAccount: 'A');
       expect((await repo.loadNotebook()).entries.single.id, 'only-B');
       await repo.activateAccount('A', previousAccount: 'B');
@@ -197,6 +202,7 @@ void main() {
       ).encode();
       final archived = jsonEncode({
         'owner': a,
+        'trustedProvenance': 1,
         'values': {'notebook_v1': book('known-A')},
       });
       final uncertain = book('unknown-origin');
@@ -210,6 +216,7 @@ void main() {
       await LocalAssignmentRepository().activateAccount('A');
       final repo = LocalAssignmentRepository();
       await repo.activateAccount('A');
+      expect((await repo.loadNotebook()).entries.single.id, 'known-A');
       final beforeSwitch = repo.checkpointRecoveryFingerprint!;
       await repo.activateAccount('B', previousAccount: 'A');
       final prefs = await SharedPreferences.getInstance();
@@ -218,32 +225,40 @@ void main() {
       final recoveryKey = 'journal_account_unverified_active_$a';
       final recovered = jsonDecode(prefs.getString(recoveryKey)!);
       expect(recovered['values']['notebook_v1'], uncertain);
-      final fingerprint = repo.checkpointRecoveryFingerprint!;
-      expect(fingerprint, beforeSwitch);
+      // Per-account ack isolation: B does not inherit or clear A's raw backup.
+      expect(repo.checkpointRecoveryFingerprint, isNull);
+      expect(prefs.getString('journal_account_owner'), b);
+      await repo.activateAccount('A', previousAccount: 'B');
+      expect(repo.checkpointRecoveryFingerprint, beforeSwitch);
       expect(
         await repo.clearCloudCheckpointRecoveryBackup(
-          'B',
-          fingerprint: fingerprint,
+          'A',
+          fingerprint: beforeSwitch,
           canCommit: () async => true,
         ),
         isTrue,
       );
-      expect(prefs.getString('journal_account_owner'), b);
       expect(prefs.getString(recoveryKey), isNotNull);
       expect(prefs.containsKey('${checkpointKey}_recovery_backup'), isFalse);
-      await repo.activateAccount('A', previousAccount: 'B');
       final newer = book('new-uncertain');
       await prefs.setString('notebook_v1', newer);
       await prefs.setString(checkpointKey, '{later interrupted switch');
       await repo.activateAccount('B', previousAccount: 'A');
-      final replacement = jsonDecode(prefs.getString(recoveryKey)!);
-      expect(replacement['values']['notebook_v1'], newer);
+      // First unverified copy is preserved verbatim; second appends to history.
+      final primaryKept = jsonDecode(prefs.getString(recoveryKey)!);
+      expect(primaryKept['values']['notebook_v1'], uncertain);
+      final historyList =
+          (jsonDecode(prefs.getString('journal_account_unverified_history_$a')!)
+                  as List)
+              .cast<String>();
+      expect(historyList, hasLength(1));
+      expect(jsonDecode(historyList.single)['values']['notebook_v1'], newer);
       expect(prefs.getString('journal_account_archive_$a'), archived);
     },
   );
 
   test(
-    'unknown source without an archive retains the active notebook',
+    'unknown source without an archive quarantines active notebook instead of promoting it to formal archive',
     () async {
       final a = AccountIdentity.hash('A');
       final book = StudyNotebook(
@@ -258,8 +273,15 @@ void main() {
       });
       final repo = LocalAssignmentRepository();
       await repo.activateAccount('B', previousAccount: 'A');
+      final prefs = await SharedPreferences.getInstance();
+      expect(prefs.containsKey('journal_account_archive_$a'), isFalse);
+      final quarantined = jsonDecode(
+        prefs.getString('journal_account_unverified_active_$a')!,
+      );
+      expect(quarantined['values']['notebook_v1'], book);
       await repo.activateAccount('A', previousAccount: 'B');
-      expect((await repo.loadNotebook()).encode(), book);
+      expect((await repo.loadNotebook()).entries, isEmpty);
+      expect(repo.syncCheckpointNeedsRecovery, isTrue);
     },
   );
 
@@ -562,18 +584,28 @@ void main() {
         );
         final ownerArchive = jsonEncode({
           'owner': ownerHash,
+          'trustedProvenance': 1,
           'values': {notebookKey: owned.encode()},
         });
         final otherArchive = jsonEncode({
           'owner': otherHash,
+          'trustedProvenance': 1,
           'values': {notebookKey: otherNotebook.encode()},
         });
         SharedPreferences.setMockInitialValues({
           'journal_account_owner': ownerHash,
+          'journal_account_switch_recovery_state_v1': jsonEncode({
+            'version': 1,
+            'nextGen': 0,
+            'activeScopeProvenanceOwner': ownerHash,
+            'rawBackupPendingOwners': <String>[],
+            'accounts': <String, Object?>{},
+          }),
           notebookKey: owned.encode(),
           if (hasOldArchive)
             'journal_account_archive_$ownerHash': jsonEncode({
               'owner': ownerHash,
+              'trustedProvenance': 1,
               'values': {notebookKey: StudyNotebook().encode()},
             }),
           'journal_account_archive_$otherHash': otherArchive,
@@ -696,9 +728,17 @@ void main() {
       };
       SharedPreferences.setMockInitialValues({
         'journal_account_owner': alice,
+        'journal_account_switch_recovery_state_v1': jsonEncode({
+          'version': 1,
+          'nextGen': 0,
+          'activeScopeProvenanceOwner': alice,
+          'rawBackupPendingOwners': <String>[],
+          'accounts': <String, Object?>{},
+        }),
         ...legacyValues,
         'journal_account_archive_$bob': jsonEncode({
           'owner': bob,
+          'trustedProvenance': 1,
           'values': {
             ...legacyValues,
             'unfollowed_courses': ['10:20'],

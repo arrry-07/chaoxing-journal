@@ -50,10 +50,12 @@ class SharedPrefsReminderSettingsDirectWritesRepository
   );
 
   @override
-  Future<bool> loadDeadlineChannelV3AutoMigrated([String? account]) async {
-    final prefs = await SharedPreferences.getInstance();
-    return prefs.getBool(_deadlineChannelV3AutoMigratedPref) ?? false;
-  }
+  Future<bool> loadDeadlineChannelV3AutoMigrated([String? account]) =>
+      _repository.runScopedRead(
+        (prefs) async =>
+            prefs.getBool(_deadlineChannelV3AutoMigratedPref) ?? false,
+        account: account,
+      );
 
   @override
   Future<void> markDeadlineChannelV3AutoMigrated(
@@ -68,8 +70,11 @@ class SharedPrefsReminderSettingsDirectWritesRepository
   );
 
   @override
-  Future<List<int>> loadOffsetsMinutes() =>
-      ReminderAndBackgroundPrefsCodec.loadOffsetsMinutesUnlocked();
+  Future<List<int>> loadOffsetsMinutes() => _repository.runScopedRead(
+    (prefs) => ReminderAndBackgroundPrefsCodec.loadOffsetsMinutesUnlocked(
+      prefs: prefs,
+    ),
+  );
 
   @override
   Future<List<int>> saveOffsetsMinutes(

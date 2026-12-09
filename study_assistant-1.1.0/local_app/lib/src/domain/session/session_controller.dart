@@ -1278,14 +1278,14 @@ class SessionController extends ChangeNotifier implements SessionReadPort {
         cloudLogoutWarning = '账号已退出，但云同步恢复码清理未完成。可在下次主动退出时重试。';
       }
       if (logoutGen != _epoch || _disposed) return;
-      await _accountSessionRepository.clear();
+      await _accountSessionRepository.clearOnLogout();
       if (logoutGen != _epoch || _disposed) return;
       try {
         await _reminderSettingsDirectWrites.clearOffsets(
           canCommit: () async => logoutGen == _epoch && !_disposed,
         );
       } on StaleSessionWriteException {
-        return;
+        if (logoutGen != _epoch || _disposed) return;
       }
       if (logoutGen != _epoch || _disposed) return;
       _authenticated = false;

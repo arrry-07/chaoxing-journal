@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:journal_core/journal_core.dart';
+import 'package:journal_data/journal_data.dart';
 import 'package:journal_data/testing.dart';
 
 import '../support/shared_prefs_contract_harness.dart';
@@ -24,8 +25,23 @@ void main() {
     ],
   );
 
-  String archiveJson(String ownerHash, Map<String, Object?> values) =>
-      jsonEncode(<String, Object?>{'owner': ownerHash, 'values': values});
+  String archiveJson(
+    String ownerHash,
+    Map<String, Object?> values, {
+    bool trusted = true,
+  }) => jsonEncode(<String, Object?>{
+    'owner': ownerHash,
+    if (trusted) 'trustedProvenance': 1,
+    'values': values,
+  });
+
+  String cleanStateJson(String activeOwnerHash) => jsonEncode(<String, Object?>{
+    'version': 1,
+    'nextGen': 0,
+    'activeScopeProvenanceOwner': activeOwnerHash,
+    'rawBackupPendingOwners': const <String>[],
+    'accounts': const <String, Object?>{},
+  });
 
   Assignment sampleAssignment({
     required String id,
@@ -96,8 +112,14 @@ void main() {
         expect(fixture.repository.syncCheckpointNeedsRecovery, isTrue);
         expect(await fixture.containsRaw('journal_account_switch'), isFalse);
         expect(
-          await fixture.readRawString('journal_account_switch_recovery_owner'),
-          hashA,
+          await fixture.containsRaw('journal_account_switch_recovery_owner'),
+          isFalse,
+        );
+        // Issue b fixed: first activateAccount('A') immediately quarantines
+        // only-B and restores A's verified formal archive only-A.
+        expect(
+          (await fixture.repository.loadNotebook()).entries.single.id,
+          'only-A',
         );
 
         await fixture.repository.activateAccount('B', previousAccount: 'A');
@@ -161,7 +183,7 @@ void main() {
     // Pinned baseline branches:
     //   `local_assignment_repository.dart:1267-1275,1881-1890`.
     test(
-      'CT-03a: damaged switch without formal A archive archives distinguishable B raw notebook into A archive',
+      'CT-03a: damaged switch without formal A archive quarantines distinguishable B raw notebook into unverifiedActive instead of formal A archive',
       () async {
         final hashA = AccountIdentity.hash('A');
         final hashB = AccountIdentity.hash('B');
@@ -185,9 +207,20 @@ void main() {
         addTearDown(fixture.dispose);
 
         await fixture.repository.activateAccount('A');
+        expect(fixture.repository.syncCheckpointNeedsRecovery, isTrue);
+        expect((await fixture.repository.loadNotebook()).entries, isEmpty);
         expect(
-          await fixture.readRawString('journal_account_switch_recovery_owner'),
-          hashA,
+          await fixture.containsRaw('journal_account_archive_$hashA'),
+          isFalse,
+        );
+        final unverifiedA = await fixture.readRawString(
+          'journal_account_unverified_active_$hashA',
+        );
+        expect(unverifiedA, isNotNull);
+        expect(
+          ((jsonDecode(unverifiedA!) as Map<String, dynamic>)['values']
+              as Map<String, dynamic>)['notebook_v1'],
+          fromB,
         );
 
         await fixture.repository.activateAccount('B', previousAccount: 'A');
@@ -195,25 +228,9 @@ void main() {
           (await fixture.repository.loadNotebook()).entries.single.id,
           'only-B',
         );
-        expect(
-          await fixture.containsRaw('journal_account_unverified_active_$hashA'),
-          isFalse,
-        );
-        final archivedA = await fixture.readRawString(
-          'journal_account_archive_$hashA',
-        );
-        expect(archivedA, isNotNull);
-        expect(
-          ((jsonDecode(archivedA!) as Map<String, dynamic>)['values']
-              as Map<String, dynamic>)['notebook_v1'],
-          fromB,
-        );
 
         await fixture.repository.activateAccount('A', previousAccount: 'B');
-        expect(
-          (await fixture.repository.loadNotebook()).entries.single.id,
-          'from-B-unarchived',
-        );
+        expect((await fixture.repository.loadNotebook()).entries, isEmpty);
       },
     );
 
@@ -253,6 +270,7 @@ void main() {
         final fixture = await LegacyPrefsContractFixture.create(
           <String, Object>{
             'journal_account_owner': hashA,
+            'journal_account_switch_recovery_state_v1': cleanStateJson(hashA),
             'notebook_v1': newerA,
             'journal_account_archive_$hashA': archiveJson(
               hashA,
@@ -568,7 +586,7 @@ void main() {
                   'notebook_v1': noteA,
                   'pinned_assignments_v2': pinsB,
                   'secret_fixture': 'never-export',
-                }),
+                }, trusted: false),
           },
         );
         addTearDown(fixture.dispose);
@@ -623,6 +641,7 @@ void main() {
                 'notebook_v1': noteA,
                 'secret_fixture': 'never-export',
               },
+              trusted: false,
             ),
           },
         );
@@ -1183,7 +1202,7 @@ void main() {
     // Pinned baseline branches:
     //   `local_assignment_repository.dart:1838-1841`.
     test(
-      'Issue-b probe (ruling P2-7): first activateAccount(A) after damaged switch with B raw notebook currently returns early and exposes B notebook on loadNotebook',
+      'Issue-b fixed (ruling P2-7 resolved): first activateAccount(A) after damaged switch with B raw notebook quarantines B notebook and restores A formal archive',
       () async {
         final hashA = AccountIdentity.hash('A');
         final hashB = AccountIdentity.hash('B');
@@ -1209,20 +1228,896 @@ void main() {
         await fixture.repository.activateAccount('A');
         final loadedOnFirstActivate = await fixture.repository.loadNotebook();
 
-        // Confirmed baseline behavior (issue b, P0, ruling P2-7):
-        // First activation of A returns early at line 1841, so loadNotebook()
-        // reads B's raw `only-B` data directly instead of A's formal archive.
-        expect(loadedOnFirstActivate.entries.single.id, 'only-B');
+        expect(loadedOnFirstActivate.entries.single.id, 'only-A');
         expect(fixture.repository.syncCheckpointNeedsRecovery, isTrue);
         expect(
-          await fixture.readRawString('journal_account_switch_recovery_owner'),
-          hashA,
+          await fixture.containsRaw('journal_account_switch_recovery_owner'),
+          isFalse,
         );
         expect(
           await fixture.readRawString('journal_account_archive_$hashA'),
           formalA,
         );
+        final quarantined = await fixture.readRawString(
+          'journal_account_unverified_active_$hashA',
+        );
+        expect(quarantined, isNotNull);
+        expect(
+          ((jsonDecode(quarantined!) as Map<String, dynamic>)['values']
+              as Map<String, dynamic>)['notebook_v1'],
+          onlyB,
+        );
       },
     );
+
+    group('Issue-b v2.7.0 forward-quarantine & provenance contracts', () {
+      test(
+        'W0..W9 16-point physical crash matrix (before & afterCommit) always settles cleanly with zero cross-account leak',
+        () async {
+          final hashA = AccountIdentity.hash('A');
+          final hashB = AccountIdentity.hash('B');
+          final onlyA = notebookWith('only-A').encode();
+          final onlyB = notebookWith('only-B').encode();
+          final formalA = archiveJson(hashA, <String, Object?>{
+            'notebook_v1': onlyA,
+          });
+          final formalB = archiveJson(hashB, <String, Object?>{
+            'notebook_v1': onlyB,
+          });
+
+          final crashPoints =
+              <
+                ({
+                  String label,
+                  String key,
+                  String op,
+                  int occurrence,
+                  bool afterCommit,
+                })
+              >[
+                (
+                  label: 'W1-before',
+                  key: 'journal_account_switch_recovery_backup',
+                  op: 'set',
+                  occurrence: 1,
+                  afterCommit: false,
+                ),
+                (
+                  label: 'W1-after',
+                  key: 'journal_account_switch_recovery_backup',
+                  op: 'set',
+                  occurrence: 1,
+                  afterCommit: true,
+                ),
+                (
+                  label: 'W2a-before',
+                  key: 'journal_account_switch_recovery_owner',
+                  op: 'set',
+                  occurrence: 1,
+                  afterCommit: false,
+                ),
+                (
+                  label: 'W2a-after',
+                  key: 'journal_account_switch_recovery_owner',
+                  op: 'set',
+                  occurrence: 1,
+                  afterCommit: true,
+                ),
+                (
+                  label: 'W2b-before',
+                  key: 'journal_account_switch_recovery_state_v1',
+                  op: 'set',
+                  occurrence: 1,
+                  afterCommit: false,
+                ),
+                (
+                  label: 'W2b-after',
+                  key: 'journal_account_switch_recovery_state_v1',
+                  op: 'set',
+                  occurrence: 1,
+                  afterCommit: true,
+                ),
+                (
+                  label: 'W3-before',
+                  key: 'journal_account_switch',
+                  op: 'remove',
+                  occurrence: 1,
+                  afterCommit: false,
+                ),
+                (
+                  label: 'W3-after',
+                  key: 'journal_account_switch',
+                  op: 'remove',
+                  occurrence: 1,
+                  afterCommit: true,
+                ),
+                (
+                  label: 'W4-before',
+                  key: 'journal_account_unverified_active_$hashA',
+                  op: 'set',
+                  occurrence: 1,
+                  afterCommit: false,
+                ),
+                (
+                  label: 'W4-after',
+                  key: 'journal_account_unverified_active_$hashA',
+                  op: 'set',
+                  occurrence: 1,
+                  afterCommit: true,
+                ),
+                (
+                  label: 'W5-before',
+                  key: 'journal_account_switch',
+                  op: 'set',
+                  occurrence: 1,
+                  afterCommit: false,
+                ),
+                (
+                  label: 'W5-after',
+                  key: 'journal_account_switch',
+                  op: 'set',
+                  occurrence: 1,
+                  afterCommit: true,
+                ),
+                (
+                  label: 'W6-notebook-before',
+                  key: 'notebook_v1',
+                  op: 'set',
+                  occurrence: 1,
+                  afterCommit: false,
+                ),
+                (
+                  label: 'W6-owner-after',
+                  key: 'journal_account_owner',
+                  op: 'set',
+                  occurrence: 1,
+                  afterCommit: true,
+                ),
+                (
+                  label: 'W7-before',
+                  key: 'journal_account_switch_recovery_state_v1',
+                  op: 'set',
+                  occurrence: 2,
+                  afterCommit: false,
+                ),
+                (
+                  label: 'W7-after',
+                  key: 'journal_account_switch_recovery_state_v1',
+                  op: 'set',
+                  occurrence: 2,
+                  afterCommit: true,
+                ),
+                (
+                  label: 'W8-before',
+                  key: 'journal_account_switch',
+                  op: 'remove',
+                  occurrence: 2,
+                  afterCommit: false,
+                ),
+                (
+                  label: 'W8-after',
+                  key: 'journal_account_switch',
+                  op: 'remove',
+                  occurrence: 2,
+                  afterCommit: true,
+                ),
+                (
+                  label: 'W9-before',
+                  key: 'journal_account_switch_recovery_owner',
+                  op: 'remove',
+                  occurrence: 1,
+                  afterCommit: false,
+                ),
+                (
+                  label: 'W9-after',
+                  key: 'journal_account_switch_recovery_owner',
+                  op: 'remove',
+                  occurrence: 1,
+                  afterCommit: true,
+                ),
+              ];
+
+          for (final point in crashPoints) {
+            final fixture =
+                await LegacyPrefsContractFixture.create(<String, Object>{
+                  'journal_account_owner': hashA,
+                  'journal_account_archive_$hashA': formalA,
+                  'journal_account_archive_$hashB': formalB,
+                  'notebook_v1': onlyB,
+                  'journal_account_switch': '{damaged-switch',
+                });
+            try {
+              fixture.store.armPhysicalInterrupt(
+                unprefixedKey: point.key,
+                op: point.op,
+                occurrence: point.occurrence,
+                afterCommit: point.afterCommit,
+              );
+              try {
+                await fixture.repository.activateAccount('A');
+              } on Object {
+                // Expected physical crash at injected step.
+              }
+              final crashImage = fixture.store
+                  .takeCapturedPhysicalInterruptImage();
+              expect(
+                crashImage,
+                isNotNull,
+                reason: '${point.label} must trigger physical interrupt',
+              );
+
+              // Cold restart from exact captured crash disk image.
+              await fixture.reopenFromImage(crashImage!);
+
+              // Before W8 settles, non-activation reads MUST stay fenced!
+              if (!point.label.startsWith('W8-after') &&
+                  !point.label.startsWith('W9-')) {
+                await expectLater(
+                  fixture.repository.loadNotebook(),
+                  throwsStateError,
+                  reason:
+                      '${point.label}: active scope must stay fenced before W8',
+                );
+              }
+
+              // Retry activation completes W0..W9 cleanly.
+              await fixture.repository.activateAccount('A');
+              expect(
+                (await fixture.repository.loadNotebook()).entries.single.id,
+                'only-A',
+                reason: '${point.label}: A must recover formal only-A',
+              );
+              expect(
+                fixture.repository.syncCheckpointNeedsRecovery,
+                isTrue,
+                reason: '${point.label}: A must still require recovery ack',
+              );
+              expect(
+                await fixture.containsRaw('journal_account_switch'),
+                isFalse,
+                reason: '${point.label}: switch checkpoint must be removed',
+              );
+              expect(
+                await fixture.readRawString('journal_account_archive_$hashA'),
+                formalA,
+                reason: '${point.label}: formal archive must stay intact',
+              );
+              final quarantined = await fixture.readRawString(
+                'journal_account_unverified_active_$hashA',
+              );
+              expect(
+                quarantined,
+                isNotNull,
+                reason: '${point.label}: doubtful only-B must be quarantined',
+              );
+              expect(
+                ((jsonDecode(quarantined!) as Map<String, dynamic>)['values']
+                    as Map<String, dynamic>)['notebook_v1'],
+                onlyB,
+                reason: '${point.label}: quarantined content must equal only-B',
+              );
+              // Dedup check: retrying W4 never creates a duplicate history slot.
+              expect(
+                await fixture.containsRaw(
+                  'journal_account_unverified_history_$hashA',
+                ),
+                isFalse,
+                reason: '${point.label}: W4 retry must not duplicate history',
+              );
+            } finally {
+              await fixture.dispose();
+            }
+          }
+        },
+      );
+
+      test(
+        'Upgrade-U1..U4: legacy recovery_owner, W0 mid-switch crash, L2 unstamped archives (Policy 1A), and two-step unclaimed crash all fail closed and quarantine',
+        () async {
+          final hashA = AccountIdentity.hash('A');
+          final hashB = AccountIdentity.hash('B');
+          final onlyA = notebookWith('only-A').encode();
+          final onlyB = notebookWith('only-B').encode();
+          final formalA = archiveJson(hashA, <String, Object?>{
+            'notebook_v1': onlyA,
+          });
+          final formalB = archiveJson(hashB, <String, Object?>{
+            'notebook_v1': onlyB,
+          });
+
+          // U1: legacy owner=A + unsettled recovery_owner=A + archives, no _switchKey.
+          final u1 = await LegacyPrefsContractFixture.create(<String, Object>{
+            'journal_account_owner': hashA,
+            'journal_account_switch_recovery_owner': hashA,
+            'journal_account_archive_$hashA': formalA,
+            'journal_account_archive_$hashB': formalB,
+            'notebook_v1': onlyB,
+          });
+          addTearDown(u1.dispose);
+          await expectLater(u1.repository.loadNotebook(), throwsStateError);
+          await u1.repository.activateAccount('A');
+          expect(
+            (await u1.repository.loadNotebook()).entries.single.id,
+            'only-A',
+          );
+          expect(
+            await u1.readRawString('journal_account_unverified_active_$hashA'),
+            contains('only-B'),
+          );
+
+          // U2 (W0): legacy valid switch checkpoint + unsettled recovery_owner + polluted unstamped archive_A.
+          final pollutedArchiveA = archiveJson(hashA, <String, Object?>{
+            'notebook_v1': onlyB,
+          }, trusted: false);
+          final legacySwitchBefore = jsonEncode(<String, Object?>{
+            'owner': hashA,
+            'values': <String, Object?>{'notebook_v1': onlyB},
+          });
+          final u2 = await LegacyPrefsContractFixture.create(<String, Object>{
+            'journal_account_owner': hashA,
+            'journal_account_switch_recovery_owner': hashA,
+            'journal_account_switch': legacySwitchBefore,
+            'journal_account_archive_$hashA': pollutedArchiveA,
+            'journal_account_archive_$hashB': formalB,
+            'notebook_v1': onlyB,
+          });
+          addTearDown(u2.dispose);
+          await u2.repository.activateAccount('A');
+          expect((await u2.repository.loadNotebook()).entries, isEmpty);
+          expect(
+            await u2.containsRaw('journal_account_archive_$hashA'),
+            isFalse,
+          );
+          expect(
+            await u2.readRawString('journal_account_unverified_active_$hashA'),
+            contains('only-B'),
+          );
+
+          // U3 (L2 Policy 1A): legacy unstamped multi-account archives with no markers.
+          final unstampedA = archiveJson(hashA, <String, Object?>{
+            'notebook_v1': onlyA,
+          }, trusted: false);
+          final unstampedB = archiveJson(hashB, <String, Object?>{
+            'notebook_v1': onlyB,
+          }, trusted: false);
+          final u3 = await LegacyPrefsContractFixture.create(<String, Object>{
+            'journal_account_owner': hashA,
+            'journal_account_archive_$hashA': unstampedA,
+            'journal_account_archive_$hashB': unstampedB,
+            'notebook_v1': notebookWith('active-legacy-A').encode(),
+          });
+          addTearDown(u3.dispose);
+          await expectLater(u3.repository.loadNotebook(), throwsStateError);
+          await u3.repository.activateAccount('A');
+          expect((await u3.repository.loadNotebook()).entries, isEmpty);
+          expect(
+            await u3.containsRaw('journal_account_archive_$hashA'),
+            isFalse,
+          );
+          expect(u3.repository.syncCheckpointNeedsRecovery, isTrue);
+          expect(
+            await u3.readRawString('journal_account_unverified_active_$hashA'),
+            contains('active-legacy-A'),
+          );
+          expect(
+            await u3.readRawString('journal_account_unverified_history_$hashA'),
+            contains('only-A'),
+          );
+
+          // U4: two-step claim crash (ownerKey == null, recovery_owner == hashA).
+          final u4 = await LegacyPrefsContractFixture.create(<String, Object>{
+            'journal_account_switch_recovery_owner': hashA,
+            'journal_account_archive_$hashA': formalA,
+            'notebook_v1': onlyB,
+          });
+          addTearDown(u4.dispose);
+          await expectLater(u4.repository.loadNotebook(), throwsStateError);
+          await u4.repository.activateAccount('A', previousAccount: 'A');
+          expect(
+            (await u4.repository.loadNotebook()).entries.single.id,
+            'only-A',
+          );
+          expect(
+            await u4.readRawString('journal_account_unverified_active_$hashA'),
+            contains('only-B'),
+          );
+        },
+      );
+
+      test(
+        'CT-07d & Export-E1: unstamped archive cannot corroborate unverifiedActive or non-self-proving primary backup; self-proving sync backup exports cleanly',
+        () async {
+          final hashA = AccountIdentity.hash('A');
+          final noteA = notebookWith('note-A').encode();
+          final unstampedArchive = archiveJson(hashA, <String, Object?>{
+            'notebook_v1': noteA,
+          }, trusted: false);
+          final nonSelfProvingPrimary = archiveJson(hashA, <String, Object?>{
+            'notebook_v1': noteA,
+          }, trusted: false);
+
+          final fixture = await LegacyPrefsContractFixture.create(
+            <String, Object>{
+              'journal_account_owner': hashA,
+              'journal_account_archive_$hashA': unstampedArchive,
+              'journal_account_switch_recovery_backup': nonSelfProvingPrimary,
+              'journal_account_unverified_active_$hashA': nonSelfProvingPrimary,
+            },
+          );
+          addTearDown(fixture.dispose);
+
+          final bundle = await fixture.repository.readCheckpointRecoveryCopies(
+            'A',
+            canCommit: () async => true,
+          );
+          expect(bundle, isNotNull);
+          expect(bundle!.copies, hasLength(2));
+          for (final copy in bundle.copies) {
+            expect(copy.state, CheckpointRecoveryState.unverified);
+            expect(copy.data, isNull);
+            expect(copy.fingerprint, isNull);
+          }
+
+          // Self-proving trusted sync checkpoint backup exports without formal archive.
+          final selfProvingSync = jsonEncode(<String, Object?>{
+            'notebookTransaction': true,
+            'trustedProvenance': 1,
+            'owner': hashA,
+            'values': <String, Object?>{
+              'notebook_v1': noteA,
+              'cloud_sync_meta_v1': null,
+            },
+          });
+          final selfFixture =
+              await LegacyPrefsContractFixture.create(<String, Object>{
+                'journal_account_owner': hashA,
+                'journal_account_switch_recovery_backup': selfProvingSync,
+              });
+          addTearDown(selfFixture.dispose);
+          final selfBundle = await selfFixture.repository
+              .readCheckpointRecoveryCopies('A', canCommit: () async => true);
+          expect(selfBundle, isNotNull);
+          expect(
+            selfBundle!.copies.single.state,
+            CheckpointRecoveryState.verified,
+          );
+          expect(jsonEncode(selfBundle.copies.single.data), contains('note-A'));
+        },
+      );
+
+      test(
+        'Ack-A1 & Fingerprint-F1: per-account ack isolation protects A raw backup from B, and ack_v2 != bundle_v2',
+        () async {
+          final hashA = AccountIdentity.hash('A');
+          final hashB = AccountIdentity.hash('B');
+          final onlyA = notebookWith('only-A').encode();
+          final onlyB = notebookWith('only-B').encode();
+          final formalA = archiveJson(hashA, <String, Object?>{
+            'notebook_v1': onlyA,
+          });
+          final formalB = archiveJson(hashB, <String, Object?>{
+            'notebook_v1': onlyB,
+          });
+
+          final fixture =
+              await LegacyPrefsContractFixture.create(<String, Object>{
+                'journal_account_owner': hashA,
+                'journal_account_archive_$hashA': formalA,
+                'journal_account_archive_$hashB': formalB,
+                'notebook_v1': onlyB,
+                'journal_account_switch': '{damaged-for-A',
+              });
+          addTearDown(fixture.dispose);
+
+          await fixture.repository.activateAccount('A');
+          final ackA = fixture.repository.checkpointRecoveryFingerprint!;
+          final bundleA = (await fixture.repository
+              .readCheckpointRecoveryCopies('A', canCommit: () async => true))!;
+          expect(ackA, isNot(bundleA.fingerprint));
+
+          // Switch to B: B does NOT inherit A's recovery banner or clear A's backup.
+          await fixture.repository.activateAccount('B', previousAccount: 'A');
+          expect(fixture.repository.syncCheckpointNeedsRecovery, isFalse);
+          expect(fixture.repository.checkpointRecoveryFingerprint, isNull);
+          expect(
+            await fixture.readRawString(
+              'journal_account_switch_recovery_backup',
+            ),
+            '{damaged-for-A',
+          );
+
+          // Simulate legacy unattributed backup while A still requires ack:
+          // B confirming must NOT delete the global backup or clear A's ack!
+          final stateMap =
+              jsonDecode(
+                    (await fixture.readRawString(
+                      'journal_account_switch_recovery_state_v1',
+                    ))!,
+                  )
+                  as Map<String, dynamic>;
+          stateMap['rawBackupPendingOwners'] = <String>[];
+          await fixture.writeRaw(
+            'journal_account_switch_recovery_state_v1',
+            jsonEncode(stateMap),
+          );
+          await fixture.repository.activateAccount('B');
+          final legacyAckForB =
+              fixture.repository.checkpointRecoveryFingerprint!;
+          expect(
+            await fixture.repository.clearCloudCheckpointRecoveryBackup(
+              'B',
+              fingerprint: legacyAckForB,
+              canCommit: () async => true,
+            ),
+            isTrue,
+          );
+          expect(
+            await fixture.readRawString(
+              'journal_account_switch_recovery_backup',
+            ),
+            '{damaged-for-A',
+          );
+
+          // Returning to A still blocks cloud push until A explicitly confirms.
+          await fixture.repository.activateAccount('A', previousAccount: 'B');
+          expect(fixture.repository.syncCheckpointNeedsRecovery, isTrue);
+          expect(
+            await fixture.repository.clearCloudCheckpointRecoveryBackup(
+              'A',
+              fingerprint: fixture.repository.checkpointRecoveryFingerprint!,
+              canCommit: () async => true,
+            ),
+            isTrue,
+          );
+          expect(
+            await fixture.containsRaw('journal_account_switch_recovery_backup'),
+            isFalse,
+          );
+        },
+      );
+
+      test(
+        'M7/M8/M9 direct 3-repo bypass fence & runScopedRead block every read/write in both S1 and S2',
+        () async {
+          final hashA = AccountIdentity.hash('A');
+          final onlyB = notebookWith('only-B').encode();
+          final s2State = jsonEncode(<String, Object?>{
+            'version': 1,
+            'nextGen': 1,
+            'activeScopeProvenanceOwner': null,
+            'pendingOwner': hashA,
+            'pendingGen': 1,
+            'rawBackupPendingOwners': <String>[hashA],
+            'accounts': const <String, Object?>{},
+          });
+
+          for (final stateCase in <({String name, Map<String, Object> raw})>[
+            (
+              name: 'S1_DAMAGED_RAW',
+              raw: <String, Object>{
+                'journal_account_owner': hashA,
+                'notebook_v1': onlyB,
+                'unfollowed_courses': const <String>['1:2'],
+                'reminder_offsets_minutes': const <String>['30'],
+                'deadline_channel_v3_auto_migrated_v1': true,
+                'sync_server_backoff_until_v1': DateTime.utc(
+                  2030,
+                  1,
+                  1,
+                ).toIso8601String(),
+                'journal_account_switch': '{damaged-s1',
+              },
+            ),
+            (
+              name: 'S2_PENDING_QUARANTINE',
+              raw: <String, Object>{
+                'journal_account_owner': hashA,
+                'notebook_v1': onlyB,
+                'unfollowed_courses': const <String>['1:2'],
+                'reminder_offsets_minutes': const <String>['30'],
+                'deadline_channel_v3_auto_migrated_v1': true,
+                'sync_server_backoff_until_v1': DateTime.utc(
+                  2030,
+                  1,
+                  1,
+                ).toIso8601String(),
+                'journal_account_switch_recovery_state_v1': s2State,
+              },
+            ),
+          ]) {
+            final fixture = await LegacyPrefsContractFixture.create(
+              stateCase.raw,
+            );
+            try {
+              final syncMeta = fixture.createSyncMetadataRepository();
+              final personalDirect = fixture
+                  .createPersonalStateDirectWritesRepository();
+              final reminderDirect = fixture
+                  .createReminderDirectWritesAdapter();
+
+              expect(
+                await fixture.repository.checkActiveScopeFence(),
+                isTrue,
+                reason: stateCase.name,
+              );
+              await expectLater(
+                fixture.repository.loadNotebook(),
+                throwsStateError,
+              );
+              await expectLater(
+                fixture.repository.loadHomeFilters(),
+                throwsStateError,
+              );
+              await expectLater(
+                fixture.repository.loadPersonalWorkspace(),
+                throwsStateError,
+              );
+              await expectLater(
+                fixture.repository.loadCourseNotices(),
+                throwsStateError,
+              );
+              await expectLater(
+                fixture.repository.loadCourseChapters(),
+                throwsStateError,
+              );
+              await expectLater(
+                fixture.repository.loadJournal(),
+                throwsStateError,
+              );
+              await expectLater(
+                fixture.repository.loadCourses(),
+                throwsStateError,
+              );
+              await expectLater(
+                fixture.repository.loadAcknowledgedDeadlineChangeIds('A'),
+                throwsStateError,
+              );
+              await expectLater(
+                fixture.repository.loadAllowUrgentNightBreakthrough('A'),
+                throwsStateError,
+              );
+              await expectLater(
+                fixture.repository.loadDeadlineChannelId('A'),
+                throwsStateError,
+              );
+
+              // Sibling direct-write/read repositories (M7/M8/M9).
+              await expectLater(
+                syncMeta.loadSyncMetadata('A'),
+                throwsStateError,
+              );
+              await expectLater(
+                syncMeta.loadAssignmentChanges('A'),
+                throwsStateError,
+              );
+              await expectLater(
+                syncMeta.reloadServerBackoff(),
+                throwsStateError,
+              );
+              final extTs = await syncMeta.loadExternalSyncTimestamps('A');
+              expect(extTs.switchCheckpointPresent, isTrue);
+              expect(extTs.ownerMatches, isFalse);
+              expect(extTs.syncAttemptAt, isNull);
+              expect(extTs.syncDataAt, isNull);
+              expect(await syncMeta.reloadPersistedSyncReport('A'), isNull);
+              await expectLater(
+                personalDirect.loadUnfollowedCourses('A'),
+                throwsStateError,
+              );
+              await expectLater(
+                reminderDirect.loadDeadlineChannelV3AutoMigrated('A'),
+                throwsStateError,
+              );
+              await expectLater(
+                reminderDirect.loadOffsetsMinutes(),
+                throwsStateError,
+              );
+              await expectLater(
+                fixture.repository.runSerializedSideEffect(
+                  () async {},
+                  canCommit: () async => true,
+                ),
+                throwsA(isA<StaleSessionWriteException>()),
+              );
+            } finally {
+              await fixture.dispose();
+            }
+          }
+        },
+      );
+
+      test(
+        'Sample-2A/2B & Phase 2 dismissUnverifiedRecoveryCopy: 5th copy freezes in S2, single-slot dismiss shifts/promotes and unfreezes S2, corrupted recovery_state_v1 fails closed, dirty reload forces retry',
+        () async {
+          final hashA = AccountIdentity.hash('A');
+          final onlyA = notebookWith('only-A').encode();
+          final formalA = archiveJson(hashA, <String, Object?>{
+            'notebook_v1': onlyA,
+          });
+          String unverifiedSlot(String id) => archiveJson(
+            hashA,
+            <String, Object?>{'notebook_v1': notebookWith(id).encode()},
+            trusted: false,
+          );
+
+          // 4 slots full (1 primary + 3 history) + 5th distinct doubtful active scope.
+          final fixture = await LegacyPrefsContractFixture.create(
+            <String, Object>{
+              'journal_account_owner': hashA,
+              'journal_account_archive_$hashA': formalA,
+              'journal_account_unverified_active_$hashA': unverifiedSlot('s0'),
+              'journal_account_unverified_history_$hashA': jsonEncode(<String>[
+                unverifiedSlot('s1'),
+                unverifiedSlot('s2'),
+                unverifiedSlot('s3'),
+              ]),
+              'notebook_v1': notebookWith('s4-fifth').encode(),
+              'journal_account_switch': '{damaged-5th',
+            },
+          );
+          addTearDown(fixture.dispose);
+
+          // 5th distinct copy must freeze in S2 without deleting any of the 4 copies or active s4-fifth.
+          await expectLater(
+            fixture.repository.activateAccount('A'),
+            throwsStateError,
+          );
+          expect(await fixture.repository.checkActiveScopeFence(), isTrue);
+          expect(
+            await fixture.readRawString('notebook_v1'),
+            notebookWith('s4-fifth').encode(),
+          );
+          final frozenBundle = (await fixture.repository
+              .readCheckpointRecoveryCopies('A', canCommit: () async => true))!;
+          final unverifiedCopies = frozenBundle.copies
+              .where(
+                (c) => c.source == CheckpointRecoverySource.unverifiedActive,
+              )
+              .toList();
+          expect(unverifiedCopies, hasLength(4));
+
+          // Wrong fingerprint or wrong owner is rejected with zero mutation.
+          expect(
+            await fixture.repository.dismissUnverifiedRecoveryCopy(
+              'A',
+              slot: 0,
+              bundleFingerprint: 'stale-fp',
+              canCommit: () async => true,
+            ),
+            isFalse,
+          );
+          expect(
+            await fixture.repository.dismissUnverifiedRecoveryCopy(
+              'B',
+              slot: 0,
+              bundleFingerprint: frozenBundle.fingerprint,
+              canCommit: () async => true,
+            ),
+            isFalse,
+          );
+
+          // Phase 2: dismiss slot 0 -> promotes s1 to primary, shifts s2,s3 to history.
+          expect(
+            await fixture.repository.dismissUnverifiedRecoveryCopy(
+              'A',
+              slot: 0,
+              bundleFingerprint: frozenBundle.fingerprint,
+              canCommit: () async => true,
+            ),
+            isTrue,
+          );
+          expect(
+            await fixture.readRawString(
+              'journal_account_unverified_active_$hashA',
+            ),
+            contains('s1'),
+          );
+          final shiftedHistory =
+              (jsonDecode(
+                        (await fixture.readRawString(
+                          'journal_account_unverified_history_$hashA',
+                        ))!,
+                      )
+                      as List)
+                  .cast<String>();
+          expect(shiftedHistory, hasLength(2));
+          expect(shiftedHistory[0], contains('s2'));
+          expect(shiftedHistory[1], contains('s3'));
+
+          // Now retrying activateAccount('A') unfreezes S2, quarantines s4-fifth into slot 3, and restores only-A!
+          await fixture.repository.activateAccount('A');
+          expect(await fixture.repository.checkActiveScopeFence(), isFalse);
+          expect(
+            (await fixture.repository.loadNotebook()).entries.single.id,
+            'only-A',
+          );
+          final afterUnfreezeHistory =
+              (jsonDecode(
+                        (await fixture.readRawString(
+                          'journal_account_unverified_history_$hashA',
+                        ))!,
+                      )
+                      as List)
+                  .cast<String>();
+          expect(afterUnfreezeHistory, hasLength(3));
+          expect(afterUnfreezeHistory[2], contains('s4-fifth'));
+
+          // Dismissing slot 2 removes s3 cleanly without disturbing s1, s2, s4-fifth.
+          final afterBundle = (await fixture.repository
+              .readCheckpointRecoveryCopies('A', canCommit: () async => true))!;
+          expect(
+            await fixture.repository.dismissUnverifiedRecoveryCopy(
+              'A',
+              slot: 2,
+              bundleFingerprint: afterBundle.fingerprint,
+              canCommit: () async => true,
+            ),
+            isTrue,
+          );
+          final finalHistory =
+              (jsonDecode(
+                        (await fixture.readRawString(
+                          'journal_account_unverified_history_$hashA',
+                        ))!,
+                      )
+                      as List)
+                  .cast<String>();
+          expect(finalHistory, hasLength(2));
+          expect(finalHistory[0], contains('s2'));
+          expect(finalHistory[1], contains('s4-fifth'));
+
+          // Corrupted recovery_state_v1 fails closed.
+          final corruptStateFixture =
+              await LegacyPrefsContractFixture.create(<String, Object>{
+                'journal_account_owner': hashA,
+                'notebook_v1': onlyA,
+                'journal_account_switch_recovery_state_v1': '{corrupted',
+              });
+          addTearDown(corruptStateFixture.dispose);
+          await expectLater(
+            corruptStateFixture.repository.loadNotebook(),
+            throwsStateError,
+          );
+          await expectLater(
+            corruptStateFixture.repository.activateAccount('A'),
+            throwsA(isA<LocalStorageWriteException>()),
+          );
+          expect(
+            await corruptStateFixture.readRawString(
+              'journal_account_switch_recovery_backup',
+            ),
+            '{corrupted',
+          );
+
+          // Failed reload during _writeVerified marks cache dirty and forces reload before next op.
+          final dirtyFixture =
+              await LegacyPrefsContractFixture.create(<String, Object>{
+                'journal_account_owner': hashA,
+                'journal_account_archive_$hashA': formalA,
+                'notebook_v1': notebookWith('doubtful').encode(),
+                'journal_account_switch': '{damaged',
+              });
+          addTearDown(dirtyFixture.dispose);
+          dirtyFixture.store.armPhysicalInterrupt(
+            unprefixedKey: 'journal_account_unverified_active_$hashA',
+            op: 'set',
+            occurrence: 1,
+            afterCommit: false,
+            failNextReload: true,
+          );
+          await expectLater(
+            dirtyFixture.repository.activateAccount('A'),
+            throwsA(isA<LocalStorageWriteException>()),
+          );
+          final reloadsBefore = dirtyFixture.store.getAllCount;
+          await dirtyFixture.repository.activateAccount('A');
+          expect(dirtyFixture.store.getAllCount, greaterThan(reloadsBefore));
+          expect(
+            (await dirtyFixture.repository.loadNotebook()).entries.single.id,
+            'only-A',
+          );
+        },
+      );
+    });
   });
 }

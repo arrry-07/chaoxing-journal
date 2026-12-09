@@ -822,4 +822,320 @@ abstract final class AccountSwitchRecoveryCodec {
     }
     return out;
   }
+
+  static String buildTrustedArchive(
+    String? owner,
+    Map<String, dynamic> values,
+  ) => jsonEncode(<String, Object?>{
+    'owner': owner,
+    trustedProvenanceKey: trustedProvenanceVersion,
+    'values': values,
+  });
+
+  static String buildQuarantineCheckpoint({
+    required int gen,
+    required String targetOwner,
+    required String sourceOwner,
+    required List<String> rollbackTargets,
+    required bool sanitizedTarget,
+    required SettingsRollbackBaseline? targetRollbackBaseline,
+    required List<String> purgeUnprovenArchiveOwners,
+    required Map<String, dynamic> values,
+    bool targetRequiresRecoveryAck = false,
+    String? legacyMarkerOwner,
+  }) => jsonEncode(<String, Object?>{
+    quarantineRestoreMarker: true,
+    'gen': gen,
+    'owner': targetOwner,
+    'sourceOwner': sourceOwner,
+    'targetTrustedProvenance': true,
+    'rollbackTargets': rollbackTargets,
+    'sanitizedTarget': sanitizedTarget,
+    'targetRequiresRecoveryAck': targetRequiresRecoveryAck,
+    if (legacyMarkerOwner != null) 'legacyMarkerOwner': legacyMarkerOwner,
+    if (targetRollbackBaseline != null)
+      'targetRollbackBaseline': targetRollbackBaseline.toJson(),
+    if (purgeUnprovenArchiveOwners.isNotEmpty)
+      'purgeUnprovenArchiveOwners': purgeUnprovenArchiveOwners,
+    'values': values,
+  });
+
+  static bool hasMatchingUnverifiedSlot({
+    required Object? primaryRaw,
+    required List<String> historyRaw,
+    required Map<String, dynamic> candidateValues,
+  }) {
+    final primaryValues = extractValuesMap(primaryRaw);
+    if (primaryValues != null && valuesEqual(primaryValues, candidateValues)) {
+      return true;
+    }
+    for (final entry in historyRaw) {
+      final histValues = extractValuesMap(entry);
+      if (histValues != null && valuesEqual(histValues, candidateValues)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  static String computeAckFingerprint({
+    required Object? currentOwner,
+    required Object? visiblePrimary,
+    required Object? visibleHistory,
+    required Object? pendingSwitch,
+    required Object? unverifiedPrimary,
+    required Object? unverifiedHistory,
+    required bool requiresRecoveryAck,
+  }) => AccountIdentity.hash(
+    jsonEncode(<Object?>[
+      'ack_v2',
+      currentOwner,
+      visiblePrimary,
+      visibleHistory,
+      pendingSwitch,
+      unverifiedPrimary,
+      unverifiedHistory,
+      requiresRecoveryAck,
+    ]),
+  );
+
+  static String computeBundleFingerprint({
+    required String owner,
+    required Object? visiblePrimary,
+    required Object? visibleHistory,
+    required Object? active,
+    required Object? activeHistory,
+    required Object? archived,
+    required Object? pending,
+  }) => AccountIdentity.hash(
+    jsonEncode(<Object?>[
+      'bundle_v2',
+      owner,
+      visiblePrimary,
+      visibleHistory,
+      active,
+      activeHistory,
+      archived,
+      pending,
+    ]),
+  );
+
+  static CheckpointRecoveryCopies? buildRecoveryCopies({
+    required String owner,
+    required Object? visiblePrimary,
+    required Object? visibleHistory,
+    required Object? active,
+    required Object? activeHistoryRaw,
+    required Object? archived,
+    required Object? pending,
+  }) {
+    final activeHistory = decodeUnverifiedHistory(activeHistoryRaw);
+    final historyUnverifiedSlots = activeHistory ?? const <String>[];
+    if (visiblePrimary == null &&
+        visibleHistory == null &&
+        active == null &&
+        historyUnverifiedSlots.isEmpty &&
+        pending == null) {
+      return null;
+    }
+    final verifiedArchive = checkpointValues(
+      archived,
+      owner,
+      requireTrustedProvenance: true,
+    );
+    final rawSlots = visibleHistory is List
+        ? visibleHistory.take(maxAdditionalRecoveryBackups).toList()
+        : const <Object?>[];
+    final copies = <CheckpointRecoveryCopy>[
+      if (visiblePrimary != null || pending != null)
+        exportRecoveryCopy(
+          visiblePrimary,
+          owner,
+          CheckpointRecoverySource.primary,
+          0,
+          corroboratedBy: isSelfProvenSyncTransaction(visiblePrimary, owner)
+              ? null
+              : (verifiedArchive ?? const <String, dynamic>{}),
+        ),
+      for (var index = 0; index < rawSlots.length; index++)
+        exportRecoveryCopy(
+          rawSlots[index],
+          owner,
+          CheckpointRecoverySource.history,
+          index,
+          corroboratedBy: isSelfProvenSyncTransaction(rawSlots[index], owner)
+              ? null
+              : (verifiedArchive ?? const <String, dynamic>{}),
+        ),
+      if (active != null)
+        exportRecoveryCopy(
+          active,
+          owner,
+          CheckpointRecoverySource.unverifiedActive,
+          0,
+          corroboratedBy: verifiedArchive ?? const <String, dynamic>{},
+        ),
+      for (var index = 0; index < historyUnverifiedSlots.length; index++)
+        exportRecoveryCopy(
+          historyUnverifiedSlots[index],
+          owner,
+          CheckpointRecoverySource.unverifiedActive,
+          index + 1,
+          corroboratedBy: verifiedArchive ?? const <String, dynamic>{},
+        ),
+    ];
+    return (
+      fingerprint: computeBundleFingerprint(
+        owner: owner,
+        visiblePrimary: visiblePrimary,
+        visibleHistory: visibleHistory,
+        active: active,
+        activeHistory: activeHistoryRaw,
+        archived: archived,
+        pending: pending,
+      ),
+      copies: List<CheckpointRecoveryCopy>.unmodifiable(copies),
+    );
+  }
+
+  static int estimateJsonChars(Object? node, {required int limit}) {
+    var total = 0;
+    void visit(Object? value) {
+      if (total >= limit) return;
+      if (value == null) {
+        total += 4;
+      } else if (value is String) {
+        total += value.length + 2;
+      } else if (value is num || value is bool) {
+        total += 8;
+      } else if (value is List) {
+        total += 2;
+        for (final item in value) {
+          visit(item);
+          if (total >= limit) return;
+        }
+      } else if (value is Map) {
+        total += 2;
+        for (final entry in value.entries) {
+          total += entry.key.toString().length + 4;
+          visit(entry.value);
+          if (total >= limit) return;
+        }
+      } else {
+        total += 16;
+      }
+    }
+
+    visit(node);
+    return total;
+  }
+
+  static String encodeAndVerifyNotebookStatic(Map<String, dynamic> payload) {
+    final raw = jsonEncode(payload);
+    StudyNotebook.decode(raw);
+    return raw;
+  }
+
+  static String encodeAndVerifyPersonalStatic(Map<String, dynamic> payload) {
+    final raw = jsonEncode(payload);
+    PersonalWorkspace.decode(raw);
+    return raw;
+  }
+
+  static String encodeAndVerifyNoticesStatic(Map<String, dynamic> payload) {
+    final raw = jsonEncode(payload);
+    CourseNoticeCollection.decode(raw);
+    return raw;
+  }
+
+  static String encodeAndVerifyChaptersStatic(Map<String, dynamic> payload) {
+    final raw = jsonEncode(payload);
+    CourseChapterCatalog.decode(raw);
+    return raw;
+  }
+
+  static String encodeJournalStatic(Map<String, dynamic> payload) {
+    final raw = jsonEncode(payload);
+    final decoded = jsonDecode(raw);
+    if (decoded is! Map<String, dynamic> ||
+        decoded['records'] is! List ||
+        decoded['hidden'] is! List) {
+      throw const FormatException('本机课业记录写前校验失败');
+    }
+    return raw;
+  }
+
+  static (StudyNotebook, CloudSyncSettings) trackManualChanges(
+    StudyNotebook currentNotebook,
+    CloudSyncSettings currentSettings,
+    StudyNotebook next,
+    DateTime now,
+  ) {
+    final metadata = currentSettings.metadata;
+    if (metadata == null) return (next, currentSettings);
+    final previous = <String, ManualEntry>{
+      for (final entry in currentNotebook.entries) entry.id: entry,
+    };
+    final dirty = <String>{...metadata.dirtyEntryIds};
+    final tombstones = <String, DateTime>{...metadata.tombstones};
+    final utc = now.toUtc();
+    final entries = <ManualEntry>[];
+    for (final entry in next.entries) {
+      final old = previous.remove(entry.id);
+      if (old != null &&
+          ManualEntryHash.payloadHash(old) ==
+              ManualEntryHash.payloadHash(entry)) {
+        final previousTime = old.updatedAt;
+        final nextTime = entry.updatedAt;
+        entries.add(
+          previousTime != null &&
+                  (nextTime == null || nextTime.isBefore(previousTime))
+              ? entry.copyWith(updatedAt: previousTime)
+              : entry,
+        );
+        continue;
+      }
+      if (isCloudSyncEntryId(entry.id)) {
+        dirty.add(entry.id);
+        if (metadata.itemVersions[entry.id]?.deleted != true) {
+          tombstones.remove(entry.id);
+        }
+      }
+      final prior = old?.updatedAt?.toUtc();
+      var updatedAt = utc;
+      if (prior != null && !utc.isAfter(prior)) {
+        updatedAt = prior.add(const Duration(microseconds: 1));
+        if (updatedAt.year > 2200) updatedAt = prior;
+      }
+      entries.add(entry.copyWith(updatedAt: updatedAt));
+    }
+    for (final id in previous.keys.where(isCloudSyncEntryId)) {
+      if (metadata.itemVersions[id]?.deleted == true) {
+        dirty.remove(id);
+      } else {
+        dirty.add(id);
+        tombstones[id] = utc;
+      }
+    }
+    return (
+      next.withEntries(entries),
+      (
+        metadata: metadata.copyWith(
+          dirtyEntryIds: dirty,
+          tombstones: tombstones,
+        ),
+        alternateKey: currentSettings.alternateKey,
+      ),
+    );
+  }
+
+  static String? encodeCloudSyncSettings(CloudSyncSettings settings) {
+    final metadata = settings.metadata;
+    return metadata == null
+        ? null
+        : jsonEncode(<String, Object?>{
+            ...metadata.toJson(),
+            'alternateKey': settings.alternateKey,
+          });
+  }
 }
