@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart'
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:journal_core/journal_core.dart';
 import 'package:journal_data/journal_data.dart';
+import 'account_switch_recovery_codec.dart';
 import 'reminder_and_background_prefs_codec.dart' as bg_codec;
 import 'package:chaoxing_client/chaoxing_client.dart';
 
@@ -1913,54 +1914,11 @@ class LocalAssignmentRepository
     SharedPreferences prefs,
     Map<String, dynamic> snapshot,
   ) {
-    final settings = snapshot.containsKey(_settingsCheckpointMarker);
-    final sync = settings || snapshot.containsKey(_notebookCheckpointMarker);
-    if (sync &&
-        (snapshot[_notebookCheckpointMarker] != true ||
-            (settings && snapshot[_settingsCheckpointMarker] != true))) {
-      throw const FormatException('云同步检查点事务标记无效');
-    }
-    final raw = snapshot['values'];
-    final owner = snapshot['owner'];
-    if (!snapshot.containsKey('owner') ||
-        (owner != null && owner is! String) ||
-        raw is! Map<String, dynamic> ||
-        (sync && raw.isEmpty)) {
-      throw const FormatException('本机检查点值格式无效');
-    }
-    if (sync) {
-      final required = {
-        ..._notebookCheckpointKeys,
-        if (settings) ..._settingsCheckpointKeys,
-      };
-      if (owner is! String ||
-          prefs.getString(_ownerKey) != owner ||
-          !required.every(raw.containsKey) ||
-          raw.entries.any((entry) {
-            final value = entry.value;
-            return !(required.contains(entry.key) ||
-                    (settings && entry.key == _courseworkStateKey)) ||
-                (value != null &&
-                    value is! String &&
-                    !(entry.key == _pinnedKey &&
-                        value is List &&
-                        value.every((item) => item is String))) ||
-                (entry.key == _pinnedKey && value is String);
-          })) {
-        throw const FormatException('云同步检查点账号或字段不匹配');
-      }
-    } else if (raw.containsValue(null) ||
-        raw.entries.any((entry) {
-          final value = entry.value;
-          return _scopedKeys.contains(entry.key) &&
-              value is! String &&
-              value is! int &&
-              value is! bool &&
-              !(value is List && value.every((item) => item is String));
-        })) {
-      throw const FormatException('本机账号检查点字段格式无效');
-    }
-    return (sync: sync, values: raw);
+    final validated = AccountSwitchRecoveryCodec.validateScope(
+      prefs.getString(_ownerKey),
+      snapshot,
+    );
+    return (sync: validated.sync, values: validated.values);
   }
 
   static Future<void> _restoreScope(
@@ -2128,23 +2086,8 @@ class LocalAssignmentRepository
     );
   });
 
-  static Map<String, dynamic>? _checkpointValues(Object? raw, String owner) {
-    if (raw is! String ||
-        raw.length > _maxRecoveryValueBytes ||
-        utf8.encode(raw).length > _maxRecoveryValueBytes) {
-      return null;
-    }
-    try {
-      final decoded = jsonDecode(raw);
-      if (decoded is! Map<String, dynamic> || decoded['owner'] != owner) {
-        return null;
-      }
-      final values = decoded['values'];
-      return values is Map<String, dynamic> ? values : null;
-    } on FormatException {
-      return null;
-    }
-  }
+  static Map<String, dynamic>? _checkpointValues(Object? raw, String owner) =>
+      AccountSwitchRecoveryCodec.checkpointValues(raw, owner);
 
   static CheckpointRecoveryCopy _exportRecoveryCopy(
     Object? raw,
@@ -2152,61 +2095,69 @@ class LocalAssignmentRepository
     CheckpointRecoverySource source,
     int slot, {
     Map<String, dynamic>? corroboratedBy,
-  }) {
-    final values = _checkpointValues(raw, owner);
-    final data = <String, Object?>{};
-    var state =
-        raw == null ||
-            (raw is String &&
-                raw.length < 128 &&
-                raw.startsWith('{"type":"checkpoint_backup_unavailable"'))
-        ? CheckpointRecoveryState.unavailable
-        : CheckpointRecoveryState.unverified;
-    if (values != null) {
-      const exportKeys = {
-        _notebookKey,
-        _pinnedV2Key,
-        _courseworkStateKey,
-        _courseTermPreferencesKey,
-      };
-      var skipped = false;
-      for (final key in exportKeys) {
-        final value = values[key];
-        if (value == null) continue;
-        // The account-switch recovery slot can contain a partial transaction.
-        // Its key/header alone cannot prove which account wrote each value.
-        if (value is! String ||
-            (corroboratedBy != null && corroboratedBy[key] != value)) {
-          skipped = true;
-          continue;
-        }
-        try {
-          data[key] = switch (key) {
-            _notebookKey => StudyNotebook.decode(value).toJson(portable: true),
-            _pinnedV2Key => PinnedAssignments.decode(value).toJson(),
-            _courseworkStateKey => LocalCourseworkState.decode(value).toJson(),
-            _ => CourseTermPreferences.decode(value).toJson(),
-          };
-        } on FormatException {
-          skipped = true;
-        }
-      }
-      if (data.isNotEmpty) {
-        state = skipped
-            ? CheckpointRecoveryState.partial
-            : CheckpointRecoveryState.verified;
-      } else if (!skipped) {
-        state = CheckpointRecoveryState.unavailable;
-      }
-    }
-    return (
-      source: source,
-      slot: slot,
-      state: state,
-      fingerprint: data.isEmpty ? null : AccountIdentity.hash(raw! as String),
-      data: data.isEmpty ? null : Map.unmodifiable(data),
-    );
-  }
+  }) => AccountSwitchRecoveryCodec.exportRecoveryCopy(
+    raw,
+    owner,
+    source,
+    slot,
+    corroboratedBy: corroboratedBy,
+  );
+
+  @override
+  bool get hasActiveScopeFence => false;
+
+  @override
+  Future<bool> checkActiveScopeFence() async => false;
+
+  @override
+  Future<void> deactivateActiveScopePreservingRecords() => clear();
+
+  @override
+  Future<void> clearOnLogout() => clear();
+
+  @override
+  Future<bool> dismissUnverifiedRecoveryCopy(
+    String account, {
+    required int slot,
+    required String bundleFingerprint,
+    required Future<bool> Function() canCommit,
+  }) async => false;
+
+  @override
+  Future<SettingsRollbackBaseline?> readPendingSettingsRollbackBaseline(
+    String account,
+  ) async => null;
+
+  @override
+  Future<PendingPinReconcileIntent?> readPendingPinReconcileIntent(
+    String account,
+  ) async => null;
+
+  @override
+  Future<void> savePendingPinReconcileIntent(
+    String account,
+    PendingPinReconcileIntent intent, {
+    required Future<bool> Function() canCommit,
+  }) async {}
+
+  @override
+  Future<void> markSettingsRollbackReconciled(
+    String account, {
+    required Future<bool> Function() canCommit,
+  }) async {}
+
+  @override
+  Future<void> clearPendingPinUnhideKeys(
+    String account, {
+    required Future<bool> Function() canCommit,
+  }) async {}
+
+  @override
+  Future<void> acknowledgeObservedPinKeys(
+    String account,
+    Set<String> observedPinKeys, {
+    Future<bool> Function()? canCommit,
+  }) async {}
 
   @override
   Future<bool> clearCloudCheckpointRecoveryBackup(

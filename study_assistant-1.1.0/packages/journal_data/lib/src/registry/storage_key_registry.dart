@@ -176,9 +176,13 @@ final class StorageKeyRegistry {
       'journal_account_switch_recovery_owner';
   static const String journalAccountSwitchRecoveryScopes =
       'journal_account_switch_recovery_scopes';
+  static const String journalAccountSwitchRecoveryStateV1 =
+      'journal_account_switch_recovery_state_v1';
   static const String journalAccountArchivePrefix = 'journal_account_archive_';
   static const String journalAccountUnverifiedActivePrefix =
       'journal_account_unverified_active_';
+  static const String journalAccountUnverifiedHistoryPrefix =
+      'journal_account_unverified_history_';
 
   // --- Device-global preference & cleanup fence slots ---
   static const String displayPreferencesV1 = 'display_preferences_v1';
@@ -551,6 +555,12 @@ final class StorageKeyRegistry {
       isRetired: true,
     ),
     StorageKeySpec(
+      journalAccountSwitchRecoveryStateV1,
+      valueKind: StorageValueKind.string,
+      scope: StorageScope.repoControl,
+      owner: RepositoryOwner.accountSession,
+    ),
+    StorageKeySpec(
       journalAccountArchivePrefix,
       valueKind: StorageValueKind.dynamicMapPrefix,
       scope: StorageScope.repoControl,
@@ -558,6 +568,12 @@ final class StorageKeyRegistry {
     ),
     StorageKeySpec(
       journalAccountUnverifiedActivePrefix,
+      valueKind: StorageValueKind.dynamicMapPrefix,
+      scope: StorageScope.repoControl,
+      owner: RepositoryOwner.accountSession,
+    ),
+    StorageKeySpec(
+      journalAccountUnverifiedHistoryPrefix,
       valueKind: StorageValueKind.dynamicMapPrefix,
       scope: StorageScope.repoControl,
       owner: RepositoryOwner.accountSession,

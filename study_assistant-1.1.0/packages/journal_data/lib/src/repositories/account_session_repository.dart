@@ -24,6 +24,14 @@ abstract interface class AccountSessionRepository {
 
   Future<void> clear();
 
+  Future<void> clearOnLogout();
+
+  Future<void> deactivateActiveScopePreservingRecords();
+
+  bool get hasActiveScopeFence;
+
+  Future<bool> checkActiveScopeFence();
+
   Future<void> purgeLegacyHistoricalSweepKeys(String account);
 
   Future<void> validateBackupOwner(BackupSnapshot snapshot, String account);
@@ -60,6 +68,43 @@ abstract interface class AccountSessionRepository {
     String account, {
     required String fingerprint,
     required Future<bool> Function() canCommit,
+  });
+
+  Future<bool> dismissUnverifiedRecoveryCopy(
+    String account, {
+    required int slot,
+    required String bundleFingerprint,
+    required Future<bool> Function() canCommit,
+  });
+
+  Future<SettingsRollbackBaseline?> readPendingSettingsRollbackBaseline(
+    String account,
+  );
+
+  Future<PendingPinReconcileIntent?> readPendingPinReconcileIntent(
+    String account,
+  );
+
+  Future<void> savePendingPinReconcileIntent(
+    String account,
+    PendingPinReconcileIntent intent, {
+    required Future<bool> Function() canCommit,
+  });
+
+  Future<void> markSettingsRollbackReconciled(
+    String account, {
+    required Future<bool> Function() canCommit,
+  });
+
+  Future<void> clearPendingPinUnhideKeys(
+    String account, {
+    required Future<bool> Function() canCommit,
+  });
+
+  Future<void> acknowledgeObservedPinKeys(
+    String account,
+    Set<String> observedPinKeys, {
+    Future<bool> Function()? canCommit,
   });
 
   /// Runs a handle-free side effect (for example widget snapshot persistence
