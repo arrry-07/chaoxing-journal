@@ -4307,6 +4307,10 @@ void main() {
         expect(store.sync.syncReport.phase, SyncPhase.idle);
         expect(store.sync.syncReport.attemptedAt, isNull);
         expect(
+          store.sessionController.recoveryWarnings,
+          contains('账号本机记录待恢复或已冻结，已暂缓同步与提醒迁移'),
+        );
+        expect(
           (await backend.getAll())['flutter.last_launched_app_version_code_v1'],
           isNull,
         );
