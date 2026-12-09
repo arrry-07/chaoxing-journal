@@ -528,9 +528,15 @@ class ReminderController extends ChangeNotifier {
 
   Future<void> restoreBackgroundCheckSettingsStage() async {
     final snap = _session.captureSnapshot();
+    if (!snap.authenticated || snap.account == null) {
+      _backgroundCheckSettings =
+          ReminderSettingsView.defaultBackgroundCheckSettings;
+      syncNotifiersOnly();
+      return;
+    }
     final loaded = await reminderSettingsDirectWrites
         .loadAndMigrateBackgroundCheck(
-          account: snap.authenticated ? snap.account : null,
+          account: snap.account,
           canCommit: _session.scopedWriteGateFor(snap),
         );
     if (!_session.isSessionCurrent(snap)) return;

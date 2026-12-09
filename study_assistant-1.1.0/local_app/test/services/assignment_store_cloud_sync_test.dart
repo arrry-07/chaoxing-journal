@@ -4290,6 +4290,7 @@ void main() {
         SharedPreferencesStorePlatform.instance = backend;
 
         native.updateSettingsCalls = 0;
+        native.syncLeaseCalls = 0;
         client.fetchCalls = 0;
 
         await login(store, 'A');
@@ -4299,6 +4300,7 @@ void main() {
           isTrue,
         );
         expect(native.updateSettingsCalls, 0);
+        expect(native.syncLeaseCalls, 0);
         expect(client.fetchCalls, 0);
         expect(
           (await backend.getAll())['flutter.last_launched_app_version_code_v1'],
@@ -5261,18 +5263,22 @@ class _ReadWriteRace extends InMemorySharedPreferencesStore {
 
 class _TrackingNative extends _SwitchingNative {
   int updateSettingsCalls = 0;
+  int syncLeaseCalls = 0;
 
   @override
   Future<SyncLeaseResult> acquireSyncLease({
     required String accountHash,
     required String requestId,
     required DateTime requestedAt,
-  }) async => const SyncLeaseResult(
-    acquired: true,
-    waited: false,
-    lastAttemptAt: null,
-    lastFullSuccessAt: null,
-  );
+  }) async {
+    syncLeaseCalls++;
+    return const SyncLeaseResult(
+      acquired: true,
+      waited: false,
+      lastAttemptAt: null,
+      lastFullSuccessAt: null,
+    );
+  }
 
   @override
   Future<void> updateSettings(
