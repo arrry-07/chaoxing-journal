@@ -881,7 +881,7 @@ class LocalAssignmentRepository
       if (promoteStagedPinReconcile) {
         await AccountSwitchRecoveryMachine.promoteStagedPinReconcileAndClearBaseline(
           _driver(prefs),
-          account,
+          ownerHash: _owner(account),
         );
       }
       didCommit?.call(nextWork);
@@ -1072,7 +1072,19 @@ class LocalAssignmentRepository
   }) async {
     _refreshCheckpointRecovery(p);
     final pending = p.get(_switchKey);
-    if (pending == null) return;
+    if (pending == null) {
+      // Settle a committed Stage II before a later write changes its evidence,
+      // even when Stage III has no hidden assignments to update.
+      final owner = p.get(_ownerKey);
+      if (!_hasActiveScopeFence && owner is String) {
+        await AccountSwitchRecoveryMachine.promoteStagedPinReconcileAndClearBaseline(
+          _driver(p),
+          ownerHash: owner,
+          requireCommittedDigest: true,
+        );
+      }
+      return;
+    }
     var recognizedSync = false;
     try {
       final decoded = pending is String ? jsonDecode(pending) : null;
@@ -1979,15 +1991,18 @@ class LocalAssignmentRepository
   );
 
   @override
-  Future<void> clearOnLogout() => _serialized(() async {
+  Future<void> clearOnLogout({
+    Future<bool> Function()? revokeCredentials,
+  }) => _serialized(() async {
     final prefs = await SharedPreferences.getInstance();
-    if (hasQuarantineOrRecoveryZoneInPrefs(prefs)) {
+    final preserve = hasQuarantineOrRecoveryZoneInPrefs(prefs);
+    if (preserve) {
       await AccountSwitchRecoveryMachine.deactivateActiveScopePreservingRecords(
         _driver(prefs),
       );
-      return;
     }
-    await _clearAllInPrefs(prefs);
+    if (revokeCredentials != null && !await revokeCredentials()) return;
+    if (!preserve) await _clearAllInPrefs(prefs);
   });
 
   @override

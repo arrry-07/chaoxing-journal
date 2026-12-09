@@ -67,15 +67,18 @@ void main() {
   Future<JournalControllers> openStore({
     BackgroundReminderGateway? native,
     bool androidKeys = false,
+    SecureSessionStore? sessionStore,
     SettingsServer? settings,
     core.Client? client,
     LocalAssignmentRepository? repository,
   }) async {
     final store = JournalTestHarness.createControllers(
       repository: repository,
-      sessionStore: androidKeys
-          ? SecureSessionStore.withAndroidCloudKeys()
-          : SecureSessionStore(),
+      sessionStore:
+          sessionStore ??
+          (androidKeys
+              ? SecureSessionStore.withAndroidCloudKeys()
+              : SecureSessionStore()),
       notificationService: notifications,
       widgetSnapshotService: core.WidgetService(),
       manualAttachmentService: attachments,
@@ -5497,6 +5500,82 @@ void main() {
       },
     );
 
+    for (final physicalArchive in <Object>['{damaged-current', 17]) {
+      test(
+        'R3c-03 logout protects both copies and isolates the signed-out session (${physicalArchive.runtimeType})',
+        () async {
+          final originalRepo = LocalAssignmentRepository();
+          final session = _OnLogoutSession(
+            () => expect(
+              originalRepo.hasActiveScopeFence,
+              isTrue,
+              reason:
+                  'the scope must already be fenced when credentials are revoked',
+            ),
+          );
+          final store = await openStore(
+            repository: originalRepo,
+            sessionStore: session,
+          );
+          final prefs = await SharedPreferences.getInstance();
+          final archive = '$archivePrefix$a';
+          final notebook = book('retained-A');
+          const offsets = ['45', '15'];
+          await prefs.setString('notebook_v1', notebook);
+          await prefs.setStringList('reminder_offsets_minutes', offsets);
+          if (physicalArchive is int) {
+            await prefs.setInt(archive, physicalArchive);
+          } else {
+            await prefs.setString(archive, physicalArchive as String);
+          }
+
+          await store.sessionController.logout();
+          expect(store.session.isAuthenticated, isFalse);
+          expect(
+            await store.sessionController.sessionStore.readChaoxingAccount(),
+            isNull,
+          );
+          final cold = await openStore();
+          expect(cold.session.isAuthenticated, isFalse);
+          expect(cold.notebook.notebook.entries, isEmpty);
+          final repo =
+              cold.accountSessionRepository as LocalAssignmentRepository;
+          expect(await repo.checkActiveScopeFence(), isTrue);
+          await expectLater(repo.loadNotebook(), throwsStateError);
+          await expectLater(repo.loadPersonalWorkspace(), throwsStateError);
+          expect(prefs.get(archive), physicalArchive);
+
+          if (physicalArchive is String) {
+            await login(cold, 'A');
+            expect((await repo.loadNotebook()).entries.single.id, 'retained-A');
+            await save(cold, [_entry('edited-A')]);
+          }
+          await login(cold, 'B');
+          expect(cold.session.account, 'B');
+          expect(cold.notebook.notebook.entries, isEmpty);
+          await login(cold, 'A');
+          expect(cold.session.account, 'A');
+          expect(
+            (await repo.loadNotebook()).entries.single.id,
+            physicalArchive is String ? 'edited-A' : 'retained-A',
+          );
+          expect(prefs.getStringList('reminder_offsets_minutes'), offsets);
+          expect(prefs.get(archive), physicalArchive);
+          if (physicalArchive is int) {
+            // A second physical corruption must not consume either original.
+            final retainedKey = '${archivePrefix}retained_$a';
+            await prefs.setBool(retainedKey, false);
+            await cold.sessionController.logout();
+            expect(cold.session.isAuthenticated, isFalse);
+            expect(prefs.get(archive), physicalArchive);
+            expect(prefs.get(retainedKey), isFalse);
+            expect(await repo.checkActiveScopeFence(), isTrue);
+            expect(prefs.getString('notebook_v1'), contains('retained-A'));
+          }
+        },
+      );
+    }
+
     test(
       'R3-P0-1 (P0-01): manual switch failure on cleanSanitizeSwitch checkpoint delete aligns session and disk scope without cross-account leakage',
       () async {
@@ -5554,6 +5633,85 @@ void main() {
         expect(activeBook.entries.map((e) => e.id), <String>['only-A']);
         final disk = await backend.getAll();
         expect(disk['flutter.$ownerKey'], a);
+      },
+    );
+
+    test(
+      'R3c-09 observation-only Stage II survives ordinary sync and explicit unpin',
+      () async {
+        final settings = SettingsServer();
+        final w1 = core.sample('r3c-09');
+        final pinKey = AssignmentPersonalStateCoordinator.pinKeyOf(w1);
+        final base = await openStore(settings: settings);
+        final repo = base.accountSessionRepository as LocalAssignmentRepository;
+        await repo.mergeAndSave([w1]);
+        await base.syncController.reloadJournal();
+        expect(await base.home.togglePin(w1), isTrue);
+        await base.cloudSync.enableCloudSyncWithNewKey();
+        expect(
+          (await base.cloudSync.syncManualEntriesNow()).status,
+          CloudSyncStatus.synced,
+        );
+
+        final prefs = await SharedPreferences.getInstance();
+        final t1 = <String, Object?>{
+          'chaoxing_journal_v2': prefs.getString('chaoxing_journal_v2'),
+          _prefsMeta: prefs.getString(_prefsMeta),
+          _settingsMeta: prefs.getString(_settingsMeta),
+          _pinV2: const PinnedAssignments.empty().encode(),
+          _pinV1: <String>[],
+        };
+        await prefs.setString(
+          '$archivePrefix$a',
+          jsonEncode({'owner': a, 'trustedProvenance': 1, 'values': t1}),
+        );
+        await prefs.setString('$archivePrefix$b', arc(b, book('only-B')));
+        await prefs.setString(_checkpoint, '{damaged-r3c09');
+        final interruptedRepo = _FailAfterStageIRepo()
+          ..crashAfterCheckpointBeforePromote = true;
+        final interrupted = await openStore(
+          settings: settings,
+          repository: interruptedRepo,
+        );
+        expect(
+          await interrupted.session.clearCloudCheckpointRecoveryBackup(
+            interrupted.session.accountEpoch,
+            interrupted.session.cloudCheckpointRecoveryFingerprint!,
+          ),
+          isTrue,
+        );
+        await interrupted.cloudSync.syncManualEntriesNow();
+        expect(interruptedRepo.commitAttempts, 1);
+
+        final cold = await openStore(settings: settings);
+        final recovered = cold.accountSessionRepository;
+        Future<void> expectObservedIntent() async {
+          expect(
+            await recovered.readPendingSettingsRollbackBaseline('A'),
+            isNull,
+          );
+          final intent = await recovered.readPendingPinReconcileIntent('A');
+          expect(intent!.unhidePinKeys, isEmpty);
+          expect(intent.awaitingObservationPinKeys, contains(pinKey));
+        }
+
+        await expectObservedIntent();
+        expect(
+          (await cold.cloudSync.syncManualEntriesNow()).status,
+          CloudSyncStatus.synced,
+        );
+        await expectObservedIntent();
+        expect(await cold.home.togglePin(w1), isTrue);
+        expect(cold.home.pinnedAssignments.keys, isNot(contains(pinKey)));
+        expect(
+          (await cold.cloudSync.syncManualEntriesNow()).status,
+          CloudSyncStatus.synced,
+        );
+        expect(cold.home.pinnedAssignments.keys, isNot(contains(pinKey)));
+        expect(
+          await recovered.readPendingSettingsRollbackBaseline('A'),
+          isNull,
+        );
       },
     );
 
@@ -5622,6 +5780,81 @@ void main() {
         expect(offlineCold.home.pinnedAssignments.keys, contains(w1PinKey));
       },
     );
+
+    for (final failedStage in [7, 8]) {
+      test(
+        'R3c-10 Stage $failedStage preserves the scheduled 02:00 entry through recovery, fetch and retry',
+        () async {
+          final batches = _NightReminderNotifications();
+          notifications = batches;
+          final prefs = await SharedPreferences.getInstance();
+          final entry = _entry(
+            'night-entry',
+          ).copyWith(at: DateTime(2026, 12, 3, 2), remind: true);
+          final healthy = await openStore();
+          await prefs.setBool(
+            LocalAssignmentRepository.allowUrgentNightBreakthroughKey,
+            true,
+          );
+          await healthy.restoreSession();
+          await save(healthy, [entry]);
+          final writes = batches.manualWrites;
+          final at = entry.at!.subtract(const Duration(minutes: 30));
+          expect(batches.plannedAt, at);
+
+          final native = _TrackingNative();
+          final stage7 = _FailStage7Repo(native);
+          final stage8 = _FailStage8Repo(native);
+          final item = core.sample('after-stage-$failedStage');
+          final client = _ProgrammableClient()..nextItems = [item];
+          final recovering = await openStore(
+            native: native,
+            repository: failedStage == 7 ? stage7 : stage8,
+            client: client,
+          );
+          expect(
+            failedStage == 7 ? stage7.stage7Failed : stage8.stage8Failed,
+            isTrue,
+          );
+          expect(
+            batches.manualWrites,
+            writes,
+            reason: 'immediate restore must retain the scheduled batch',
+          );
+          await login(recovering, 'A');
+          await recovering.sync.syncAssignments();
+          await recovering.operationQueue.enqueue(() async {});
+          expect(
+            recovering.syncController.assignments.map((a) => a.id),
+            contains(item.id),
+          );
+          expect(batches.manualWrites, writes);
+          expect(batches.plannedAt, at);
+          expect(batches.allowUrgentNightBreakthrough, isTrue);
+
+          // Account activation now permits only device-global restoration.
+          await prefs.setString('$archivePrefix$a', '{damaged');
+          await recovering.restoreSession();
+          expect(recovering.session.isAuthenticated, isTrue);
+          await recovering.reminderController.retryReminderRecovery();
+          expect(batches.manualWrites, writes);
+          expect(batches.plannedAt, at);
+          expect(native.updateSettingsCalls, 0);
+
+          await prefs.remove('$archivePrefix$a');
+          stage7.failReads = false;
+          stage8.failReads = false;
+          await recovering.restoreSession();
+          expect(batches.manualWrites, greaterThan(writes));
+          expect(batches.plannedAt, at);
+          expect(native.updateSettingsCalls, greaterThan(0));
+          final restoredWrites = batches.manualWrites;
+          await recovering.reminderController.retryReminderRecovery();
+          expect(batches.manualWrites, restoredWrites + 1);
+          expect(batches.plannedAt, at);
+        },
+      );
+    }
 
     test(
       'R3-P1-4 (P1-10): Stage 7 reminderSettingsRead failure followed by successful post-login assignment fetch never pushes default reminder settings to native',
@@ -6331,6 +6564,31 @@ class _TrackingWidgetService extends core.WidgetService {
   }
 }
 
+class _NightReminderNotifications extends _Notifications {
+  int manualWrites = 0;
+  DateTime? plannedAt;
+
+  @override
+  Future<void> recoverPendingSchedules() async {}
+
+  @override
+  Future<void> rescheduleManual(List<ManualEntry> items) async {
+    manualWrites++;
+    final at = items
+        .where((entry) => entry.id == 'night-entry')
+        .firstOrNull
+        ?.at;
+    plannedAt = at == null
+        ? null
+        : DeadlineQuietHoursPolicy.adjustManualCandidate(
+            candidateAt: at.subtract(const Duration(minutes: 30)),
+            eventAt: at,
+            now: _now,
+            allowUrgentNightBreakthrough: allowUrgentNightBreakthrough,
+          );
+  }
+}
+
 class _TrackingNotifications extends _Notifications {
   int cancelPrivateCalls = 0;
 
@@ -6485,10 +6743,12 @@ class _FailStage7Repo extends LocalAssignmentRepository {
   _FailStage7Repo([
     BackgroundReminderGateway native = const BackgroundReminderGateway(),
   ]) : super(backgroundReminderGateway: native);
+  bool failReads = true;
   bool stage7Failed = false;
 
   @override
   Future<bool> loadAllowUrgentNightBreakthrough(String account) async {
+    if (!failReads) return super.loadAllowUrgentNightBreakthrough(account);
     stage7Failed = true;
     throw StateError('synthetic stage 7 reminder settings read failure');
   }
@@ -6498,6 +6758,7 @@ class _FailStage8Repo extends LocalAssignmentRepository {
   _FailStage8Repo([
     BackgroundReminderGateway native = const BackgroundReminderGateway(),
   ]) : super(backgroundReminderGateway: native);
+  bool failReads = true;
   bool stage8Failed = false;
 
   @override
@@ -6507,7 +6768,7 @@ class _FailStage8Repo extends LocalAssignmentRepository {
     Future<bool> Function()? canCommit,
     String rejectedMessage = '账号会话已变化，旧写入已拒绝提交',
   }) async {
-    if (T == BackgroundCheckSettings) {
+    if (failReads && T == BackgroundCheckSettings) {
       stage8Failed = true;
       throw StateError('synthetic stage 8 read failure');
     }
@@ -6531,6 +6792,17 @@ class _FailCriticalReadRepo extends LocalAssignmentRepository {
       throw StateError('synthetic critical notebook read failure');
     }
     return super.loadNotebook();
+  }
+}
+
+class _OnLogoutSession extends SecureSessionStore {
+  _OnLogoutSession(this.onClear);
+  final void Function() onClear;
+
+  @override
+  Future<void> clear() async {
+    onClear();
+    await super.clear();
   }
 }
 

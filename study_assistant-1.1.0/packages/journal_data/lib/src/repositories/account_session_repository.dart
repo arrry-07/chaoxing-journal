@@ -24,7 +24,9 @@ abstract interface class AccountSessionRepository {
 
   Future<void> clear();
 
-  Future<void> clearOnLogout();
+  /// Fence protected records before revoking credentials. For an ordinary
+  /// logout, erase the scope only after credential removal confirms the session.
+  Future<void> clearOnLogout({Future<bool> Function()? revokeCredentials});
 
   Future<void> deactivateActiveScopePreservingRecords();
 

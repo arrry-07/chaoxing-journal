@@ -3388,7 +3388,7 @@ void main() {
             <String, Object>{
               'journal_account_owner': hashA,
               'notebook_v1': notebookWith('polluted-active').encode(),
-              'journal_account_switch_checkpoint_v1': '{damaged-r3-p1-5',
+              'journal_account_switch': '{damaged-r3-p1-5',
               'journal_account_archive_$hashA': archiveJson(
                 hashA,
                 <String, Object?>{

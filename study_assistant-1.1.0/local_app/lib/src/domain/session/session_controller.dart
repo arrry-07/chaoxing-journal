@@ -796,9 +796,9 @@ class SessionController extends ChangeNotifier implements SessionReadPort {
         setJournalRestoreFailed(true);
       }
     }
-    final fenced = !_authenticated
-        ? false
-        : await _accountSessionRepository.checkActiveScopeFence();
+    final fenced =
+        !nativeOrIdentityFailed &&
+        await _accountSessionRepository.checkActiveScopeFence();
     if (!nativeOrIdentityFailed && !activationFailed) {
       try {
         if (_hooks.restoreAccountDataWithOutcome != null) {
@@ -821,7 +821,7 @@ class SessionController extends ChangeNotifier implements SessionReadPort {
         } else if (!fenced) {
           restoreOutcome = AccountRestoreOutcome.allHealthy;
         }
-        if (fenced) {
+        if (fenced && _authenticated) {
           _recoveryWarnings.add('账号本机记录待恢复或已冻结，请先核对恢复副本后再重试');
           setJournalRestoreFailed(true);
         }
@@ -1549,22 +1549,27 @@ class SessionController extends ChangeNotifier implements SessionReadPort {
       _chaoxingClient.clearSession();
       _chaoxingClient.previousAssignments = <String, Assignment>{};
       _chaoxingClient.trackedActivityIds = <String>{};
-      try {
-        await sessionStore.clear();
-      } on CloudSyncKeyCleanupException {
-        // Retry only during another explicit logout. A deferred global clear
-        // could remove keys saved for a subsequent account.
-        cloudLogoutWarning = '账号已退出，但云同步恢复码清理未完成。可在下次主动退出时重试。';
-      }
+      await _accountSessionRepository.clearOnLogout(
+        revokeCredentials: () async {
+          if (logoutGen != _epoch || _disposed) return false;
+          try {
+            await sessionStore.clear();
+          } on CloudSyncKeyCleanupException {
+            // Retry only on explicit logout, while the same account is current.
+            cloudLogoutWarning = '账号已退出，但云同步恢复码清理未完成。可在下次主动退出时重试。';
+          }
+          return logoutGen == _epoch && !_disposed;
+        },
+      );
       if (logoutGen != _epoch || _disposed) return;
-      await _accountSessionRepository.clearOnLogout();
-      if (logoutGen != _epoch || _disposed) return;
-      try {
-        await _reminderSettingsDirectWrites.clearOffsets(
-          canCommit: () async => logoutGen == _epoch && !_disposed,
-        );
-      } on StaleSessionWriteException {
-        if (logoutGen != _epoch || _disposed) return;
+      if (!_accountSessionRepository.hasActiveScopeFence) {
+        try {
+          await _reminderSettingsDirectWrites.clearOffsets(
+            canCommit: () async => logoutGen == _epoch && !_disposed,
+          );
+        } on StaleSessionWriteException {
+          if (logoutGen != _epoch || _disposed) return;
+        }
       }
       if (logoutGen != _epoch || _disposed) return;
       _authenticated = false;
@@ -1595,10 +1600,10 @@ class SessionController extends ChangeNotifier implements SessionReadPort {
             _hooks.hasPendingNativeCleanupAccounts?.call() ?? false,
         currentError: errorMessage,
       );
-      if (cloudLogoutWarning != null) {
+      if (cloudLogoutWarning case final warning?) {
         finalLogoutWarning = <String>[
           if (finalLogoutWarning != null) finalLogoutWarning,
-          cloudLogoutWarning,
+          warning,
         ].join('\n');
       }
       setError(

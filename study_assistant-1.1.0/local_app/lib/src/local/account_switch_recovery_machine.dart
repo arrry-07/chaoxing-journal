@@ -47,6 +47,20 @@ abstract final class AccountSwitchRecoveryMachine {
       StorageKeyRegistry.journalAccountSwitchRecoveryStateV1;
   static const String _archivePrefix =
       StorageKeyRegistry.journalAccountArchivePrefix;
+  // A proven active scope may coexist with a damaged same-owner archive.
+  // Both slots belong to the archive key family and are cleared together.
+  static const String _retainedArchivePrefix = '${_archivePrefix}retained_';
+  static String _archiveKey(ScopedPrefDriver d, String owner) {
+    final retained = '$_retainedArchivePrefix$owner';
+    return d.hasKey(retained) ? retained : '$_archivePrefix$owner';
+  }
+
+  static String _archiveOwner(String key) => key.substring(
+    key.startsWith(_retainedArchivePrefix)
+        ? _retainedArchivePrefix.length
+        : _archivePrefix.length,
+  );
+
   static const String _unverifiedActivePrefix =
       StorageKeyRegistry.journalAccountUnverifiedActivePrefix;
   static const String _unverifiedHistoryPrefix =
@@ -70,9 +84,9 @@ abstract final class AccountSwitchRecoveryMachine {
     final owners = <String>{};
     for (final key in d.allKeys()) {
       if (!key.startsWith(_archivePrefix)) continue;
-      final raw = d.readString(key);
-      if (raw == null || raw.isEmpty) continue;
-      final suffix = key.substring(_archivePrefix.length);
+      final raw = d.readRaw(key);
+      if (raw == null || raw == '') continue;
+      final suffix = _archiveOwner(key);
       if (suffix == _unclaimed) {
         final vals = AccountSwitchRecoveryCodec.extractValuesMap(raw);
         if (vals != null && vals.isEmpty) continue;
@@ -156,7 +170,7 @@ abstract final class AccountSwitchRecoveryMachine {
         return true;
       }
       if (key.startsWith(_archivePrefix)) {
-        final suffix = key.substring(_archivePrefix.length);
+        final suffix = _archiveOwner(key);
         if (!AccountSwitchRecoveryCodec.isTrustedWellFormedArchiveRaw(
           d.readRaw(key),
           suffix,
@@ -412,6 +426,8 @@ abstract final class AccountSwitchRecoveryMachine {
 
     // W6: purge quarantined unproven archives & forward-overwrite 57 keys + owner.
     for (final owner in purgeOwners) {
+      // A retained scope was created specifically to leave the primary intact.
+      if (d.hasKey('$_retainedArchivePrefix$owner')) continue;
       final key = '$_archivePrefix$owner';
       if (d.hasKey(key)) await d.removeVerified(key);
     }
@@ -644,7 +660,7 @@ abstract final class AccountSwitchRecoveryMachine {
             'owner': sourceKey,
             'values': beforeValues,
           };
-          final rawArchive = d.readString('$_archivePrefix$sourceKey');
+          final rawArchive = d.readRaw(_archiveKey(d, sourceKey));
           if (rawArchive != null &&
               AccountSwitchRecoveryCodec.checkpointValues(
                     rawArchive,
@@ -676,9 +692,20 @@ abstract final class AccountSwitchRecoveryMachine {
     final hasAnyArchive = hasAnyNonEmptyArchive(d);
 
     // Validate target archive owner and payload shape (CT-04c / P0-03) before touching disk.
-    final rawTargetArchive = d.readString('$_archivePrefix$target');
+    final targetArchiveKey = _archiveKey(d, target);
+    final rawTargetArchive = d.readRaw(targetArchiveKey);
+    if (targetArchiveKey.startsWith(_retainedArchivePrefix) &&
+        !AccountSwitchRecoveryCodec.isTrustedWellFormedArchiveRaw(
+          rawTargetArchive,
+          target,
+        )) {
+      throw StateError('账号本机记录归档格式损坏，已保留原件');
+    }
     Map<String, dynamic>? decodedTargetArchive;
     if (rawTargetArchive != null) {
+      if (rawTargetArchive is! String) {
+        throw StateError('账号本机记录归档格式损坏，已保留原件');
+      }
       final parsed = jsonDecode(rawTargetArchive);
       if (parsed is! Map<String, dynamic> || parsed['owner'] != target) {
         throw StateError('账号本机记录归属不一致');
@@ -713,7 +740,7 @@ abstract final class AccountSwitchRecoveryMachine {
                     : null));
     final rawOutgoingArchive = candidateOutgoingOwner == null
         ? null
-        : d.readString('$_archivePrefix$candidateOutgoingOwner');
+        : d.readRaw(_archiveKey(d, candidateOutgoingOwner));
     final sourceArchiveUntrusted =
         rawOutgoingArchive != null &&
         AccountSwitchRecoveryCodec.checkpointValues(
@@ -807,7 +834,7 @@ abstract final class AccountSwitchRecoveryMachine {
       final source = beforeOwner ?? _unclaimed;
       if ((current != null && current != target) || archivedValues.isNotEmpty) {
         await d.writeVerified(
-          '$_archivePrefix$source',
+          _archiveKey(d, source),
           AccountSwitchRecoveryCodec.buildTrustedArchive(
             beforeOwner,
             archivedValues,
@@ -1014,7 +1041,7 @@ abstract final class AccountSwitchRecoveryMachine {
       final outgoingValues = _collectActiveScopedValues(d)
         ..remove(_syncWatermarkKey);
       await d.writeVerified(
-        '$_archivePrefix$current',
+        _archiveKey(d, current),
         AccountSwitchRecoveryCodec.buildTrustedArchive(current, outgoingValues),
         '账号归档保存失败',
       );
@@ -1067,7 +1094,7 @@ abstract final class AccountSwitchRecoveryMachine {
             )
           : _collectActiveScopedValues(d);
       final trustedSourceArchive = AccountSwitchRecoveryCodec.checkpointValues(
-        d.readString('$_archivePrefix$source'),
+        d.readRaw(_archiveKey(d, source)),
         source,
         requireTrustedProvenance: true,
         enforceRecoverySizeCap: false,
@@ -1229,7 +1256,7 @@ abstract final class AccountSwitchRecoveryMachine {
           source != target &&
           source != _unclaimed &&
           AccountSwitchRecoveryCodec.checkpointValues(
-                d.readString('$_archivePrefix$source'),
+                d.readRaw(_archiveKey(d, source)),
                 source,
                 requireTrustedProvenance: true,
                 enforceRecoverySizeCap: false,
@@ -1279,21 +1306,56 @@ abstract final class AccountSwitchRecoveryMachine {
     if (current != null && state.activeScopeProvenanceOwner == current) {
       final activeValues = _collectActiveScopedValues(d)
         ..remove(_syncWatermarkKey);
-      final existingArchiveRaw = d.readString('$_archivePrefix$current');
+      final existingArchiveRaw = d.readRaw('$_archivePrefix$current');
       final existingArchiveProtected =
           existingArchiveRaw != null &&
           !AccountSwitchRecoveryCodec.isTrustedWellFormedArchiveRaw(
             existingArchiveRaw,
             current,
           );
+      final retainedKey = '$_retainedArchivePrefix$current';
+      final retainedRaw = d.readRaw(retainedKey);
+      if (retainedRaw != null &&
+          !AccountSwitchRecoveryCodec.isTrustedWellFormedArchiveRaw(
+            retainedRaw,
+            current,
+          )) {
+        // Both the damaged retained slot and the live scope may be unique. Let
+        // normal pending recovery quarantine the live scope on the next switch.
+        final gen = state.nextGen + 1;
+        await d.writeVerified(
+          _recoveryStateKey,
+          state
+              .copyWith(nextGen: gen, pendingOwner: current, pendingGen: gen)
+              .encode(),
+          '退出账号的隔离状态保存失败',
+        );
+        d.refreshCheckpointRecovery(includePending: true);
+        return;
+      }
       if (existingArchiveProtected) {
-        if (activeValues.isNotEmpty) {
+        if (activeValues.isNotEmpty || retainedRaw != null) {
+          await d.writeVerified(
+            retainedKey,
+            AccountSwitchRecoveryCodec.buildTrustedArchive(
+              current,
+              activeValues,
+            ),
+            '退出账号的活跃记录保存失败',
+          );
+          // Unauthenticated readers cannot replay an account checkpoint. The
+          // next activation resumes from the empty scope before choosing its archive.
+          await d.writeVerified(
+            _switchKey,
+            jsonEncode({'owner': null, 'values': <String, dynamic>{}}),
+            '退出账号的隔离检查点保存失败',
+          );
           d.refreshCheckpointRecovery(includePending: true);
           return;
         }
       } else if (existingArchiveRaw != null || activeValues.isNotEmpty) {
         await d.writeVerified(
-          '$_archivePrefix$current',
+          _archiveKey(d, current),
           AccountSwitchRecoveryCodec.buildTrustedArchive(current, activeValues),
           '账号归档保存失败',
         );
@@ -1587,15 +1649,19 @@ abstract final class AccountSwitchRecoveryMachine {
   }
 
   static Future<void> promoteStagedPinReconcileAndClearBaseline(
-    ScopedPrefDriver d,
-    String account,
-  ) async {
+    ScopedPrefDriver d, {
+    required String ownerHash,
+    bool requireCommittedDigest = false,
+  }) async {
     final decoded = tryDecodeState(d);
     if (decoded.corrupted) return;
-    final owner = _owner(account);
-    final entry = decoded.state.accounts[owner];
+    final entry = decoded.state.accounts[ownerHash];
     if (entry == null) return;
     final intent = entry.pendingPinReconcileIntent;
+    if (requireCommittedDigest &&
+        !_hasCommittedStagedSettingsOnDisk(d, intent)) {
+      return;
+    }
     final hasBaseline =
         entry.awaitingSettingsReconcileGen != null ||
         entry.rollbackBaseline != null;
@@ -1607,7 +1673,7 @@ abstract final class AccountSwitchRecoveryMachine {
     if (!hasBaseline && !hasStaged) return;
     final promoted = _buildPromotedIntent(entry, intent);
     final next = decoded.state.updateAccount(
-      owner,
+      ownerHash,
       (current) => current.copyWith(
         awaitingSettingsReconcileGen: null,
         rollbackBaseline: null,
@@ -1620,7 +1686,7 @@ abstract final class AccountSwitchRecoveryMachine {
   static Future<void> markSettingsRollbackReconciled(
     ScopedPrefDriver d,
     String account,
-  ) => promoteStagedPinReconcileAndClearBaseline(d, account);
+  ) => promoteStagedPinReconcileAndClearBaseline(d, ownerHash: _owner(account));
 
   static Future<void> clearPendingPinUnhideKeys(
     ScopedPrefDriver d,
