@@ -4296,7 +4296,9 @@ void main() {
         await login(store, 'A');
         await Future<void>.delayed(Duration.zero);
         await store.operationQueue.enqueue(() async {});
+        expect(store.session.operationError, isNull);
         expect(store.session.isAuthenticated, isTrue);
+        expect(store.sessionController.journalRestoreFailed, isTrue);
         expect(
           await store.accountSessionRepository.checkActiveScopeFence(),
           isTrue,
@@ -5223,6 +5225,12 @@ class _SwitchingNative extends _NativeSession {
   }
 
   @override
+  Future<int> rotateSessionEpoch(String accountHash) async {
+    active = accountHash;
+    return ++epoch;
+  }
+
+  @override
   Future<bool> isSessionCurrent(String accountHash, int sessionEpoch) async =>
       accountHash == active && sessionEpoch == epoch;
 
@@ -5300,6 +5308,32 @@ class _TrackingNative extends _SwitchingNative {
   }) async {
     updateSettingsCalls++;
   }
+
+  @override
+  Future<void> reconcileDaytimeSchedule({
+    required DateTime? targetAt,
+    required bool enabled,
+    required int intervalMinutes,
+  }) async {}
+
+  @override
+  Future<BackgroundReminderHealth> inspectHealth({
+    String? accountHash,
+    int? sessionEpoch,
+  }) async => const BackgroundReminderHealth(
+    backgroundEnabled: true,
+    intervalMinutes: 30,
+    newAssignmentReminderEnabled: true,
+    notificationListenerEnabled: false,
+    notificationListenerGranted: false,
+    nextCheckAt: null,
+    pendingNewCount: 0,
+    pendingDeadlineCount: 0,
+    baselineCompleted: true,
+    pendingSignalCount: 0,
+    migrationPending: false,
+    lastFailure: null,
+  );
 }
 
 class _TrackingWidgetService extends core.WidgetService {

@@ -636,16 +636,17 @@ class SessionController extends ChangeNotifier implements SessionReadPort {
             previousAccount: session.account,
           );
           if (!isSessionCurrent(session)) return;
+          final stillFenced = await _accountSessionRepository
+              .checkActiveScopeFence();
           if (_hooks.restoreAccountDataWithOutcome != null) {
             final outcome = await _hooks.restoreAccountDataWithOutcome!(
               afterBackupImport: false,
-              deviceGlobalOnly: false,
+              deviceGlobalOnly: stillFenced,
             );
             if (!isSessionCurrent(session)) return;
-            final stillFenced = await _accountSessionRepository
-                .checkActiveScopeFence();
             if (!stillFenced) {
               _recoveryWarnings.clear();
+              setJournalRestoreFailed(false);
               await _hooks.afterSessionRestoredWithOutcome?.call(
                 outcome,
                 stillFenced,
@@ -753,14 +754,17 @@ class SessionController extends ChangeNotifier implements SessionReadPort {
         setJournalRestoreFailed(true);
       }
     }
+    final fenced = !_authenticated
+        ? false
+        : await _accountSessionRepository.checkActiveScopeFence();
     if (!nativeOrIdentityFailed && !activationFailed) {
       try {
         if (_hooks.restoreAccountDataWithOutcome != null) {
           restoreOutcome = await _hooks.restoreAccountDataWithOutcome!(
             afterBackupImport: false,
-            deviceGlobalOnly: false,
+            deviceGlobalOnly: fenced,
           );
-        } else if (_hooks.restoreAccountData != null) {
+        } else if (!fenced && _hooks.restoreAccountData != null) {
           final healthy = await _hooks.restoreAccountData!(
             afterBackupImport: false,
           );
@@ -772,8 +776,12 @@ class SessionController extends ChangeNotifier implements SessionReadPort {
             journalRead: healthy,
             dataHealthy: healthy,
           );
-        } else {
+        } else if (!fenced) {
           restoreOutcome = AccountRestoreOutcome.allHealthy;
+        }
+        if (fenced) {
+          _recoveryWarnings.add('账号本机记录待恢复或已冻结，请先核对恢复副本后再重试');
+          setJournalRestoreFailed(true);
         }
       } catch (error, stack) {
         _warningLogger?.call(
@@ -801,12 +809,13 @@ class SessionController extends ChangeNotifier implements SessionReadPort {
       debugPrint('[AssignmentStore] restoreProfile: ${error.runtimeType}');
       _recoveryWarnings.add('个人资料暂时无法恢复，不影响重新登录和读取作业');
     }
-    final fenced = !_authenticated
-        ? false
-        : await _accountSessionRepository.checkActiveScopeFence();
+    final finalFenced = !_authenticated ? false : fenced;
     if (_hooks.afterSessionRestoredWithOutcome != null) {
-      await _hooks.afterSessionRestoredWithOutcome!(restoreOutcome, fenced);
-    } else if (!fenced) {
+      await _hooks.afterSessionRestoredWithOutcome!(
+        restoreOutcome,
+        finalFenced,
+      );
+    } else if (!finalFenced) {
       await _hooks.afterSessionRestored?.call();
     }
     _publish();
@@ -1115,14 +1124,15 @@ class SessionController extends ChangeNotifier implements SessionReadPort {
               newAccountHash,
             ) ??
             false;
+        final fenced = await _accountSessionRepository.checkActiveScopeFence();
         var loginOutcome = AccountRestoreOutcome.allHealthy;
         if (!deferred) {
           if (_hooks.restoreAccountDataWithOutcome != null) {
             loginOutcome = await _hooks.restoreAccountDataWithOutcome!(
               afterBackupImport: false,
-              deviceGlobalOnly: false,
+              deviceGlobalOnly: fenced,
             );
-          } else if (_hooks.restoreAccountData != null) {
+          } else if (!fenced && _hooks.restoreAccountData != null) {
             final healthy = await _hooks.restoreAccountData!(
               afterBackupImport: false,
             );
@@ -1147,8 +1157,8 @@ class SessionController extends ChangeNotifier implements SessionReadPort {
         _avatarUrl = result.avatarUrl;
         _agreementAccepted = true;
         _authenticated = true;
-        final fenced = await _accountSessionRepository.checkActiveScopeFence();
         if (fenced) {
+          setJournalRestoreFailed(true);
           _recoveryWarnings.add('账号本机记录待恢复或已冻结，已暂缓同步与提醒迁移');
         }
         if (_hooks.afterLoginCommittedWithOutcome != null) {
