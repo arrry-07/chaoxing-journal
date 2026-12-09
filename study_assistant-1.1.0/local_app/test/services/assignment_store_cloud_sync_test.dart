@@ -4294,6 +4294,8 @@ void main() {
         client.fetchCalls = 0;
 
         await login(store, 'A');
+        await Future<void>.delayed(Duration.zero);
+        await store.operationQueue.enqueue(() async {});
         expect(store.session.isAuthenticated, isTrue);
         expect(
           await store.accountSessionRepository.checkActiveScopeFence(),

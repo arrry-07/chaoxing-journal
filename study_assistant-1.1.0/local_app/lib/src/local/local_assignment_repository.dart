@@ -2429,6 +2429,11 @@ class LocalAssignmentRepository
         return LocalJournalState([], {}, null);
       }
     }
+    if (!prefs.containsKey(_oldItems) &&
+        !prefs.containsKey(_oldHidden) &&
+        !prefs.containsKey(_oldSync)) {
+      return LocalJournalState([], {}, null);
+    }
     final rawLegacy = prefs.getString(_oldItems) ?? '[]';
     List<Assignment> items;
     try {
