@@ -4304,6 +4304,8 @@ void main() {
         expect(native.updateSettingsCalls, 0);
         expect(native.syncLeaseCalls, 0);
         expect(client.fetchCalls, 0);
+        expect(store.sync.syncReport.phase, SyncPhase.idle);
+        expect(store.sync.syncReport.attemptedAt, isNull);
         expect(
           (await backend.getAll())['flutter.last_launched_app_version_code_v1'],
           isNull,
