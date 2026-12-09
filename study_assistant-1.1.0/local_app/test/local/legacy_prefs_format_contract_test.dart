@@ -2224,6 +2224,7 @@ void main() {
             await s2a.containsRaw('journal_account_unverified_active_$hashA'),
             isFalse,
           );
+          expect(await s2a.repository.checkActiveScopeFence(), isFalse);
           // Edit -> cold reopen -> A -> B -> A must keep 'A-new' and never mis-quarantine it!
           final editedA = notebookWith('A-new');
           await s2a.repository.saveNotebook(editedA, 'A');
