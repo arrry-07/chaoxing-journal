@@ -52,6 +52,45 @@ class LoginInterruptedException implements Exception {
   const LoginInterruptedException();
 }
 
+/// Structured per-stage restoration outcome used to gate post-restore and
+/// post-login side effects without introducing extra controller fields.
+@immutable
+class AccountRestoreOutcome {
+  const AccountRestoreOutcome({
+    required this.allCriticalRead,
+    required this.reminderSettingsRead,
+    required this.backgroundSettingsRead,
+    required this.notebookRead,
+    required this.journalRead,
+    required this.dataHealthy,
+  });
+
+  static const AccountRestoreOutcome allFailed = AccountRestoreOutcome(
+    allCriticalRead: false,
+    reminderSettingsRead: false,
+    backgroundSettingsRead: false,
+    notebookRead: false,
+    journalRead: false,
+    dataHealthy: false,
+  );
+
+  static const AccountRestoreOutcome allHealthy = AccountRestoreOutcome(
+    allCriticalRead: true,
+    reminderSettingsRead: true,
+    backgroundSettingsRead: true,
+    notebookRead: true,
+    journalRead: true,
+    dataHealthy: true,
+  );
+
+  final bool allCriticalRead;
+  final bool reminderSettingsRead;
+  final bool backgroundSettingsRead;
+  final bool notebookRead;
+  final bool journalRead;
+  final bool dataHealthy;
+}
+
 /// Narrow cross-domain collaboration callbacks invoked by [SessionController]
 /// during cold-start session recovery, login/account switching, whole-account
 /// backup restore, and logout cleanup.
@@ -70,9 +109,11 @@ class SessionCollaborationHooks {
     this.clearReminderHistorySessionState,
     this.retireReminderHistoryBeforeLogout,
     this.restoreAccountData,
+    this.restoreAccountDataWithOutcome,
     this.resetAccountMemoryState,
     this.onAccountRestoreFailed,
     this.afterSessionRestored,
+    this.afterSessionRestoredWithOutcome,
     this.cancelPrivateNotifications,
     this.clearWidgetForAccountTransition,
     this.readWidgetRange,
@@ -82,6 +123,7 @@ class SessionCollaborationHooks {
     this.republishCloudStateIfPending,
     this.hasLocalAssignments,
     this.afterLoginCommitted,
+    this.afterLoginCommittedWithOutcome,
     this.startPostLoginSync,
     this.shouldSkipPostLoginProfileHydration,
     this.afterAssignmentsChanged,
@@ -111,9 +153,16 @@ class SessionCollaborationHooks {
   final Future<String?> Function(String accountHash, int sessionEpoch)?
   retireReminderHistoryBeforeLogout;
   final Future<bool> Function({bool afterBackupImport})? restoreAccountData;
+  final Future<AccountRestoreOutcome> Function({
+    bool afterBackupImport,
+    bool deviceGlobalOnly,
+  })?
+  restoreAccountDataWithOutcome;
   final VoidCallback? resetAccountMemoryState;
   final Future<void> Function()? onAccountRestoreFailed;
   final Future<void> Function()? afterSessionRestored;
+  final Future<void> Function(AccountRestoreOutcome outcome, bool fenced)?
+  afterSessionRestoredWithOutcome;
   final Future<void> Function()? cancelPrivateNotifications;
   final Future<void> Function()? clearWidgetForAccountTransition;
   final WidgetRange Function()? readWidgetRange;
@@ -124,6 +173,8 @@ class SessionCollaborationHooks {
   final Future<bool> Function()? republishCloudStateIfPending;
   final bool Function()? hasLocalAssignments;
   final Future<void> Function()? afterLoginCommitted;
+  final Future<void> Function(AccountRestoreOutcome outcome, bool fenced)?
+  afterLoginCommittedWithOutcome;
   final Future<void> Function({
     required AssignmentSyncScope scope,
     required bool preferIncrementalDetails,
@@ -553,6 +604,66 @@ class SessionController extends ChangeNotifier implements SessionReadPort {
     return cleared;
   }
 
+  Future<bool> dismissUnverifiedRecoveryCopy({
+    required int expectedEpoch,
+    required String bundleFingerprint,
+    required int slot,
+  }) async {
+    final session = captureSnapshot();
+    if (session.generation != expectedEpoch ||
+        !session.authenticated ||
+        session.account == null) {
+      return false;
+    }
+    var dismissed = false;
+    await _runSessionOperation(() async {
+      final canCommit = scopedWriteGateFor(session);
+      if (!await canCommit()) return;
+      final wasFenced = await _accountSessionRepository.checkActiveScopeFence();
+      final removed = await _accountSessionRepository
+          .dismissUnverifiedRecoveryCopy(
+            session.account!,
+            slot: slot,
+            bundleFingerprint: bundleFingerprint,
+            canCommit: canCommit,
+          );
+      if (!removed || !isSessionCurrent(session)) return;
+      dismissed = true;
+      if (wasFenced) {
+        try {
+          await _accountSessionRepository.activateAccount(
+            session.account!,
+            previousAccount: session.account,
+          );
+          if (!isSessionCurrent(session)) return;
+          if (_hooks.restoreAccountDataWithOutcome != null) {
+            final outcome = await _hooks.restoreAccountDataWithOutcome!(
+              afterBackupImport: false,
+              deviceGlobalOnly: false,
+            );
+            if (!isSessionCurrent(session)) return;
+            final stillFenced = await _accountSessionRepository
+                .checkActiveScopeFence();
+            if (!stillFenced) {
+              _recoveryWarnings.clear();
+              await _hooks.afterSessionRestoredWithOutcome?.call(
+                outcome,
+                stillFenced,
+              );
+            }
+          }
+        } on Object catch (error) {
+          debugPrint(
+            '[AssignmentStore] unfreezeAfterDismiss: ${error.runtimeType}',
+          );
+        }
+      }
+      _hooks.onCloudCheckpointRecoveryCleared?.call();
+    });
+    _publish();
+    return dismissed;
+  }
+
   Future<void> restoreSession() async {
     final previousAccount = _account;
     final previousAuthenticated = _authenticated;
@@ -586,6 +697,9 @@ class SessionController extends ChangeNotifier implements SessionReadPort {
       debugPrint('[AssignmentStore] restoreIdentity: ${error.runtimeType}');
       _recoveryWarnings.add('本机数据恢复未完成：登录信息暂时无法读取，请重新登录');
     }
+    var restoreOutcome = AccountRestoreOutcome.allFailed;
+    var nativeOrIdentityFailed = false;
+    var activationFailed = false;
     try {
       if (_authenticated) {
         if (_nativeReminderAvailable) {
@@ -593,15 +707,9 @@ class SessionController extends ChangeNotifier implements SessionReadPort {
               .ensureActiveAccount(_accountHash!);
           await _hooks.prepareReminderHistorySession?.call();
         }
-        await _accountSessionRepository.activateAccount(
-          _account!,
-          previousAccount: _account,
-        );
-      }
-      if (_hooks.restoreAccountData != null) {
-        await _hooks.restoreAccountData!(afterBackupImport: false);
       }
     } catch (error, stack) {
+      nativeOrIdentityFailed = true;
       _warningLogger?.call(
         'session',
         'restore_account',
@@ -617,6 +725,73 @@ class SessionController extends ChangeNotifier implements SessionReadPort {
         await _clearWidgetOnRestoreFailureFallback();
       }
     }
+    if (_authenticated && !nativeOrIdentityFailed) {
+      try {
+        await _accountSessionRepository.activateAccount(
+          _account!,
+          previousAccount: _account,
+        );
+      } catch (error, stack) {
+        activationFailed = true;
+        _warningLogger?.call(
+          'session',
+          'restore_account_activation',
+          'Local account activation fenced during restore',
+          stack,
+        );
+        debugPrint(
+          '[AssignmentStore] restoreAccountActivation: ${error.runtimeType}',
+        );
+        _hooks.resetAccountMemoryState?.call();
+        _recoveryWarnings.add('账号本机记录待恢复或已冻结，请先核对恢复副本后再重试');
+        if (_hooks.restoreAccountDataWithOutcome != null) {
+          restoreOutcome = await _hooks.restoreAccountDataWithOutcome!(
+            afterBackupImport: false,
+            deviceGlobalOnly: true,
+          );
+        }
+        setJournalRestoreFailed(true);
+      }
+    }
+    if (!nativeOrIdentityFailed && !activationFailed) {
+      try {
+        if (_hooks.restoreAccountDataWithOutcome != null) {
+          restoreOutcome = await _hooks.restoreAccountDataWithOutcome!(
+            afterBackupImport: false,
+            deviceGlobalOnly: false,
+          );
+        } else if (_hooks.restoreAccountData != null) {
+          final healthy = await _hooks.restoreAccountData!(
+            afterBackupImport: false,
+          );
+          restoreOutcome = AccountRestoreOutcome(
+            allCriticalRead: healthy,
+            reminderSettingsRead: healthy,
+            backgroundSettingsRead: healthy,
+            notebookRead: healthy,
+            journalRead: healthy,
+            dataHealthy: healthy,
+          );
+        } else {
+          restoreOutcome = AccountRestoreOutcome.allHealthy;
+        }
+      } catch (error, stack) {
+        _warningLogger?.call(
+          'session',
+          'restore_account',
+          'Local account recovery failed',
+          stack,
+        );
+        debugPrint('[AssignmentStore] restoreAccount: ${error.runtimeType}');
+        _authenticated = false;
+        _recoveryWarnings.add('账号本机记录暂时无法恢复，请重新登录后重试');
+        if (_hooks.onAccountRestoreFailed != null) {
+          await _hooks.onAccountRestoreFailed!();
+        } else {
+          await _clearWidgetOnRestoreFailureFallback();
+        }
+      }
+    }
     try {
       _displayName = await sessionStore.readChaoxingDisplayName();
       _avatarUrl = await sessionStore.readChaoxingAvatarUrl();
@@ -626,7 +801,14 @@ class SessionController extends ChangeNotifier implements SessionReadPort {
       debugPrint('[AssignmentStore] restoreProfile: ${error.runtimeType}');
       _recoveryWarnings.add('个人资料暂时无法恢复，不影响重新登录和读取作业');
     }
-    await _hooks.afterSessionRestored?.call();
+    final fenced = !_authenticated
+        ? false
+        : await _accountSessionRepository.checkActiveScopeFence();
+    if (_hooks.afterSessionRestoredWithOutcome != null) {
+      await _hooks.afterSessionRestoredWithOutcome!(restoreOutcome, fenced);
+    } else if (!fenced) {
+      await _hooks.afterSessionRestored?.call();
+    }
     _publish();
   }
 
@@ -838,7 +1020,8 @@ class SessionController extends ChangeNotifier implements SessionReadPort {
               if (oldAccount != null) {
                 await _accountSessionRepository.activateAccount(oldAccount);
               } else {
-                await _accountSessionRepository.clear();
+                await _accountSessionRepository
+                    .deactivateActiveScopePreservingRecords();
               }
             }
             final credentials = rollback.credentials;
@@ -932,8 +1115,26 @@ class SessionController extends ChangeNotifier implements SessionReadPort {
               newAccountHash,
             ) ??
             false;
-        if (!deferred && _hooks.restoreAccountData != null) {
-          await _hooks.restoreAccountData!(afterBackupImport: false);
+        var loginOutcome = AccountRestoreOutcome.allHealthy;
+        if (!deferred) {
+          if (_hooks.restoreAccountDataWithOutcome != null) {
+            loginOutcome = await _hooks.restoreAccountDataWithOutcome!(
+              afterBackupImport: false,
+              deviceGlobalOnly: false,
+            );
+          } else if (_hooks.restoreAccountData != null) {
+            final healthy = await _hooks.restoreAccountData!(
+              afterBackupImport: false,
+            );
+            loginOutcome = AccountRestoreOutcome(
+              allCriticalRead: healthy,
+              reminderSettingsRead: healthy,
+              backgroundSettingsRead: healthy,
+              notebookRead: healthy,
+              journalRead: healthy,
+              dataHealthy: healthy,
+            );
+          }
         }
         if (generation != _epoch || _disposed) {
           _chaoxingClient.clearSession();
@@ -946,11 +1147,22 @@ class SessionController extends ChangeNotifier implements SessionReadPort {
         _avatarUrl = result.avatarUrl;
         _agreementAccepted = true;
         _authenticated = true;
-        await _hooks.afterLoginCommitted?.call();
-        syncPlan = AssignmentSessionCoordinator.planPostLoginSync(
-          changesLocalAccount: transition.changesLocalAccount,
-          hasLocalAssignments: _hooks.hasLocalAssignments?.call() ?? false,
-        );
+        final fenced = await _accountSessionRepository.checkActiveScopeFence();
+        if (fenced) {
+          _recoveryWarnings.add('账号本机记录待恢复或已冻结，已暂缓同步与提醒迁移');
+        }
+        if (_hooks.afterLoginCommittedWithOutcome != null) {
+          await _hooks.afterLoginCommittedWithOutcome!(loginOutcome, fenced);
+        } else if (!fenced) {
+          await _hooks.afterLoginCommitted?.call();
+        }
+        syncPlan = fenced
+            ? null
+            : AssignmentSessionCoordinator.planPostLoginSync(
+                changesLocalAccount: transition.changesLocalAccount,
+                hasLocalAssignments:
+                    _hooks.hasLocalAssignments?.call() ?? false,
+              );
       });
     } finally {
       _loginRunning = false;

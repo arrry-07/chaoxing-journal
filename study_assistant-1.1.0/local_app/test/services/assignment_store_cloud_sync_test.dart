@@ -4150,6 +4150,211 @@ void main() {
       expect(settings.batches.length, before);
     },
   );
+
+  group('Issue-b Step 3 session lifecycle & background fence', () {
+    test(
+      'M13: oldAccount==null login credential-save failure rollback preserves archives and quarantine copies',
+      () async {
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.setString('$archivePrefix$a', arc(a, book('only-A')));
+        await prefs.setString('$archivePrefix$b', arc(b, book('only-B')));
+        await prefs.setString(
+          '$unverifiedPrefix$a',
+          jsonEncode({
+            'owner': a,
+            'values': {'notebook_v1': book('quarantined-A')},
+          }),
+        );
+        final session = core.Session()
+          ..account = null
+          ..failNextSave = true;
+        final store = JournalTestHarness.createControllers(
+          sessionStore: session,
+          notificationService: notifications,
+          widgetSnapshotService: core.WidgetService(),
+          manualAttachmentService: attachments,
+          chaoxingClient: core.Client(),
+          cloudSyncTransport: server,
+          clock: () => _now,
+        );
+        addTearDown(store.dispose);
+        await store.restoreSession();
+        expect(store.session.isAuthenticated, isFalse);
+
+        await login(store, 'A');
+        expect(store.session.isAuthenticated, isFalse);
+        expect(store.session.error, isNotNull);
+        expect(prefs.getString('$archivePrefix$a'), arc(a, book('only-A')));
+        expect(prefs.getString('$archivePrefix$b'), arc(b, book('only-B')));
+        expect(
+          prefs.getString('$unverifiedPrefix$a'),
+          contains('quarantined-A'),
+        );
+        expect(prefs.getString(ownerKey), isNull);
+        expect(prefs.getString('notebook_v1'), isNull);
+      },
+    );
+
+    test(
+      'M14: repeated restoreSession under S2 5th-copy freeze preserves auth, resets cloud memory, runs privacy cleanup, skips widget/native overwrite, and unfreezes via Phase 2 dismiss',
+      () async {
+        final native = _TrackingNative();
+        final widget = _TrackingWidgetService();
+        final trackingNotif = _TrackingNotifications();
+        final store = JournalTestHarness.createControllers(
+          sessionStore: SecureSessionStore(),
+          notificationService: trackingNotif,
+          widgetSnapshotService: widget,
+          manualAttachmentService: attachments,
+          chaoxingClient: core.Client(),
+          cloudSyncTransport: server,
+          clock: () => _now,
+          nativeReminderDeliveryEnabled: true,
+          backgroundReminderGateway: native,
+        );
+        addTearDown(store.dispose);
+        await store.restoreSession();
+        await store.cloudSync.enableCloudSyncWithNewKey();
+        await save(store, [_entry('only-A')]);
+        expect(store.cloudSync.cloudSyncState.pendingCount, greaterThan(0));
+
+        // Seed formal archive + 4 full unverified slots + 5th doubtful active scope + pending privacy cleanup.
+        final prefs = await SharedPreferences.getInstance();
+        String unverifiedSlot(String id) => jsonEncode({
+          'owner': a,
+          'values': {'notebook_v1': book(id)},
+        });
+        await prefs.setString('$archivePrefix$a', arc(a, book('only-A')));
+        await prefs.setString('$unverifiedPrefix$a', unverifiedSlot('s0'));
+        await prefs.setString(
+          'journal_account_unverified_history_$a',
+          jsonEncode([
+            unverifiedSlot('s1'),
+            unverifiedSlot('s2'),
+            unverifiedSlot('s3'),
+          ]),
+        );
+        await prefs.setString('notebook_v1', book('s4-fifth'));
+        await prefs.setString(_checkpoint, '{damaged-5th');
+        await prefs.setBool('notification_privacy_cleanup_pending_v1', true);
+
+        native.updateSettingsCalls = 0;
+        widget.unauthenticatedEmptyWipes = 0;
+        trackingNotif.cancelPrivateCalls = 0;
+
+        // Repeated restoreSession on the already-used Store hits 5th-copy S2 freeze.
+        await store.restoreSession();
+        expect(store.session.isAuthenticated, isTrue);
+        expect(store.cloudSync.cloudSyncState.pendingCount, 0);
+        expect(widget.unauthenticatedEmptyWipes, 0);
+        expect(native.updateSettingsCalls, 0);
+        expect(trackingNotif.cancelPrivateCalls, greaterThan(0));
+        expect(
+          await store.accountSessionRepository.checkActiveScopeFence(),
+          isTrue,
+        );
+
+        // Phase 2 self-service single-slot dismiss unfreezes S2 in place!
+        final bundle = (await store.session.readCheckpointRecoveryCopies())!;
+        expect(
+          await store.session.dismissUnverifiedRecoveryCopy(
+            expectedEpoch: store.session.accountEpoch,
+            bundleFingerprint: bundle.fingerprint,
+            slot: 0,
+          ),
+          isTrue,
+        );
+        expect(
+          await store.accountSessionRepository.checkActiveScopeFence(),
+          isFalse,
+        );
+        expect(store.notebook.notebook.entries.map((e) => e.id).toList(), [
+          'only-A',
+        ]);
+        expect(
+          prefs.getString('journal_account_unverified_history_$a'),
+          contains('s4-fifth'),
+        );
+      },
+    );
+
+    test(
+      'M15: same-account manual relogin under rejectMarkerWrite fence skips version marker, native settings, and post-login sync',
+      () async {
+        final native = _TrackingNative();
+        final client = _CountingClient();
+        final store = await openStore(native: native, client: client);
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.remove('last_launched_app_version_code_v1');
+        await prefs.setString('$archivePrefix$a', arc(a, book('only-A')));
+        await prefs.setString('$archivePrefix$b', arc(b, book('only-B')));
+        await prefs.setString('notebook_v1', book('mixed-origin'));
+        await prefs.setString(_checkpoint, '{interrupted-relogin');
+
+        final original = SharedPreferencesStorePlatform.instance;
+        addTearDown(() => SharedPreferencesStorePlatform.instance = original);
+        final backend = _ReviewFailure(await original.getAll())
+          ..rejectMarkerWrite = true;
+        SharedPreferencesStorePlatform.instance = backend;
+
+        native.updateSettingsCalls = 0;
+        client.fetchCalls = 0;
+
+        await login(store, 'A');
+        expect(store.session.isAuthenticated, isTrue);
+        expect(
+          await store.accountSessionRepository.checkActiveScopeFence(),
+          isTrue,
+        );
+        expect(native.updateSettingsCalls, 0);
+        expect(client.fetchCalls, 0);
+        expect(
+          (await backend.getAll())['flutter.last_launched_app_version_code_v1'],
+          isNull,
+        );
+      },
+    );
+
+    test(
+      'background automatic check and foreground runDueAutoSync early-exit under active scope fence with zero remote reads',
+      () async {
+        final client = _CountingClient();
+        final daytimeClock = DateTime(2026, 12, 1, 10, 0);
+        final store = JournalTestHarness.createControllers(
+          sessionStore: SecureSessionStore(),
+          notificationService: notifications,
+          widgetSnapshotService: core.WidgetService(),
+          manualAttachmentService: attachments,
+          chaoxingClient: client,
+          cloudSyncTransport: server,
+          clock: () => daytimeClock,
+        );
+        addTearDown(store.dispose);
+        await store.restoreSession();
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.setString(_checkpoint, '{damaged-bg');
+        client.fetchCalls = 0;
+
+        final bgResult = await store.syncController
+            .runBackgroundAutomaticCheckAndRecord(
+              BackgroundSyncTrigger.daytime,
+            );
+        expect(bgResult.success, isFalse);
+        expect(bgResult.skipped, isTrue);
+        expect(
+          bgResult.skipReason,
+          BackgroundCheckResult.checkpointRecoveryFenceSkipReason,
+        );
+        expect(bgResult.remoteReadInvoked, isFalse);
+        expect(bgResult.nextTargetAt, isNull);
+        expect(client.fetchCalls, 0);
+
+        final dueRan = await store.sync.runDueAutoSync(now: daytimeClock);
+        expect(dueRan, isFalse);
+        expect(client.fetchCalls, 0);
+      },
+    );
+  });
 }
 
 /// Fires once the settings checkpoint is removed, i.e. right after the
@@ -4677,6 +4882,57 @@ class _ReadWriteRace extends InMemorySharedPreferencesStore {
       await replyWrite.future;
     }
     return super.setValue(type, key, value);
+  }
+}
+
+class _TrackingNative extends _SwitchingNative {
+  int updateSettingsCalls = 0;
+
+  @override
+  Future<void> updateSettings(
+    String accountHash,
+    int sessionEpoch,
+    BackgroundCheckSettings settings, {
+    bool allowUrgentNightBreakthrough = false,
+    String? deadlineChannelId,
+    bool reconcileSchedules = true,
+    required bool showDetails,
+  }) async {
+    updateSettingsCalls++;
+  }
+}
+
+class _TrackingWidgetService extends core.WidgetService {
+  int unauthenticatedEmptyWipes = 0;
+
+  @override
+  Future<void> saveAssignmentsForContext(
+    List<Assignment> assignments, {
+    bool authenticated = true,
+    WidgetRange range = WidgetRange.all,
+  }) async {
+    if (!authenticated && assignments.isEmpty) {
+      unauthenticatedEmptyWipes++;
+    }
+  }
+}
+
+class _TrackingNotifications extends _Notifications {
+  int cancelPrivateCalls = 0;
+
+  @override
+  Future<void> cancelPrivateSchedules() async {
+    cancelPrivateCalls++;
+  }
+}
+
+class _CountingClient extends core.Client {
+  int fetchCalls = 0;
+
+  @override
+  Future<List<Assignment>> fetchAssignments() async {
+    fetchCalls++;
+    return super.fetchAssignments();
   }
 }
 

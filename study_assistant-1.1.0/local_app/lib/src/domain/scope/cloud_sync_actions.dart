@@ -67,4 +67,10 @@ abstract interface class CloudSyncActions {
     int expectedEpoch,
     String fingerprint,
   );
+
+  Future<bool> dismissUnverifiedRecoveryCopy({
+    required int expectedEpoch,
+    required String bundleFingerprint,
+    required int slot,
+  });
 }

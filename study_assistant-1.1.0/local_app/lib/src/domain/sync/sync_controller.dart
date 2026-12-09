@@ -116,6 +116,7 @@ class SyncCollaborationHooks {
     this.addRecoveryWarning,
     this.readRepublishInFlight,
     this.republishCloudStateIfPending,
+    this.checkActiveScopeFence,
     this.readCourseNotices,
     this.writeCourseNotices,
     this.readCourseChapters,
@@ -155,6 +156,7 @@ class SyncCollaborationHooks {
   final void Function(String warning)? addRecoveryWarning;
   final Future<bool>? Function()? readRepublishInFlight;
   final Future<bool> Function()? republishCloudStateIfPending;
+  final Future<bool> Function()? checkActiveScopeFence;
 
   final CourseNoticeCollection Function()? readCourseNotices;
   final void Function(CourseNoticeCollection value)? writeCourseNotices;
@@ -1796,6 +1798,10 @@ class SyncController extends ChangeNotifier {
         isDisposed) {
       return false;
     }
+    if (await (_hooks.checkActiveScopeFence?.call() ??
+        Future<bool>.value(false))) {
+      return false;
+    }
     final session = _session.captureSnapshot();
     final currentNow = now ?? _clock();
     if (_serverBackoffUntil?.isAfter(currentNow) ?? false) {
@@ -1881,6 +1887,17 @@ class SyncController extends ChangeNotifier {
         skipped: true,
         nextTargetAt: null,
         message: '未登录',
+      );
+    }
+    if (await (_hooks.checkActiveScopeFence?.call() ??
+        Future<bool>.value(false))) {
+      return const BackgroundCheckResult(
+        success: false,
+        skipped: true,
+        nextTargetAt: null,
+        skipReason: BackgroundCheckResult.checkpointRecoveryFenceSkipReason,
+        message: '账号本机记录待恢复，已暂缓后台检查',
+        remoteReadInvoked: false,
       );
     }
     final bgSettings = _readBackgroundSettings();

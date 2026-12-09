@@ -352,6 +352,8 @@ class ReminderController extends ChangeNotifier {
     _allowUrgentDeadlineNightBreakthrough = false;
     _deadlineChannelId = DeadlineChannelIds.assignmentV3;
     _migratedDeadlineChannelToV3ThisRestore = false;
+    _backgroundCheckSettings =
+        ReminderSettingsView.defaultBackgroundCheckSettings;
     notificationService.activeDeadlineChannelId =
         DeadlineChannelIds.assignmentV3;
     _error = null;

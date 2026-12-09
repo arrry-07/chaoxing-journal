@@ -285,6 +285,12 @@ class CloudSyncController extends ChangeNotifier {
   // --- Session lifecycle & restore stage ---
   void resetAccountMemoryState() {
     _cloudPublication = null;
+    _cloudSettings = (metadata: null, alternateKey: false);
+    _cloudHasKey = false;
+    _cloudStorageFailed = false;
+    _cloudSettingsAccountHash = null;
+    _lastCloudResult = null;
+    _lastCloudSettingsStatus = null;
     _courseworkCloudSyncDropped = 0;
     _courseworkCloudSyncUnabsorbed = 0;
     _error = null;
