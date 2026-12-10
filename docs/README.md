@@ -25,6 +25,7 @@
 
 - 更新 [PROJECT_STATE.md](ai-workflow/PROJECT_STATE.md) 和 [DEV_STATE.md](ai-workflow/DEV_STATE.md) 的候选进度、提交与验收证据，保留最近正式版口径。
 - 核销[反馈台账](待处理体验反馈.md)，记录本轮已知边界和待补证项；在 [CHANGELOG.md](../CHANGELOG.md) 草拟未发布条目。
+- 合入 feedback / lessons Bot 已获批的台账与[问题库](问题库.md)补丁（`C:/Users/Administrator/.orca/bots/feedback/patches/` 与 `C:/Users/Administrator/.orca/bots/lessons/patches/`，不含 `applied/`）：合入前逐行核对 `origin/dev`，已存在的行跳过。
 - 跨版本契约写入 [ADR 目录](adr/)（如[分层依赖](adr/0001-layered-module-dag-and-cross-language-ssot.md)、[课业同步身份](adr/0003-coursework-cloud-sync-identity-and-state.md)、[设置回执历史](adr/0004-settings-sync-applied-envelope-history.md)、[往期巡检退役](adr/0005-retire-historical-coursework-sweep.md)、[旧通知点击退役条件](adr/0006-reminder-click-receiver-retirement.md)、[四纯包工作区](adr/0007-pub-workspace-and-four-pure-dart-packages.md)、[存储收口与换引擎延后](adr/0008-storage-consolidation-and-deferred-engine-migration.md)、[领域控制器与密封错误](adr/0009-domain-controllers-memory-projections-and-sealed-errors.md)、[Pigeon 平台通道与提醒库拆表](adr/0010-pigeon-typed-platform-channels.md)、[并行 CI 与发布治理](adr/0011-parallel-ci-tag-sha-reuse-and-single-release-governance.md)与[多账号异常恢复与登出围栏](adr/0012-account-switch-recovery-and-logout-fence.md)）；有模块或核心链路变更时刷新[架构导航与图](architecture/ARCHITECTURE.md)，同步受影响的指南、验证规则与路线图。
 - 运行 `python scripts/check_docs_freshness.py`，核对正式基线、L0/`DEV_STATE`/路由表预算、活跃方案与交接数量及命名规则、本地 Skill 引用与全仓链接。本地证据使用绝对路径或代码路径。
 
