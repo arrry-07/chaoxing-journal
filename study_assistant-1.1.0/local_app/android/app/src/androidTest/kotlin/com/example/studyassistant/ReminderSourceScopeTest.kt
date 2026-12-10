@@ -16,7 +16,6 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
-import java.time.Instant
 
 @RunWith(AndroidJUnit4::class)
 class ReminderSourceScopeTest {
@@ -25,7 +24,7 @@ class ReminderSourceScopeTest {
     private lateinit var accountHash: String
     private var epoch = 0L
     private var sequence = 0
-    private val fixedNowInstant = Instant.parse("2030-11-20T04:00:00Z")
+    private val fixedNowInstant = futureReminderTestNoon().toInstant()
     private val fixedNowMs = fixedNowInstant.toEpochMilli()
 
     @Before

@@ -17,7 +17,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
-import java.time.Instant
 
 @RunWith(AndroidJUnit4::class)
 class ReminderAggregateNotificationTest {
@@ -27,7 +26,7 @@ class ReminderAggregateNotificationTest {
     private lateinit var accountHash: String
     private lateinit var channelId: String
     private var epoch = 0L
-    private val fixedNowInstant = Instant.parse("2030-11-20T04:00:00Z")
+    private val fixedNowInstant = futureReminderTestNoon().toInstant()
     private val fixedNowMs = fixedNowInstant.toEpochMilli()
 
     @Before
@@ -276,7 +275,7 @@ class ReminderAggregateNotificationTest {
 
     private fun reconcile(application: ReminderDatabase.PlanApplication) {
         assertEquals(null, AssignmentNotificationPublisher.reconcileInvalidatedEvents(
-            context, database, application.invalidatedEvents,
+            context, database, application.invalidatedEvents, fixedNowInstant,
         ))
     }
 

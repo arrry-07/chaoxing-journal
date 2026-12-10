@@ -25,7 +25,6 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.junit.runners.MethodSorters
 import java.time.ZoneId
-import java.time.ZonedDateTime
 import java.util.concurrent.TimeUnit
 
 @RunWith(AndroidJUnit4::class)
@@ -36,7 +35,7 @@ class ReminderApiMatrixTest {
     private lateinit var database: ReminderDatabase
     private lateinit var accountHash: String
     private var epoch = 0L
-    private val fixedShanghaiDay = ZonedDateTime.of(2030, 11, 20, 12, 0, 0, 0, ZoneId.of("Asia/Shanghai"))
+    private val fixedShanghaiDay = futureReminderTestNoon(ZoneId.of("Asia/Shanghai"))
     private val fixedNowMs = fixedShanghaiDay.toInstant().toEpochMilli()
 
     @Before

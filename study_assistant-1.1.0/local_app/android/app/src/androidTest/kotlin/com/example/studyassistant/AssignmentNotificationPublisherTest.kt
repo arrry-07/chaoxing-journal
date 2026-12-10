@@ -19,9 +19,7 @@ import org.junit.FixMethodOrder
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.junit.runners.MethodSorters
-import java.time.Instant
 import java.time.ZoneId
-import java.time.ZonedDateTime
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
@@ -41,8 +39,7 @@ class AssignmentNotificationPublisherTest {
     private lateinit var accountHash: String
     private var notificationId = 0
     private val disabledChannelId = "synthetic-disabled-updates-tests"
-    private val fixedShanghaiZone = ZoneId.of("Asia/Shanghai")
-    private val fixedShanghaiDay = ZonedDateTime.of(2030, 11, 20, 12, 0, 0, 0, fixedShanghaiZone)
+    private val fixedShanghaiDay = futureReminderTestNoon(ZoneId.of("Asia/Shanghai"))
     private val fixedNowInstant = fixedShanghaiDay.toInstant()
     private val fixedNowMs = fixedNowInstant.toEpochMilli()
 

@@ -22,7 +22,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
-import java.time.Instant
 
 /**
  * Device-level checks for legacy ownership proofs. The Dart seam only mocks the
@@ -257,7 +256,7 @@ class LegacyAssignmentNotificationMigratorTest {
     private fun seedNativeEvent(notificationId: Int): String {
         val state = database.ensureActiveAccount(accountHash)
         val assignmentId = "cx:work:instrumentation:class:migration"
-        val fixedNowMs = Instant.parse("2030-11-20T04:00:00Z").toEpochMilli()
+        val fixedNowMs = futureReminderTestNoon().toInstant().toEpochMilli()
         val deadlineAt = fixedNowMs + 3_600_000L
         val eventId = "$accountHash|$assignmentId|deadline:$deadlineAt|60"
         database.applyPlan(
