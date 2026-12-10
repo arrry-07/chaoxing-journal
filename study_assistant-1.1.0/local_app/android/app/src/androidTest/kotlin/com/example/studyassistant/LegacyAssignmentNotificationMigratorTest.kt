@@ -256,7 +256,8 @@ class LegacyAssignmentNotificationMigratorTest {
     private fun seedNativeEvent(notificationId: Int): String {
         val state = database.ensureActiveAccount(accountHash)
         val assignmentId = "cx:work:instrumentation:class:migration"
-        val deadlineAt = System.currentTimeMillis() + 3_600_000L
+        val fixedNowMs = futureReminderTestNoon().toInstant().toEpochMilli()
+        val deadlineAt = fixedNowMs + 3_600_000L
         val eventId = "$accountHash|$assignmentId|deadline:$deadlineAt|60"
         database.applyPlan(
             accountHash = accountHash,
@@ -289,7 +290,7 @@ class LegacyAssignmentNotificationMigratorTest {
                     assignmentId = assignmentId,
                     courseName = "合成课程",
                     title = "合成迁移作业",
-                    notifyAt = System.currentTimeMillis() + 60_000L,
+                    notifyAt = fixedNowMs + 60_000L,
                     deadlineAt = deadlineAt,
                     offsets = listOf(60),
                     batchId = null,
@@ -297,7 +298,7 @@ class LegacyAssignmentNotificationMigratorTest {
                     notificationId = notificationId,
                 ),
             ),
-            completedAt = System.currentTimeMillis(),
+            completedAt = fixedNowMs,
             failure = null,
             syncCompleted = false,
             expectedMutationVersion = state.mutationVersion,

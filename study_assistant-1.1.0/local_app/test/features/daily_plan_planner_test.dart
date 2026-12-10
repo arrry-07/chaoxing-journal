@@ -16,6 +16,8 @@ import '../support/core_test_fakes.dart' as f;
 
 import '../support/test_assembler.dart';
 
+final _fixedNow = DateTime.utc(2026, 11, 20, 4);
+
 Assignment _exam(DateTime start, DateTime end, {bool startTrusted = true}) => f
     .sample('exam')
     .copyWith(
@@ -41,11 +43,12 @@ Future<JournalControllers> _setup(
 }) async {
   TestStorageSeeder.autoSyncDisabled();
   final store = notifications == null
-      ? f.makeControllers(session)
+      ? f.makeControllers(session, clock: () => _fixedNow)
       : JournalTestHarness.createControllers(
           sessionStore: session,
           notificationService: notifications,
           widgetSnapshotService: f.WidgetService(),
+          clock: () => _fixedNow,
         );
   await store.restoreSession();
   await (store.accountSessionRepository as LocalAssignmentRepository)
@@ -60,6 +63,7 @@ class _FailingSaveStore extends TestJournalScope {
         sessionStore: f.Session(),
         notificationService: f.Notifications(),
         widgetSnapshotService: f.WidgetService(),
+        clock: () => _fixedNow,
       ) {
     bindOverrides(
       home: _FailHomeView(controllers!.home, pulse: pulse),
@@ -168,7 +172,7 @@ void main() {
           data: store,
           child: MaterialApp(
             theme: StudyAssistantTheme.light,
-            home: DailyPlanScreen(),
+            home: DailyPlanScreen(clock: () => _fixedNow),
           ),
         ),
       ),
@@ -213,7 +217,7 @@ void main() {
     await tester.pumpWidget(
       JournalScope(
         data: store,
-        child: MaterialApp(home: DailyPlanScreen()),
+        child: MaterialApp(home: DailyPlanScreen(clock: () => _fixedNow)),
       ),
     );
   }
@@ -248,7 +252,7 @@ void main() {
     await tester.pumpWidget(
       JournalScope(
         data: store,
-        child: MaterialApp(home: DailyPlanScreen()),
+        child: MaterialApp(home: DailyPlanScreen(clock: () => _fixedNow)),
       ),
     );
     expect(find.text('安排学习时间'), findsOneWidget);
@@ -297,7 +301,7 @@ void main() {
             ).copyWith(textScaler: const TextScaler.linear(2)),
             child: child!,
           ),
-          home: DailyPlanScreen(),
+          home: DailyPlanScreen(clock: () => _fixedNow),
         ),
       ),
     );
@@ -340,7 +344,7 @@ void main() {
             ),
             child: child!,
           ),
-          home: DailyPlanScreen(),
+          home: DailyPlanScreen(clock: () => _fixedNow),
         ),
       ),
     );
@@ -420,7 +424,7 @@ void main() {
   ) async {
     final store = await _setup(f.Session());
     addTearDown(store.dispose);
-    final day = PersonalWorkspace.dayKey(DateTime.now());
+    final day = PersonalWorkspace.dayKey(_fixedNow);
     await store.notebook.savePersonal(
       (workspace) => workspace.withPlans([DailyPlanItem('existing', day, 20)]),
       store.session.accountEpoch,
@@ -449,7 +453,7 @@ void main() {
             clearDeadlineAt: true,
             deadlineTrusted: false,
             deadlineReadFailed: true,
-            lastSyncedAt: DateTime.now(),
+            lastSyncedAt: original.lastSyncedAt.add(const Duration(seconds: 1)),
           ),
         ], completeSync: false);
     await store.refreshAssignments();
@@ -485,7 +489,7 @@ void main() {
     testWidgets('manual add shows $description for an exam', (tester) async {
       final store = await _setup(f.Session());
       addTearDown(store.dispose);
-      final start = DateTime.now().toUtc().add(const Duration(days: 2));
+      final start = _fixedNow.add(const Duration(days: 2));
       final end = start.add(const Duration(hours: 2));
       store.replaceAssignmentsForTest([
         _exam(start, end, startTrusted: startTrusted),
@@ -510,7 +514,7 @@ void main() {
     ) async {
       final store = await _setup(f.Session());
       addTearDown(store.dispose);
-      final start = DateTime.now().toUtc().add(const Duration(days: 2));
+      final start = _fixedNow.add(const Duration(days: 2));
       final end = start.add(const Duration(hours: 2));
       final exam = _exam(start, end, startTrusted: startTrusted);
       store.replaceAssignmentsForTest([exam]);
@@ -579,9 +583,7 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('planning-generate')));
       await tester.pumpAndSettle();
       await (store.accountSessionRepository as LocalAssignmentRepository)
-          .mergeAndSave([
-            f.sample('shared').copyWith(lastSyncedAt: DateTime.now()),
-          ]);
+          .mergeAndSave([f.sample('shared').copyWith(lastSyncedAt: _fixedNow)]);
       await store.refreshAssignments();
       await tester.tap(find.byKey(const ValueKey('planning-save')));
       await tester.tap(find.byKey(const ValueKey('planning-save')));
@@ -649,7 +651,7 @@ void main() {
     await openPlanner(tester, store);
     await tester.tap(find.byKey(const ValueKey('planning-generate')));
     await tester.pumpAndSettle();
-    final day = PersonalWorkspace.dayKey(DateTime.now());
+    final day = PersonalWorkspace.dayKey(_fixedNow);
     await store.notebook.savePersonal(
       (w) => w.withPlans([DailyPlanItem('another-task', day, 50)]),
       store.session.accountEpoch,
@@ -669,7 +671,7 @@ void main() {
         final notifications = f.Notifications();
         final store = await _setup(f.Session(), notifications: notifications);
         addTearDown(store.dispose);
-        final start = DateTime.now().toUtc().add(const Duration(days: 2));
+        final start = _fixedNow.add(const Duration(days: 2));
         final end = start.add(const Duration(hours: 2));
         final exam = _exam(start, end);
         store.replaceAssignmentsForTest([exam]);
@@ -713,7 +715,7 @@ void main() {
     (tester) async {
       final store = await _setup(f.Session());
       addTearDown(store.dispose);
-      final start = DateTime.now().toUtc().add(const Duration(days: 2));
+      final start = _fixedNow.add(const Duration(days: 2));
       final end = start.add(const Duration(hours: 2));
       final exam = _exam(start, end);
       store.replaceAssignmentsForTest([exam]);
@@ -746,7 +748,7 @@ void main() {
       await tester.pumpWidget(
         JournalScope(
           data: store,
-          child: MaterialApp(home: DailyPlanScreen()),
+          child: MaterialApp(home: DailyPlanScreen(clock: () => _fixedNow)),
         ),
       );
       await tester.tap(find.text('安排学习时间'));
@@ -800,7 +802,7 @@ void main() {
     await tester.pumpWidget(
       JournalScope(
         data: store,
-        child: MaterialApp(home: DailyPlanScreen()),
+        child: MaterialApp(home: DailyPlanScreen(clock: () => _fixedNow)),
       ),
     );
     await tester.tap(find.text('安排学习时间'));
@@ -837,7 +839,7 @@ void main() {
     await tester.pumpWidget(
       JournalScope(
         data: store,
-        child: MaterialApp(home: DailyPlanScreen()),
+        child: MaterialApp(home: DailyPlanScreen(clock: () => _fixedNow)),
       ),
     );
     await tester.tap(find.text('安排学习时间'));
@@ -883,7 +885,7 @@ void main() {
     await tester.pumpWidget(
       JournalScope(
         data: store,
-        child: MaterialApp(home: DailyPlanScreen()),
+        child: MaterialApp(home: DailyPlanScreen(clock: () => _fixedNow)),
       ),
     );
     await tester.tap(find.text('安排学习时间'));
@@ -921,7 +923,7 @@ void main() {
     await tester.pumpWidget(
       JournalScope(
         data: store,
-        child: MaterialApp(home: DailyPlanScreen()),
+        child: MaterialApp(home: DailyPlanScreen(clock: () => _fixedNow)),
       ),
     );
     await tester.tap(find.text('安排学习时间'));
@@ -958,7 +960,7 @@ void main() {
       await tester.pumpWidget(
         JournalScope(
           data: store,
-          child: MaterialApp(home: DailyPlanScreen()),
+          child: MaterialApp(home: DailyPlanScreen(clock: () => _fixedNow)),
         ),
       );
       await tester.tap(find.text('添加作业到计划'));
@@ -998,7 +1000,7 @@ void main() {
               ).copyWith(viewInsets: const EdgeInsets.only(bottom: 280)),
               child: child!,
             ),
-            home: DailyPlanScreen(),
+            home: DailyPlanScreen(clock: () => _fixedNow),
           ),
         ),
       );
@@ -1035,7 +1037,7 @@ void main() {
     (tester) async {
       final store = await _setup(f.Session());
       addTearDown(store.dispose);
-      final day = PersonalWorkspace.dayKey(DateTime.now());
+      final day = PersonalWorkspace.dayKey(_fixedNow);
       await store.notebook.savePersonal(
         (workspace) =>
             workspace.withPlans([DailyPlanItem('cx:work:1:2:shared', day, 30)]),
@@ -1051,7 +1053,10 @@ void main() {
         JournalScope(
           data: store,
           child: MaterialApp(
-            home: DailyPlanScreen(focusAssignmentId: 'cx:work:1:2:shared'),
+            home: DailyPlanScreen(
+              focusAssignmentId: 'cx:work:1:2:shared',
+              clock: () => _fixedNow,
+            ),
           ),
         ),
       );

@@ -12,6 +12,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
+import java.time.Instant
 import java.util.concurrent.TimeUnit
 
 @RunWith(AndroidJUnit4::class)
@@ -21,6 +22,7 @@ class NotificationWorkSchedulerTest {
     private lateinit var workManager: WorkManager
     private lateinit var accountHash: String
     private var epoch = 0L
+    private val fixedNowMs = Instant.parse("2030-11-20T04:00:00Z").toEpochMilli()
 
     @Before
     fun setUp() {
@@ -63,7 +65,7 @@ class NotificationWorkSchedulerTest {
             accountHash,
             epoch,
             "signal-requires-network",
-            System.currentTimeMillis(),
+            fixedNowMs,
         )
         val enqueue = BackgroundWorkScheduler.scheduleNotificationCheck(
             context,
@@ -98,7 +100,7 @@ class NotificationWorkSchedulerTest {
             accountHash,
             epoch,
             "signal-one",
-            System.currentTimeMillis(),
+            fixedNowMs,
         )
         BackgroundWorkScheduler.scheduleNotificationCheck(
             context,
@@ -112,7 +114,7 @@ class NotificationWorkSchedulerTest {
             accountHash,
             epoch,
             "signal-two",
-            System.currentTimeMillis() + 1_000L,
+            fixedNowMs + 1_000L,
         )
         BackgroundWorkScheduler.scheduleNotificationCheck(
             context,
@@ -135,7 +137,7 @@ class NotificationWorkSchedulerTest {
             accountHash,
             epoch,
             "signal-attempted",
-            System.currentTimeMillis(),
+            fixedNowMs,
         )
         assertEquals(version, database.claimNotificationSignal(accountHash, epoch))
 
@@ -155,14 +157,14 @@ class NotificationWorkSchedulerTest {
             accountHash,
             epoch,
             "signal-first",
-            System.currentTimeMillis(),
+            fixedNowMs,
         )
         database.claimNotificationSignal(accountHash, epoch)
         val second = database.recordSignal(
             accountHash,
             epoch,
             "signal-second",
-            System.currentTimeMillis() + 1_000L,
+            fixedNowMs + 1_000L,
         )
         assertTrue(second > first)
 
@@ -182,7 +184,7 @@ class NotificationWorkSchedulerTest {
             accountHash,
             epoch,
             "signal-deferred",
-            System.currentTimeMillis(),
+            fixedNowMs,
         )
 
         assertTrue(

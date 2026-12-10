@@ -237,11 +237,16 @@ Set<String> _ids(
 ).map((assignment) => assignment.id).toSet();
 
 class _ScreenStore extends TestJournalScope {
-  _ScreenStore()
+  _ScreenStore({DateTime Function()? clock})
     : super.create(
         sessionStore: SecureSessionStore(),
-        notificationService: LocalNotificationService(),
-        widgetSnapshotService: WidgetSnapshotService(),
+        notificationService: LocalNotificationService(
+          clock: clock ?? (() => _now),
+        ),
+        widgetSnapshotService: WidgetSnapshotService(
+          clock: clock ?? (() => _now),
+        ),
+        clock: clock ?? (() => _now),
       ) {
     bindOverrides(
       home: _ScopeSortHomeView(controllers!.home, this),
@@ -289,7 +294,9 @@ Future<void> _pumpScreen(
         theme: theme ?? StudyAssistantTheme.light,
         home: MediaQuery(
           data: MediaQueryData(textScaler: TextScaler.linear(scale)),
-          child: Scaffold(body: AssignmentListScreen(clock: clock)),
+          child: Scaffold(
+            body: AssignmentListScreen(clock: clock ?? (() => _now)),
+          ),
         ),
       ),
     ),
@@ -1024,7 +1031,7 @@ void main() {
     testWidgets(
       'default home shows the unfinished catalog and type switches keep the union',
       (tester) async {
-        final now = DateTime.now();
+        final now = _now;
         final store = _ScreenStore()
           ..replaceAssignmentsForTest([
             _work(
@@ -1094,7 +1101,7 @@ void main() {
             'w',
             course: '课程',
             title: '作业',
-            due: DateTime.now().add(const Duration(days: 1)),
+            due: _now.add(const Duration(days: 1)),
           ),
         ]);
       addTearDown(store.dispose);
@@ -1147,7 +1154,7 @@ void main() {
                 'w',
                 course: '课程',
                 title: '数学作业',
-                due: DateTime.now().add(const Duration(days: 1)),
+                due: _now.add(const Duration(days: 1)),
               ),
             ]);
           addTearDown(store.dispose);
@@ -1220,7 +1227,7 @@ void main() {
             'w',
             course: '课程',
             title: '作业',
-            due: DateTime.now().add(const Duration(days: 1)),
+            due: _now.add(const Duration(days: 1)),
           ),
         ]);
       addTearDown(store.dispose);
@@ -1280,7 +1287,7 @@ void main() {
               'w',
               course: '课程',
               title: '作业',
-              due: DateTime.now().add(const Duration(days: 1)),
+              due: _now.add(const Duration(days: 1)),
             ),
           ]);
         addTearDown(store.dispose);
@@ -1361,7 +1368,8 @@ void main() {
         routes: [
           GoRoute(
             path: '/assignments',
-            builder: (context, state) => AssignmentListScreen(),
+            builder: (context, state) =>
+                AssignmentListScreen(clock: () => _now),
           ),
         ],
       );
@@ -1395,12 +1403,12 @@ void main() {
               'w',
               course: '课程',
               title: '作业',
-              due: DateTime.now().add(const Duration(days: 1)),
+              due: _now.add(const Duration(days: 1)),
             ),
             _exam(
               'e',
               title: '考试',
-              start: DateTime.now().add(const Duration(days: 2)),
+              start: _now.add(const Duration(days: 2)),
               lifecycle: 'scheduled',
             ),
           ]);
@@ -1460,7 +1468,7 @@ void main() {
             'w',
             course: '课程',
             title: '作业',
-            due: DateTime.now().add(const Duration(days: 1)),
+            due: _now.add(const Duration(days: 1)),
           ),
         ]);
       addTearDown(store.dispose);
@@ -1481,7 +1489,7 @@ void main() {
                 'w',
                 course: '课程',
                 title: '作业',
-                due: DateTime.now().add(const Duration(days: 1)),
+                due: _now.add(const Duration(days: 1)),
               ),
             ]);
           addTearDown(store.dispose);

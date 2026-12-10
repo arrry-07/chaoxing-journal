@@ -22,10 +22,12 @@ class DailyPlanScreen extends StatefulWidget {
     this.home,
     this.display,
     this.focusAssignmentId,
+    this.clock,
   });
   final HomeCourseworkFeed? home;
   final DisplayPreferencesActions? display;
   final String? focusAssignmentId;
+  final DateTime Function()? clock;
   @override
   State<DailyPlanScreen> createState() => _DailyPlanState();
 }
@@ -34,6 +36,8 @@ class _DailyPlanState extends State<DailyPlanScreen> {
   late String day;
   bool busy = false;
   String? message;
+
+  DateTime _now() => widget.clock?.call() ?? DateTime.now();
 
   HomeCourseworkFeed get _home =>
       widget.home ?? JournalScope.readHomeOf(context);
@@ -45,13 +49,13 @@ class _DailyPlanState extends State<DailyPlanScreen> {
   @override
   void initState() {
     super.initState();
-    day = PersonalWorkspace.dayKey(DateTime.now());
+    day = PersonalWorkspace.dayKey(_now());
   }
 
   String _formatDayLabel(String dayKey) {
     final parsed = DateTime.tryParse(dayKey);
     if (parsed == null) return dayKey;
-    final nowDay = DateTime.parse(PersonalWorkspace.dayKey(DateTime.now()));
+    final nowDay = DateTime.parse(PersonalWorkspace.dayKey(_now()));
     final target = DateTime(parsed.year, parsed.month, parsed.day);
     final diff = DateTime.utc(
       target.year,
@@ -99,10 +103,11 @@ class _DailyPlanState extends State<DailyPlanScreen> {
 
   Future<void> add() async {
     final actionEpoch = _home.accountEpoch;
+    final now = _now();
     final candidates =
         AssignmentQuery.currentDisplay(
               _home.courseAssignments,
-              DateTime.now(),
+              now,
               coursework: _home.courseworkState,
             )
             .where(
@@ -117,7 +122,6 @@ class _DailyPlanState extends State<DailyPlanScreen> {
       setState(() => message = '没有可添加的作业，请先同步，或查看其他日期。');
       return;
     }
-    final now = DateTime.now();
     final id = await showJournalPickerSheet<String>(
       context,
       title: '选择准备完成的作业',
@@ -230,7 +234,8 @@ class _DailyPlanState extends State<DailyPlanScreen> {
     final result = await showJournalModalSheet<String>(
       context: context,
       backgroundColor: Colors.transparent,
-      builder: (_) => _PlannerSheet(store: _home, day: day),
+      builder: (_) =>
+          _PlannerSheet(store: _home, day: day, clock: widget.clock),
     );
     if (mounted && result != null) {
       setState(() => message = result);
@@ -711,10 +716,11 @@ class _PlannerSectionHeader extends StatelessWidget {
 }
 
 class _PlannerSheet extends StatefulWidget {
-  const _PlannerSheet({required this.store, required this.day});
+  const _PlannerSheet({required this.store, required this.day, this.clock});
 
   final HomeCourseworkFeed store;
   final String day;
+  final DateTime Function()? clock;
 
   @override
   State<_PlannerSheet> createState() => _PlannerSheetState();
@@ -781,7 +787,7 @@ class _PlannerSheetState extends State<_PlannerSheet> {
         existingPlans: widget.store.personal.plans,
         day: widget.day,
         budgetMinutes: budget,
-        now: DateTime.now(),
+        now: widget.clock?.call() ?? DateTime.now(),
         accountEpoch: widget.store.accountEpoch,
         planAssignmentsById: widget.store.dailyPlanAssignmentLookup,
         isEffectivelyCompleted: widget.store.isEffectivelyCompleted,
@@ -826,7 +832,7 @@ class _PlannerSheetState extends State<_PlannerSheet> {
     var stale = false;
     void validate(PersonalWorkspace workspace) {
       currentPreview.ensureCurrentEpoch(widget.store.accountEpoch);
-      final now = DateTime.now();
+      final now = widget.clock?.call() ?? DateTime.now();
       final visible = widget.store.visibleAssignments;
       final assignments = {for (final a in visible) a.id: a};
       for (final item in chosen) {

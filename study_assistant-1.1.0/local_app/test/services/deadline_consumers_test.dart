@@ -1,3 +1,6 @@
+// Flutter's notification plugin uses this zone clock to validate schedules.
+// ignore: depend_on_referenced_packages
+import 'package:clock/clock.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
@@ -10,7 +13,11 @@ import 'package:timezone/timezone.dart' as tz;
 
 import '../support/test_assembler.dart';
 
+final _fixedNow = DateTime.utc(2026, 11, 20, 4);
+
 class _Snapshot extends WidgetSnapshotService {
+  _Snapshot({DateTime Function()? clock})
+    : super(clock: clock ?? (() => _fixedNow));
   List<WidgetSnapshotItem> items = [];
   @override
   Future<void> saveSnapshot(List<WidgetSnapshotItem> items) async {
@@ -22,6 +29,7 @@ Assignment work(
   String id,
   DateTime? date, {
   String status = 'pending',
+  DateTime? now,
 }) => Assignment(
   id: id,
   submitUrl:
@@ -31,7 +39,7 @@ Assignment work(
   deadlineAt: date,
   requirementsText: '',
   status: status,
-  lastSyncedAt: DateTime.now(),
+  lastSyncedAt: now ?? _fixedNow,
 );
 
 void main() {
@@ -39,8 +47,8 @@ void main() {
   test(
     'snapshot keeps near, far, undated, pending and overdue in order',
     () async {
-      final now = DateTime.now();
-      final snapshot = _Snapshot();
+      final now = _fixedNow;
+      final snapshot = _Snapshot(clock: () => now);
       final extended = work(
         '延期',
         now,
@@ -94,10 +102,10 @@ void main() {
   test(
     'widget does not show a failed deadline read as a current countdown',
     () async {
-      final snapshot = _Snapshot();
+      final snapshot = _Snapshot(clock: () => _fixedNow);
       final item = work(
         'failed',
-        DateTime.now().add(const Duration(days: 1)),
+        _fixedNow.add(const Duration(days: 1)),
       ).copyWith(deadlineReadFailed: true);
       await snapshot.saveAssignments([item]);
       expect(snapshot.items.single.deadlineAt, isNull);
@@ -109,8 +117,8 @@ void main() {
   test(
     'widget treats conflicting status and overdue as non-countdown states',
     () async {
-      final now = DateTime.now();
-      final snapshot = _Snapshot();
+      final now = _fixedNow;
+      final snapshot = _Snapshot(clock: () => now);
       final unknown = work(
         'unknown',
         now.add(const Duration(days: 1)),
@@ -177,55 +185,61 @@ void main() {
         return null;
       });
       addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
-      final baseNow = DateTime(2030, 11, 20, 10, 0);
+      final baseNow = DateTime.utc(2026, 11, 20, 2, 0);
       final service = LocalNotificationService(clock: () => baseNow);
-      final original = work('作业', baseNow.add(const Duration(days: 2)));
-      await service.rescheduleAssignments([original], offsetsMinutes: [30]);
-      final first = active.values.single;
-      final extended = original.copyWith(
-        deadlineAt: original.deadlineAt!.add(const Duration(days: 1)),
+      final original = work(
+        '作业',
+        baseNow.add(const Duration(days: 2)),
+        now: baseNow,
       );
-      await service.rescheduleAssignments([extended], offsetsMinutes: [30]);
-      expect(cancelled, [first['id']]);
-      expect(active.keys.single, isNot(first['id']));
-      final next = active.values.single;
-      expect(
-        DateTime.parse(
-          next['scheduledDateTime'] as String,
-        ).difference(DateTime.parse(first['scheduledDateTime'] as String)),
-        const Duration(days: 1),
-      );
-      failSchedule = true;
-      await service.rescheduleAssignments(
-        [
-          extended.copyWith(
-            deadlineAt: extended.deadlineAt!.add(const Duration(days: 1)),
-          ),
-        ],
-        offsetsMinutes: [30],
-      );
-      expect(service.lastWarning, contains('未能完整更新'));
-      expect(active.values.single, next);
-      expect(cancelled, contains(first['id']));
-      expect(
-        cancelled,
-        hasLength(2),
-        reason:
-            'the failed staging ID is cancelled before the old batch is retained',
-      );
-      failSchedule = false;
-      await service.rescheduleAssignments(
-        [extended.copyWith(clearDeadlineAt: true)],
-        offsetsMinutes: [30],
-      );
-      expect(cancelled, containsAll([first['id'], next['id']]));
-      expect(
-        cancelled,
-        hasLength(3),
-        reason:
-            'the failed staged ID is compensated before the active batch is retired',
-      );
-      expect(active, isEmpty);
+      await withClock(Clock.fixed(baseNow), () async {
+        await service.rescheduleAssignments([original], offsetsMinutes: [30]);
+        final first = active.values.single;
+        final extended = original.copyWith(
+          deadlineAt: original.deadlineAt!.add(const Duration(days: 1)),
+        );
+        await service.rescheduleAssignments([extended], offsetsMinutes: [30]);
+        expect(cancelled, [first['id']]);
+        expect(active.keys.single, isNot(first['id']));
+        final next = active.values.single;
+        expect(
+          DateTime.parse(
+            next['scheduledDateTime'] as String,
+          ).difference(DateTime.parse(first['scheduledDateTime'] as String)),
+          const Duration(days: 1),
+        );
+        failSchedule = true;
+        await service.rescheduleAssignments(
+          [
+            extended.copyWith(
+              deadlineAt: extended.deadlineAt!.add(const Duration(days: 1)),
+            ),
+          ],
+          offsetsMinutes: [30],
+        );
+        expect(service.lastWarning, contains('未能完整更新'));
+        expect(active.values.single, next);
+        expect(cancelled, contains(first['id']));
+        expect(
+          cancelled,
+          hasLength(2),
+          reason:
+              'the failed staging ID is cancelled before the old batch is retained',
+        );
+        failSchedule = false;
+        await service.rescheduleAssignments(
+          [extended.copyWith(clearDeadlineAt: true)],
+          offsetsMinutes: [30],
+        );
+        expect(cancelled, containsAll([first['id'], next['id']]));
+        expect(
+          cancelled,
+          hasLength(3),
+          reason:
+              'the failed staged ID is compensated before the active batch is retired',
+        );
+        expect(active, isEmpty);
+      });
     },
   );
 }

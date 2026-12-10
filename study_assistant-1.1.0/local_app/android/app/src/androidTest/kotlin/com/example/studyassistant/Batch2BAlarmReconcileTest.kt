@@ -14,7 +14,6 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import java.time.Instant
 import java.time.ZoneId
-import java.time.ZonedDateTime
 import java.util.TimeZone
 
 // Run this class alone in a disposable Android test install with fresh channels.
@@ -73,7 +72,7 @@ class Batch2BAlarmReconcileTest {
                 "the test install needs a fresh or enabled updates channel",
                 channel == null || channel.importance != NotificationManager.IMPORTANCE_NONE,
             )
-            seedPending(database, accountHash, assignmentId, eventId, notificationId)
+            seedPending(database, accountHash, assignmentId, eventId, notificationId, now.toEpochMilli())
             assertEquals(ReminderDatabase.STATUS_PENDING, database.event(eventId)?.status)
             assertFalse(AssignmentAlarmScheduler.hasNewAssignmentWindowAlarm(context, accountHash))
 
@@ -101,6 +100,7 @@ class Batch2BAlarmReconcileTest {
         assignmentId: String,
         eventId: String,
         notificationId: Int,
+        now: Long,
     ) {
         val epoch = database.ensureActiveAccount(accountHash).sessionEpoch
         database.updateSettings(
@@ -112,7 +112,6 @@ class Batch2BAlarmReconcileTest {
             newAssignmentEnabled = true,
             showDetails = false,
         )
-        val now = System.currentTimeMillis()
         database.applyPlan(
             accountHash = accountHash,
             sessionEpoch = epoch,
@@ -165,8 +164,7 @@ class Batch2BAlarmReconcileTest {
         val database = ReminderDatabase.get(context)
         val accountHash = "instrumentation-tz-${System.nanoTime()}"
         val shanghai = ZoneId.of("Asia/Shanghai")
-        val now = ZonedDateTime.now(shanghai).plusDays(1)
-            .withHour(20).withMinute(0).withSecond(0).withNano(0)
+        val now = futureReminderTestNoon(shanghai).withHour(20)
         val deadline = now.plusHours(13).toInstant().toEpochMilli()
         val assignmentId = "cx:work:tz:1"
         val eventId = "$accountHash|$assignmentId|deadline:$deadline|180"

@@ -25,7 +25,6 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.junit.runners.MethodSorters
 import java.time.ZoneId
-import java.time.ZonedDateTime
 import java.util.concurrent.TimeUnit
 
 @RunWith(AndroidJUnit4::class)
@@ -36,6 +35,8 @@ class ReminderApiMatrixTest {
     private lateinit var database: ReminderDatabase
     private lateinit var accountHash: String
     private var epoch = 0L
+    private val fixedShanghaiDay = futureReminderTestNoon(ZoneId.of("Asia/Shanghai"))
+    private val fixedNowMs = fixedShanghaiDay.toInstant().toEpochMilli()
 
     @Before
     fun setUp() {
@@ -101,7 +102,7 @@ class ReminderApiMatrixTest {
             control.historyGeneration,
         )
         val shanghai = ZoneId.of("Asia/Shanghai")
-        val daytimeNow = ZonedDateTime.now(shanghai).plusDays(1)
+        val daytimeNow = fixedShanghaiDay.plusDays(1)
             .withHour(10).withMinute(0).withSecond(0).withNano(0)
         val deadline = daytimeNow.plusHours(1).toInstant().toEpochMilli()
         val deadlineEvent = seedDeadline(
@@ -125,7 +126,7 @@ class ReminderApiMatrixTest {
                 snapshot(newEvent.assignmentId),
             ),
             events = listOf(deadlineEvent, newEvent),
-            completedAt = System.currentTimeMillis(),
+            completedAt = fixedNowMs,
             failure = null,
             syncCompleted = true,
             expectedMutationVersion = database.loadPlanState(accountHash, epoch)
@@ -197,7 +198,7 @@ class ReminderApiMatrixTest {
             )
         assertTrue(manager.areNotificationsEnabled())
         val shanghai = ZoneId.of("Asia/Shanghai")
-        val daytimeNow = ZonedDateTime.now(shanghai).plusDays(1)
+        val daytimeNow = fixedShanghaiDay.plusDays(1)
             .withHour(10).withMinute(0).withSecond(0).withNano(0)
         val deadline = daytimeNow.plusHours(1).toInstant().toEpochMilli()
         val event = seedDeadline(
@@ -212,7 +213,7 @@ class ReminderApiMatrixTest {
             knownIds = setOf(event.assignmentId),
             snapshots = listOf(snapshot(event.assignmentId, deadlineAt = deadline)),
             events = listOf(event),
-            completedAt = System.currentTimeMillis(),
+            completedAt = fixedNowMs,
             failure = null,
             syncCompleted = true,
             expectedMutationVersion = database.loadPlanState(accountHash, epoch)
@@ -361,7 +362,7 @@ class ReminderApiMatrixTest {
             assignmentId = assignmentId,
             courseName = "合成课程",
             title = "合成新作业",
-            notifyAt = System.currentTimeMillis(),
+            notifyAt = fixedNowMs,
             deadlineAt = null,
             offsets = emptyList(),
             batchId = null,

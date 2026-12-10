@@ -295,9 +295,9 @@ void main() {
       return true;
     });
     addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
-    final service = WidgetSnapshotService();
+    final service = WidgetSnapshotService(clock: () => now);
     await service.saveAssignmentsForContext([
-      work('1', DateTime.now().add(const Duration(days: 1))),
+      work('1', now.add(const Duration(days: 1))),
     ]);
     await service.saveAssignmentsForContext(const [], authenticated: false);
     expect(writes.first, isA<String>());

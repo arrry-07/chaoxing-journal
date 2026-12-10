@@ -1,5 +1,8 @@
 import 'dart:async';
 import 'dart:convert';
+// Flutter's notification plugin uses this zone clock to validate schedules.
+// ignore: depend_on_referenced_packages
+import 'package:clock/clock.dart';
 import '../support/core_test_fakes.dart' as f;
 import '../support/reminder_health_fixtures.dart';
 import 'package:flutter/material.dart';
@@ -626,69 +629,72 @@ void main() {
             if (call.method == 'getActiveNotifications') return [];
             return true;
           });
-      final service = LocalNotificationService();
+      final fixedNow = DateTime(2026, 11, 20, 12);
+      final service = LocalNotificationService(clock: () => fixedNow);
 
-      await service.rescheduleAssignments(
-        [f.sample('assignment-channel').copyWith(deadlineTrusted: true)],
-        offsetsMinutes: [30],
-      );
-      var createIndex = calls.lastIndexWhere(
-        (call) => call.method == 'createNotificationChannel',
-      );
-      var scheduleIndex = calls.indexWhere(
-        (call) => call.method == 'zonedSchedule',
-      );
-      expect(scheduleIndex, greaterThan(createIndex));
-      expect(
-        calls
-            .where((call) => call.method == 'createNotificationChannel')
-            .map((call) => (call.arguments as Map)['id']),
-        ['assignment_deadlines_v3'],
-      );
+      await withClock(Clock.fixed(fixedNow), () async {
+        await service.rescheduleAssignments(
+          [f.sample('assignment-channel').copyWith(deadlineTrusted: true)],
+          offsetsMinutes: [30],
+        );
+        var createIndex = calls.lastIndexWhere(
+          (call) => call.method == 'createNotificationChannel',
+        );
+        var scheduleIndex = calls.indexWhere(
+          (call) => call.method == 'zonedSchedule',
+        );
+        expect(scheduleIndex, greaterThan(createIndex));
+        expect(
+          calls
+              .where((call) => call.method == 'createNotificationChannel')
+              .map((call) => (call.arguments as Map)['id']),
+          ['assignment_deadlines_v3'],
+        );
 
-      calls.clear();
-      await service.rescheduleSummary(
-        [],
-        PersonalWorkspace(summaryEnabled: true),
-        DateTime.now(),
-      );
-      createIndex = calls.lastIndexWhere(
-        (call) => call.method == 'createNotificationChannel',
-      );
-      scheduleIndex = calls.indexWhere(
-        (call) => call.method == 'zonedSchedule',
-      );
-      expect(scheduleIndex, greaterThan(createIndex));
-      expect(
-        calls
-            .where((call) => call.method == 'createNotificationChannel')
-            .map((call) => (call.arguments as Map)['id']),
-        ['daily_summary_v3'],
-      );
+        calls.clear();
+        await service.rescheduleSummary(
+          [],
+          PersonalWorkspace(summaryEnabled: true),
+          fixedNow,
+        );
+        createIndex = calls.lastIndexWhere(
+          (call) => call.method == 'createNotificationChannel',
+        );
+        scheduleIndex = calls.indexWhere(
+          (call) => call.method == 'zonedSchedule',
+        );
+        expect(scheduleIndex, greaterThan(createIndex));
+        expect(
+          calls
+              .where((call) => call.method == 'createNotificationChannel')
+              .map((call) => (call.arguments as Map)['id']),
+          ['daily_summary_v3'],
+        );
 
-      calls.clear();
-      await service.rescheduleManual([
-        ManualEntry(
-          id: 'manual-channel',
-          title: '个人安排',
-          kind: 'todo',
-          at: DateTime(2030, 11, 6, 18, 0),
-          remind: true,
-        ),
-      ]);
-      createIndex = calls.lastIndexWhere(
-        (call) => call.method == 'createNotificationChannel',
-      );
-      scheduleIndex = calls.indexWhere(
-        (call) => call.method == 'zonedSchedule',
-      );
-      expect(scheduleIndex, greaterThan(createIndex));
-      expect(
-        calls
-            .where((call) => call.method == 'createNotificationChannel')
-            .map((call) => (call.arguments as Map)['id']),
-        ['personal_schedule_v3'],
-      );
+        calls.clear();
+        await service.rescheduleManual([
+          ManualEntry(
+            id: 'manual-channel',
+            title: '个人安排',
+            kind: 'todo',
+            at: fixedNow.add(const Duration(hours: 6)),
+            remind: true,
+          ),
+        ]);
+        createIndex = calls.lastIndexWhere(
+          (call) => call.method == 'createNotificationChannel',
+        );
+        scheduleIndex = calls.indexWhere(
+          (call) => call.method == 'zonedSchedule',
+        );
+        expect(scheduleIndex, greaterThan(createIndex));
+        expect(
+          calls
+              .where((call) => call.method == 'createNotificationChannel')
+              .map((call) => (call.arguments as Map)['id']),
+          ['personal_schedule_v3'],
+        );
+      });
     },
   );
   test(
@@ -949,35 +955,41 @@ void main() {
           if (call.method == 'getActiveNotifications') return [];
           return true;
         });
-    final service = LocalNotificationService();
-    await service.rescheduleAssignments(
-      [f.sample('assignment-fails').copyWith(deadlineTrusted: true)],
-      offsetsMinutes: [30],
-    );
-    expect(service.lastWarning, isNotNull);
-    expect(calls.where((call) => call.method == 'zonedSchedule'), isEmpty);
+    final fixedNow = DateTime(2026, 11, 20, 12);
+    final service = LocalNotificationService(clock: () => fixedNow);
+    await withClock(Clock.fixed(fixedNow), () async {
+      await service.rescheduleAssignments(
+        [f.sample('assignment-fails').copyWith(deadlineTrusted: true)],
+        offsetsMinutes: [30],
+      );
+      expect(service.lastWarning, isNotNull);
+      expect(calls.where((call) => call.method == 'zonedSchedule'), isEmpty);
 
-    await service.rescheduleSummary(
-      [],
-      PersonalWorkspace(summaryEnabled: true),
-      DateTime.now(),
-    );
-    await service.rescheduleManual([
-      ManualEntry(
-        id: 'manual-survives',
-        title: '个人提醒',
-        kind: 'todo',
-        at: DateTime(2030, 11, 6, 18, 0),
-        remind: true,
-      ),
-    ]);
-    expect(
-      calls
-          .where((call) => call.method == 'createNotificationChannel')
-          .map((call) => (call.arguments as Map)['id']),
-      ['assignment_deadlines_v3', 'daily_summary_v3', 'personal_schedule_v3'],
-    );
-    expect(calls.where((call) => call.method == 'zonedSchedule'), hasLength(8));
+      await service.rescheduleSummary(
+        [],
+        PersonalWorkspace(summaryEnabled: true),
+        fixedNow,
+      );
+      await service.rescheduleManual([
+        ManualEntry(
+          id: 'manual-survives',
+          title: '个人提醒',
+          kind: 'todo',
+          at: fixedNow.add(const Duration(hours: 6)),
+          remind: true,
+        ),
+      ]);
+      expect(
+        calls
+            .where((call) => call.method == 'createNotificationChannel')
+            .map((call) => (call.arguments as Map)['id']),
+        ['assignment_deadlines_v3', 'daily_summary_v3', 'personal_schedule_v3'],
+      );
+      expect(
+        calls.where((call) => call.method == 'zonedSchedule'),
+        hasLength(8),
+      );
+    });
   });
   test(
     'channel query failure blocks replacement but preserves old reminders',
@@ -1630,49 +1642,52 @@ void main() {
             }
             return true;
           });
-      final s = LocalNotificationService();
+      final fixedNow = DateTime(2026, 11, 20, 12);
+      final s = LocalNotificationService(clock: () => fixedNow);
       await s.initialize();
       calls.clear();
-      await s.rescheduleSummary(
-        [],
-        PersonalWorkspace(summaryEnabled: true),
-        DateTime.now(),
-      );
-      final first = calls
-          .where((c) => c.method == 'zonedSchedule')
-          .map((c) => (c.arguments as Map)['id'])
-          .toList();
-      expect(first.length, 7);
-      calls.clear();
-      await s.rescheduleSummary(
-        [],
-        PersonalWorkspace(summaryEnabled: true),
-        DateTime.now(),
-      );
-      final second = calls
-          .where((c) => c.method == 'zonedSchedule')
-          .map((c) => (c.arguments as Map)['id'])
-          .toList();
-      expect(second, hasLength(7));
-      expect(second.toSet().intersection(first.toSet()), isEmpty);
-      expect(active.keys.toSet(), second.toSet());
-      expect(
-        calls
-            .where((c) => c.method == 'cancel')
+      await withClock(Clock.fixed(fixedNow), () async {
+        await s.rescheduleSummary(
+          [],
+          PersonalWorkspace(summaryEnabled: true),
+          fixedNow,
+        );
+        final first = calls
+            .where((c) => c.method == 'zonedSchedule')
             .map((c) => (c.arguments as Map)['id'])
-            .toSet(),
-        first.toSet(),
-      );
-      calls.clear();
-      await s.rescheduleSummary([], PersonalWorkspace(), null);
-      expect(
-        calls
-            .where((c) => c.method == 'cancel')
+            .toList();
+        expect(first.length, 7);
+        calls.clear();
+        await s.rescheduleSummary(
+          [],
+          PersonalWorkspace(summaryEnabled: true),
+          fixedNow,
+        );
+        final second = calls
+            .where((c) => c.method == 'zonedSchedule')
             .map((c) => (c.arguments as Map)['id'])
-            .toSet(),
-        second.toSet(),
-      );
-      expect(active, isEmpty);
+            .toList();
+        expect(second, hasLength(7));
+        expect(second.toSet().intersection(first.toSet()), isEmpty);
+        expect(active.keys.toSet(), second.toSet());
+        expect(
+          calls
+              .where((c) => c.method == 'cancel')
+              .map((c) => (c.arguments as Map)['id'])
+              .toSet(),
+          first.toSet(),
+        );
+        calls.clear();
+        await s.rescheduleSummary([], PersonalWorkspace(), null);
+        expect(
+          calls
+              .where((c) => c.method == 'cancel')
+              .map((c) => (c.arguments as Map)['id'])
+              .toSet(),
+          second.toSet(),
+        );
+        expect(active, isEmpty);
+      });
     },
   );
   test(
@@ -1796,9 +1811,9 @@ void main() {
                   return true;
               }
             });
-        final service = LocalNotificationService();
+        final now = DateTime(2026, 11, 20, 12);
+        final service = LocalNotificationService(clock: () => now);
         await service.initialize();
-        final now = DateTime.now();
         ManualEntry entry(
           String id, {
           DateTime? at,
@@ -1808,56 +1823,58 @@ void main() {
           id: id,
           title: id,
           kind: 'todo',
-          at: at ?? DateTime(2030, 11, 6, 18, 0),
+          at: at ?? now.add(const Duration(hours: 6)),
           done: done,
           remind: remind,
         );
         final stale = entry('stale');
         final valid = entry('valid');
-        await service.rescheduleManual([stale, valid]);
-        final staleId = active.entries
-            .singleWhere((item) => item.value['payload'] == 'p:stale')
-            .key;
-        final validId = active.entries
-            .singleWhere((item) => item.value['payload'] == 'p:valid')
-            .key;
-        calls.clear();
-        cancelled.clear();
-        failNewSchedules = true;
-        final current = switch (invalidation) {
-          'deleted' => [valid, entry('other')],
-          'completed' => [stale.completed(true), valid, entry('other')],
-          'reminder off' => [
-            entry('stale', remind: false),
-            valid,
-            entry('other'),
-          ],
-          _ => [
-            entry(
-              'stale',
-              at: now.add(const Duration(minutes: 15)),
-              remind: true,
-            ),
-            valid,
-            entry('other'),
-          ],
-        };
+        await withClock(Clock.fixed(now), () async {
+          await service.rescheduleManual([stale, valid]);
+          final staleId = active.entries
+              .singleWhere((item) => item.value['payload'] == 'p:stale')
+              .key;
+          final validId = active.entries
+              .singleWhere((item) => item.value['payload'] == 'p:valid')
+              .key;
+          calls.clear();
+          cancelled.clear();
+          failNewSchedules = true;
+          final current = switch (invalidation) {
+            'deleted' => [valid, entry('other')],
+            'completed' => [stale.completed(true), valid, entry('other')],
+            'reminder off' => [
+              entry('stale', remind: false),
+              valid,
+              entry('other'),
+            ],
+            _ => [
+              entry(
+                'stale',
+                at: now.add(const Duration(minutes: 15)),
+                remind: true,
+              ),
+              valid,
+              entry('other'),
+            ],
+          };
 
-        await expectLater(
-          service.rescheduleManual(current),
-          throwsA(isA<PlatformException>()),
-        );
+          await expectLater(
+            service.rescheduleManual(current),
+            throwsA(isA<PlatformException>()),
+          );
 
-        expect(cancelled, contains(staleId));
-        expect(cancelled, isNot(contains(validId)));
-        expect(
-          active.values.map((item) => item['payload']),
-          containsAll(<Object?>['p:valid']),
-        );
-        expect(
-          active.values.map((item) => item['payload']),
-          isNot(contains('p:stale')),
-        );
+          expect(cancelled, contains(staleId));
+          expect(cancelled, isNot(contains(validId)));
+          expect(
+            active.values.map((item) => item['payload']),
+            containsAll(<Object?>['p:valid']),
+          );
+          expect(
+            active.values.map((item) => item['payload']),
+            isNot(contains('p:stale')),
+          );
+        });
         expect(
           active.values.map((item) => item['payload']),
           isNot(contains('p:other')),
@@ -3280,15 +3297,19 @@ void main() {
             }
             return true;
           });
-      final service = LocalNotificationService();
+      final fixedNow = DateTime.utc(2026, 11, 20, 4);
+      final service = LocalNotificationService(clock: () => fixedNow);
       await expectLater(service.initialize(), throwsStateError);
       expect(await service.hasPendingScheduleRecovery(), isTrue);
       await expectLater(service.recoverPendingSchedules(), throwsStateError);
 
-      await service.rescheduleSummary(
-        [],
-        PersonalWorkspace(summaryEnabled: true),
-        DateTime.now(),
+      await withClock(
+        Clock.fixed(fixedNow),
+        () => service.rescheduleSummary(
+          [],
+          PersonalWorkspace(summaryEnabled: true),
+          fixedNow,
+        ),
       );
 
       expect(

@@ -12,6 +12,8 @@ import 'package:study_assistant_mobile/src/services/widget_snapshot_service.dart
 
 import '../support/test_assembler.dart';
 
+final _fixedNow = DateTime.utc(2026, 11, 20, 4);
+
 Assignment _work(
   String id, {
   required String course,
@@ -29,7 +31,7 @@ Assignment _work(
   deadlineTrusted: trusted,
   requirementsText: '',
   status: status,
-  lastSyncedAt: DateTime.now(),
+  lastSyncedAt: _fixedNow,
 );
 
 Assignment _exam(
@@ -54,7 +56,7 @@ Assignment _exam(
   deadlineAt: null,
   requirementsText: requirements,
   status: status,
-  lastSyncedAt: DateTime.now(),
+  lastSyncedAt: _fixedNow,
   exam: ExamInfo(
     examId: id,
     relatedExamId: related,
@@ -71,11 +73,16 @@ Assignment _exam(
 );
 
 class _ScreenStore extends TestJournalScope {
-  _ScreenStore({super.clock})
+  _ScreenStore({DateTime Function()? clock})
     : super.create(
         sessionStore: SecureSessionStore(),
-        notificationService: LocalNotificationService(),
-        widgetSnapshotService: WidgetSnapshotService(),
+        notificationService: LocalNotificationService(
+          clock: clock ?? (() => _fixedNow),
+        ),
+        widgetSnapshotService: WidgetSnapshotService(
+          clock: clock ?? (() => _fixedNow),
+        ),
+        clock: clock ?? (() => _fixedNow),
       ) {
     bindOverrides(
       home: _UnfinishedHomeView(controllers!.home, this),
@@ -122,7 +129,9 @@ Future<void> _pumpScreen(
         theme: StudyAssistantTheme.light,
         home: MediaQuery(
           data: MediaQueryData(textScaler: TextScaler.linear(scale)),
-          child: Scaffold(body: AssignmentListScreen(clock: clock)),
+          child: Scaffold(
+            body: AssignmentListScreen(clock: clock ?? (() => _fixedNow)),
+          ),
         ),
       ),
     ),
@@ -148,7 +157,7 @@ void main() {
     testWidgets('home hides submitted and ended but keeps unfinished union', (
       tester,
     ) async {
-      final now = DateTime.now();
+      final now = _fixedNow;
       final store = _ScreenStore()
         ..replaceAssignmentsForTest([
           _work(
@@ -244,7 +253,7 @@ void main() {
     testWidgets('course dropdown omits courses with only historical records', (
       tester,
     ) async {
-      final now = DateTime.now();
+      final now = _fixedNow;
       final store = _ScreenStore()
         ..replaceAssignmentsForTest([
           _work(
@@ -286,7 +295,7 @@ void main() {
             'submitted',
             course: '高等数学',
             title: '已提交作业',
-            due: DateTime.now().subtract(const Duration(days: 30)),
+            due: _fixedNow.subtract(const Duration(days: 30)),
             status: 'submitted',
           ),
         ]);
@@ -301,7 +310,7 @@ void main() {
     testWidgets('undated rows keep the rail and share one group heading', (
       tester,
     ) async {
-      final now = DateTime.now();
+      final now = _fixedNow;
       final store = _ScreenStore()
         ..replaceAssignmentsForTest([
           _work(
@@ -350,7 +359,8 @@ void main() {
         routes: [
           GoRoute(
             path: '/assignments',
-            builder: (context, state) => AssignmentListScreen(),
+            builder: (context, state) =>
+                AssignmentListScreen(clock: () => _fixedNow),
           ),
         ],
       );
@@ -374,7 +384,7 @@ void main() {
             'dated',
             course: '数学',
             title: '有日期作业',
-            due: DateTime.now().add(const Duration(days: 1)),
+            due: _fixedNow.add(const Duration(days: 1)),
           ),
           _exam('undated', title: '无时间考试', course: '安全教育'),
         ]);

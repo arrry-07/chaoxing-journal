@@ -15,7 +15,7 @@ Assignment sample(String id, {String status = 'pending'}) => Assignment(
   deadlineAt: DateTime(2030, 11, 6, 23, 59),
   requirementsText: '',
   status: status,
-  lastSyncedAt: DateTime.now(),
+  lastSyncedAt: DateTime.utc(2026, 11, 20, 4),
 );
 
 class Session extends SecureSessionStore {
@@ -200,19 +200,23 @@ LocalJournalAssembly makeAssembly(
   Session session, {
   Client? client,
   Notifications? notifications,
+  DateTime Function()? clock,
 }) => assembleLocalJournalControllers(
   sessionStore: session,
   notificationService: notifications ?? Notifications(),
   widgetSnapshotService: WidgetService(),
   chaoxingClient: client ?? Client(),
+  clock: clock,
 );
 
 JournalControllers makeControllers(
   Session session, {
   Client? client,
   Notifications? notifications,
+  DateTime Function()? clock,
 }) => makeAssembly(
   session,
   client: client,
   notifications: notifications,
+  clock: clock,
 ).controllers;

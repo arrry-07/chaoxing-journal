@@ -112,7 +112,7 @@ void main() {
     'pinned exam notice inherits to replacing formal exam and unpins cleanly',
     (tester) async {
       const account = 'student-a';
-      final now = DateTime.now();
+      final now = DateTime.utc(2026, 11, 20, 4);
       final notice = _examNotice(now: now);
       final formal = _formalExam(
         startAt: now.add(const Duration(days: 5)),
@@ -164,7 +164,7 @@ void main() {
           data: store,
           child: MaterialApp(
             theme: StudyAssistantTheme.light,
-            home: Scaffold(body: AssignmentListScreen()),
+            home: Scaffold(body: AssignmentListScreen(clock: () => now)),
           ),
         ),
       );
@@ -189,7 +189,7 @@ void main() {
     'legacy notice id pin migrates on restore and unpins without residue',
     () async {
       const account = 'student-legacy';
-      final now = DateTime.now();
+      final now = DateTime.utc(2026, 11, 20, 4);
       final notice = _examNotice(now: now);
       final formal = _formalExam(
         startAt: now.add(const Duration(days: 3)),
@@ -230,7 +230,7 @@ void main() {
     'unlinked exam notice never inherits and ended formal exam prunes pin',
     () async {
       const account = 'student-edge';
-      final now = DateTime.now();
+      final now = DateTime.utc(2026, 11, 20, 4);
       final unlinkedNotice = _examNotice(
         id: '899',
         relatedExamId: null,
@@ -294,7 +294,7 @@ void main() {
     () async {
       Future<void> verifyInterleave({required bool switchAccount}) async {
         TestStorageSeeder.empty();
-        final now = DateTime.now();
+        final now = DateTime.utc(2026, 11, 20, 4);
         final work = _work(
           '11',
           title: '账号A作业',
@@ -388,7 +388,7 @@ void main() {
     () async {
       Future<void> verifyProgress({required bool switchAccount}) async {
         TestStorageSeeder.empty();
-        final now = DateTime.now();
+        final now = DateTime.utc(2026, 11, 20, 4);
         final previewA1 = _work(
           '101',
           title: '账号A流式条目1',

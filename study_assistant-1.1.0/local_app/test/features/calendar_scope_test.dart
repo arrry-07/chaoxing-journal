@@ -89,6 +89,8 @@ JournalControllers _makeStore(_Session session) =>
       widgetSnapshotService: FakeWidgetSnapshotService(),
     );
 
+final _fixedNow = DateTime.utc(2026, 11, 20, 4);
+
 Assignment _assignment(
   String workId, {
   required String title,
@@ -108,7 +110,7 @@ Assignment _assignment(
   deadlineReadFailed: failed,
   requirementsText: '',
   status: status,
-  lastSyncedAt: DateTime.now(),
+  lastSyncedAt: _fixedNow,
 );
 
 class _CalendarRefreshStore extends TestJournalScope {
@@ -327,7 +329,7 @@ void main() {
   });
 
   test('recoveryScopeClassificationSeparatesNoDeadlineAndUntrustedDates', () {
-    final now = DateTime.now();
+    final now = _fixedNow;
     final untrusted = _assignment(
       'untrusted',
       title: 'untrusted',
@@ -626,7 +628,7 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     final store = _makeStore(_Session());
     addTearDown(store.dispose);
-    final now = DateTime.now();
+    final now = _fixedNow;
     store.replaceAssignmentsForTest([
       _assignment(
         'retained',
@@ -660,7 +662,9 @@ void main() {
     await tester.pumpWidget(
       JournalScope(
         data: store,
-        child: MaterialApp(home: Scaffold(body: CalendarScreen())),
+        child: MaterialApp(
+          home: Scaffold(body: CalendarScreen(clock: () => _fixedNow)),
+        ),
       ),
     );
     await tester.pumpAndSettle();
@@ -724,7 +728,7 @@ void main() {
       _assignment(
         'retained',
         title: '被首页筛选隐藏的待确认作业',
-        deadlineAt: DateTime.now().add(const Duration(days: 5)),
+        deadlineAt: _fixedNow.add(const Duration(days: 5)),
         failed: true,
       ),
     ]);
@@ -977,7 +981,7 @@ void main() {
       _assignment(
         'retained',
         title: '待确认作业',
-        deadlineAt: DateTime.now().add(const Duration(days: 2)),
+        deadlineAt: _fixedNow.add(const Duration(days: 2)),
         trusted: false,
       ),
     ]);
@@ -988,11 +992,13 @@ void main() {
       routes: [
         GoRoute(
           path: '/assignments',
-          builder: (_, __) => Scaffold(body: AssignmentListScreen()),
+          builder: (_, __) =>
+              Scaffold(body: AssignmentListScreen(clock: () => _fixedNow)),
         ),
         GoRoute(
           path: '/calendar',
-          builder: (_, __) => Scaffold(body: CalendarScreen()),
+          builder: (_, __) =>
+              Scaffold(body: CalendarScreen(clock: () => _fixedNow)),
         ),
       ],
     );
@@ -1145,7 +1151,9 @@ void main() {
         await tester.pumpWidget(
           JournalScope(
             data: store,
-            child: MaterialApp(home: Scaffold(body: CalendarScreen())),
+            child: MaterialApp(
+              home: Scaffold(body: CalendarScreen(clock: () => _fixedNow)),
+            ),
           ),
         );
         await tester.pumpAndSettle();
