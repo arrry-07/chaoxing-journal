@@ -477,21 +477,19 @@ void main() {
               t.widget<Scrollbar>(scrollbarFinder).thumbVisibility,
               isTrue,
             );
-            if (s.scale == 1.0) {
-              final notesHeadingTop = t.getRect(find.text('更新内容')).top;
-              final messageTop = t.getRect(find.text(s.message)).top;
-              final primaryTop = t
-                  .getRect(find.widgetWithText(FilledButton, '下载并安装'))
-                  .top;
-              expect(notesHeadingTop, lessThan(messageTop));
-              expect(messageTop, lessThan(primaryTop));
-              final notesScrollable = find.descendant(
-                of: scrollbarFinder,
-                matching: find.byType(Scrollable),
-              );
-              final state = t.state<ScrollableState>(notesScrollable);
-              expect(state.position.maxScrollExtent, greaterThan(0));
-            }
+            final notesHeadingTop = t.getRect(find.text('更新内容')).top;
+            final messageTop = t.getRect(find.text(s.message)).top;
+            final primaryTop = t
+                .getRect(find.widgetWithText(FilledButton, '下载并安装'))
+                .top;
+            expect(notesHeadingTop, lessThan(messageTop));
+            expect(messageTop, lessThan(primaryTop));
+            final notesScrollable = find.descendant(
+              of: scrollbarFinder,
+              matching: find.byType(Scrollable),
+            );
+            final state = t.state<ScrollableState>(notesScrollable);
+            expect(state.position.maxScrollExtent, greaterThan(0));
           } else if (s.phase == UpdatePhase.downloading) {
             expect(find.text('后台下载'), findsOneWidget);
             expect(find.text('取消下载'), findsOneWidget);
@@ -499,6 +497,22 @@ void main() {
           } else if (s.phase == UpdatePhase.failed) {
             expect(find.text('安装包校验失败'), findsOneWidget);
             expect(find.text('重新下载'), findsOneWidget);
+          }
+
+          if (captureDir != null) {
+            await t.runAsync(() async {
+              final image =
+                  await (boundary.currentContext!.findRenderObject()
+                          as RenderRepaintBoundary)
+                      .toImage(pixelRatio: 1);
+              final data = await image.toByteData(
+                format: ui.ImageByteFormat.png,
+              );
+              await File(
+                '${captureDir.path}/${themeName}_${s.name}.png',
+              ).writeAsBytes(data!.buffer.asUint8List());
+              image.dispose();
+            });
           }
 
           final primaryLabel = switch (s.phase) {
@@ -512,7 +526,7 @@ void main() {
           await t.pump();
           expect(primaryButton.hitTestable(), findsOneWidget);
 
-          if (captureDir != null) {
+          if (captureDir != null && s.scale > 1.0) {
             await t.runAsync(() async {
               final image =
                   await (boundary.currentContext!.findRenderObject()
@@ -522,7 +536,7 @@ void main() {
                 format: ui.ImageByteFormat.png,
               );
               await File(
-                '${captureDir.path}/${themeName}_${s.name}.png',
+                '${captureDir.path}/${themeName}_${s.name}_scrolled.png',
               ).writeAsBytes(data!.buffer.asUint8List());
               image.dispose();
             });
