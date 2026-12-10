@@ -15,7 +15,7 @@
 ## 开发阶段按影响选检查（本地快检）
 
 - **纯文档 / 静态文案**：核对最终 Diff、受影响链接与命令/边界一致性；应用文案核查实际显示场景与断言。
-- **局部业务改动**：在 `local_app` 按范围格式与分析，运行 `flutter test --no-pub --timeout 30s test/<相关用例>.dart`（中文路径下用 `dart analyze <目标>`，勿裸跑 `flutter analyze`）。需统一编排、Python 脚本测试或进程树超时时，跑 `python scripts/verify_local_gate.py --tests <相关测试>`（含格式、静态分析、安全、文档新鲜度与自动发现的 `scripts/test_*.py`；默认单测 30s、外层定向 300s / 全量 900s，Windows 全量默认 `--concurrency 2`，全步 UTF-8）。
+- **局部业务改动**：在 `local_app` 按范围格式与分析，运行 `flutter test --no-pub --timeout 30s test/<相关用例>.dart`（主仓现已位于英文路径 `D:\codex\chaoxing-journal`；若克隆在含中文路径下用 `dart analyze <目标>`，勿裸跑 `flutter analyze`）。需统一编排、Python 脚本测试或进程树超时时，跑 `python scripts/verify_local_gate.py --tests <相关测试>`（含格式、静态分析、安全、文档新鲜度与自动发现的 `scripts/test_*.py`；默认单测 30s、外层定向 300s / 全量 900s，Windows 全量默认 `--concurrency 2`，全步 UTF-8）。
 - **共享契约与集成前重跑全量**：触及主题、全局路由、公共组件、共享 Store、更新或提醒策略，或影响范围未明时，Stage 1 收口前须对最终源码重跑全量 UTC 门禁。日常集成 PR 与正式冻结 PR 前同样核对各自最终输入的全量 UTC 结果（有效证据可复用，正式冻结加 `--release`）。三时区套件与完整 Android 矩阵由 PR、`main` 与 Tag CI 承接。
 
 <a id="pwsh-utc-gate"></a>
@@ -95,7 +95,7 @@ python scripts/verify_local_gate.py --mode full --release
   - **Stage 1（开发、验收与日常集成）**：日常停在已验证的 `dev`。「做到发布前」须对最终输入核对[本地 UTC 全量门禁](#pwsh-utc-gate)（有效证据可复用），再创建/续用 `dev → main` PR 并跟进 CI 与审查。GitHub [规则集](https://github.com/arrry-07/chaoxing-journal/rules/28336562)对 `main` 强制 PR + `Analyze, test and build Android` 零绕过：**严禁对 `main` PR 使用 `[skip ci]`，发版收口文档亦严禁直推 `main`**。获合并授权并验绿 `main` CI 后，冻结与发布归 Stage 2。
   - **Stage 2（正式发布，须维护者明确指令）**：业务源码与测试严格只读，发现缺陷即退回 `dev` 修复重审。
     1. **预检与单次冻结 PR**：一次性核对远端 Tag/Release/设备构建号、`GITEE_TOKEN` 可达（绝不回显）与官网备用同步授权；当 `origin/main` 已是已审 `dev` 祖先时，直接在 `dev` 补 `CHANGELOG.md` 并跑 `python scripts/freeze_release.py --apply --mode formal --version <X.Y.Z+build>`（写入 `# formal-release:` 标记；后续 `--mode dev` 自动移除），只开一轮冻结 PR（对比 `<已审dev_SHA>..HEAD` 仅改版本与发布文档可复用原审查）并过[正式冻结 UTC 门禁](#pwsh-utc-gate)。Hotfix 从最新正式 Tag 起步并回流 `main` 与 `dev`。
-    2. **隔离双端与设备锁**：双端同步与断网（飞行模式/关 WLAN）固定用成对隔离 AVD（`cx-journal-iso35` + `cx-journal-fb015-peer35`），单端破坏性测试用单台隔离 AVD，**严禁对依赖 TCP 桥接的 MuMu 断网**。在 `main` CI 期间可预开保数据设备检查锁与华为锁屏，打双 ABI 正式包并完成保数据覆盖验收后，对保数据设备调 `device_close(shutdown=false)` 释放锁（临时隔离 AVD 用 `shutdown=true`）。
+    2. **隔离双端与设备会话**：双端同步与断网（飞行模式/关 WLAN）固定用成对隔离 AVD（`cx-journal-iso35` + `cx-journal-fb015-peer35`），单端破坏性测试用单台隔离 AVD，**严禁对依赖 TCP 桥接的 MuMu 断网**。在 `main` CI 期间可预检保数据设备连接与华为锁屏，打双 ABI 正式包并完成保数据覆盖验收后，对保数据设备执行 `orca emulator kill` 释放设备辅助进程（临时隔离 AVD 用 `orca emulator shutdown`）。
     3. **Tag 并发与 Gitee 索引+本机默认镜像**：推不可变 Tag 触发严格 Tag CI（元数据与解引用必跑；仅同一 `main` push `run_id`/`run_attempt` 全量绿灯时复用重型矩阵），同时可建 Draft Release 传资产并验证认证回下载。Tag CI 全绿后方可公开并设 `latest`，随后验证 GitHub 匿名下载。`release: published` 自动触发 Gitee Step A（`--mode index --promote-stable`）秒级推进双清单到 GitHub 保底地址；随后默认在本机运行 `--mode latest --local-apk <已验正式包> --upload-missing --promote-stable` 上传镜像并切换国内主链（或按需网页补传 + `workflow_dispatch(mode=latest, promote_stable=true)`）。回读两份清单的版本、Gitee 主链、GitHub 备用链，并匿名完整下载镜像核对字节数和 SHA-256。`SITE_DISPATCH_TOKEN` 跳过时按授权触发官网备用工作流并回读 `release.json`。
 - **发布后自动复盘（长期授权，无需提醒）**：每次正式发布并核验完自动在 `docs/reviews/` 产出 `YYYY-MM-DD-vX.Y.Z-发布复盘与防再犯清单.md`（从状态页与发布手册链接），仅将可复用门禁写回 `release-runbook.md`（范例见 `Lessons from v2.1.0`），随收口文档走正常 `dev → main` PR，并在最终回复逐项列出复盘改动供维护者否决；用户偏好、授权边界与模型路由未经明确要求绝不修改。收口归档按[发布收口与归档](../README.md#发布收口与归档)执行。
 

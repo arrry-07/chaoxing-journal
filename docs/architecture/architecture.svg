@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <svg viewBox="0 0 1965 1250" role="img" lang="zh-CN" aria-labelledby="archify-diagram-title archify-diagram-description" data-preset="classic" data-quality-profile="showcase" data-node-ui="" data-reader-fit="intrinsic-height" data-reader-min-text="7.5" data-reader-primary-text="14" xmlns="http://www.w3.org/2000/svg" width="1965" height="1250" data-theme="light" data-archify-bake="static">
         <title id="archify-diagram-title">学习通课业手记 · 系统架构与模块边界</title>
-        <desc id="archify-diagram-description">Route A P0-P5 终态 · 2026-12-08</desc>
+        <desc id="archify-diagram-description">v2.7.0+178 终态（Route A 治理 + 多账号异常恢复重设计）· 2026-12-10</desc>
         <style><![CDATA[
 /*
 JetBrains Mono variable WOFF2 subsets from Google Fonts service revision v24.
@@ -407,8 +407,8 @@ svg[data-node-ui][data-preset="editorial"] :is([data-graph-role="structural-fram
           <path data-edge-from="pure_packages" data-edge-to="chaoxing_remote" data-edge-label="HTTPS 采集" data-edge-key="8" data-edge-id="packages_to_remote" data-composition-points="1894.8000000000002,758;1910.8000000000002,758;1910.8000000000002,1156;1885.3000000000002,1156" data-composition-crossover="halo" data-composition-independent="true" d="M 1894.8000000000002 758 L 1902.8000000000002 758 Q 1910.8000000000002 758 1910.8000000000002 766 L 1910.8000000000002 1148 Q 1910.8000000000002 1156 1902.8000000000002 1156 L 1885.3000000000002 1156" class="a-emphasis" data-animate="edge" style="--step:8" stroke-width="1.8" marker-end="url(#arrowhead-emphasis)"/>
         </g>
         <g data-graph-role="automatic-crossover" style="--step:9">
-          <path data-graph-role="automatic-crossover-underlay" d="M 1449.2 606 L 1449.2 681 Q 1449.2 689 1457.2 689 L 1624.3000000000002 689 Q 1632.3000000000002 689 1632.3000000000002 697 L 1632.3000000000002 882.95 Q 1632.3000000000002 890.95 1640.3000000000002 890.95 L 1656.3000000000002 890.95" fill="none" stroke="#ffffff" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
-          <path data-edge-from="domain_controllers" data-edge-to="local_storage" data-edge-label="仓储读写" data-edge-key="9" data-edge-id="domain_to_local" data-composition-points="1449.2,606;1449.2,689;1632.3000000000002,689;1632.3000000000002,890.95;1656.3000000000002,890.95" data-composition-crossover="halo" data-composition-independent="true" d="M 1449.2 606 L 1449.2 681 Q 1449.2 689 1457.2 689 L 1624.3000000000002 689 Q 1632.3000000000002 689 1632.3000000000002 697 L 1632.3000000000002 882.95 Q 1632.3000000000002 890.95 1640.3000000000002 890.95 L 1656.3000000000002 890.95" class="a-default" data-animate="edge" style="--step:9" stroke-width="1.5" marker-end="url(#arrowhead)"/>
+          <path data-graph-role="automatic-crossover-underlay" d="M 1449.2 606 L 1449.2 681 Q 1449.2 689 1457.2 689 L 1610.8000000000002 689 Q 1618.8000000000002 689 1618.8000000000002 697 L 1618.8000000000002 882.95 Q 1618.8000000000002 890.95 1626.8000000000002 890.95 L 1642.8000000000002 890.95" fill="none" stroke="#ffffff" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
+          <path data-edge-from="domain_controllers" data-edge-to="local_storage" data-edge-label="仓储读写" data-edge-key="9" data-edge-id="domain_to_local" data-composition-points="1449.2,606;1449.2,689;1618.8000000000002,689;1618.8000000000002,890.95;1642.8000000000002,890.95" data-composition-crossover="halo" data-composition-independent="true" d="M 1449.2 606 L 1449.2 681 Q 1449.2 689 1457.2 689 L 1610.8000000000002 689 Q 1618.8000000000002 689 1618.8000000000002 697 L 1618.8000000000002 882.95 Q 1618.8000000000002 890.95 1626.8000000000002 890.95 L 1642.8000000000002 890.95" class="a-default" data-animate="edge" style="--step:9" stroke-width="1.5" marker-end="url(#arrowhead)"/>
         </g>
         <g data-graph-role="automatic-crossover" style="--step:10">
           <path data-graph-role="automatic-crossover-underlay" d="M 1356.7 584.6666666666666 L 944 584.6666666666666 Q 936 584.6666666666666 936 592.6666666666666 L 936 1090" fill="none" stroke="#ffffff" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
@@ -439,8 +439,8 @@ svg[data-node-ui][data-preset="editorial"] :is([data-graph-role="structural-fram
           <path data-edge-from="domain_controllers" data-edge-to="reminder_sqlite_widget" data-edge-label="刷小组件" data-edge-key="16" data-edge-id="domain_to_widget" data-composition-points="1356.7,562.6666666666666;194.5,562.6666666666666;194.5,1090" data-composition-crossover="halo" data-composition-independent="true" d="M 1356.7 562.6666666666666 L 202.5 562.6666666666666 Q 194.5 562.6666666666666 194.5 570.6666666666666 L 194.5 1090" class="a-dashed" data-animate="edge" style="--step:12" stroke-width="1.5" marker-end="url(#arrowhead-dashed)"/>
         </g>
         <g data-graph-role="automatic-crossover" style="--step:17">
-          <path data-graph-role="automatic-crossover-underlay" d="M 1656.3000000000002 926 L 1593 926 Q 1585 926 1585 934 L 1585 1100" fill="none" stroke="#ffffff" stroke-width="5.8" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
-          <path data-edge-from="local_storage" data-edge-to="release_channels" data-edge-label="加密 RPC" data-edge-key="17" data-edge-id="cloud_sync_to_backend" data-composition-points="1656.3000000000002,926;1585,926;1585,1100" data-composition-crossover="halo" data-composition-independent="true" d="M 1656.3000000000002 926 L 1593 926 Q 1585 926 1585 934 L 1585 1100" class="a-emphasis" data-animate="edge" style="--step:12" stroke-width="1.8" marker-end="url(#arrowhead-emphasis)"/>
+          <path data-graph-role="automatic-crossover-underlay" d="M 1642.8000000000002 926 L 1593 926 Q 1585 926 1585 934 L 1585 1100" fill="none" stroke="#ffffff" stroke-width="5.8" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
+          <path data-edge-from="local_storage" data-edge-to="release_channels" data-edge-label="加密 RPC" data-edge-key="17" data-edge-id="cloud_sync_to_backend" data-composition-points="1642.8000000000002,926;1585,926;1585,1100" data-composition-crossover="halo" data-composition-independent="true" d="M 1642.8000000000002 926 L 1593 926 Q 1585 926 1585 934 L 1585 1100" class="a-emphasis" data-animate="edge" style="--step:12" stroke-width="1.8" marker-end="url(#arrowhead-emphasis)"/>
         </g>
 
         <!-- Components -->
@@ -542,17 +542,17 @@ svg[data-node-ui][data-preset="editorial"] :is([data-graph-role="structural-fram
         <text data-detail="fine" x="1767.8000000000002" y="766" class="t-backend" font-size="7" text-anchor="middle">pub workspace 单锁文件</text>
         </g>
 
-        <g id="node-local_storage" data-node-id="local_storage" data-node-label="领域仓储与键注册表" tabindex="0" role="button" aria-label="聚焦领域仓储与键注册表，lib/src/local/ (9 文件) · Keystore, Flutter 应用与四纯 Dart 包 (Dart Workspace)" aria-pressed="false" data-node-kind="database" data-node-sublabel="lib/src/local/ (9 文件) · Keystore" data-node-tag="SharedPrefs + 契约套件" data-node-context="Flutter 应用与四纯 Dart 包 (Dart Workspace)">
-          <title>领域仓储与键注册表 · lib/src/local/ (9 文件) · Keystore · Flutter 应用与四纯 Dart 包 (Dart Workspace) · SharedPrefs + 契约套件</title>
-          <rect x="1656.3000000000002" y="870" width="223" height="72" rx="8" class="c-mask"/>
-          <rect x="1656.3000000000002" y="870" width="223" height="72" rx="8" class="c-database" data-animate="node" style="--step:10" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="database" class="semantic-sigil s-database" transform="translate(1662.3000000000002 876) scale(0.6875)">
+        <g id="node-local_storage" data-node-id="local_storage" data-node-label="领域仓储、切号恢复与键注册表" tabindex="0" role="button" aria-label="聚焦领域仓储、切号恢复与键注册表，local/ (9 SP + 恢复状态机) · Keystore, Flutter 应用与四纯 Dart 包 (Dart Workspace)" aria-pressed="false" data-node-kind="database" data-node-sublabel="local/ (9 SP + 恢复状态机) · Keystore" data-node-tag="W0-W9 围栏 + 契约套件" data-node-context="Flutter 应用与四纯 Dart 包 (Dart Workspace)">
+          <title>领域仓储、切号恢复与键注册表 · local/ (9 SP + 恢复状态机) · Keystore · Flutter 应用与四纯 Dart 包 (Dart Workspace) · W0-W9 围栏 + 契约套件</title>
+          <rect x="1642.8000000000002" y="870" width="250" height="72" rx="8" class="c-mask"/>
+          <rect x="1642.8000000000002" y="870" width="250" height="72" rx="8" class="c-database" data-animate="node" style="--step:10" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="database" class="semantic-sigil s-database" transform="translate(1648.8000000000002 876) scale(0.6875)">
             <ellipse cx="8" cy="4" rx="5" ry="2"/>
             <path d="M3 4v8c0 1.1 2.2 2 5 2s5-.9 5-2V4M3 8c0 1.1 2.2 2 5 2s5-.9 5-2"/>
           </g>
-          <text data-node-label="" data-detail-anchor="" x="1767.8000000000002" y="904" class="t-primary" font-size="14" font-weight="600" text-anchor="middle">领域仓储与键注册表</text>
-        <text data-detail="context" x="1767.8000000000002" y="920" class="t-muted" font-size="10.5" text-anchor="middle">lib/src/local/ (9 文件) · Keystore</text>
-        <text data-detail="fine" x="1767.8000000000002" y="934" class="t-database" font-size="7" text-anchor="middle">SharedPrefs + 契约套件</text>
+          <text data-node-label="" data-detail-anchor="" x="1767.8000000000002" y="904" class="t-primary" font-size="12" font-weight="600" text-anchor="middle">领域仓储、切号恢复与键注册表</text>
+        <text data-detail="context" x="1767.8000000000002" y="920" class="t-muted" font-size="10.5" text-anchor="middle">local/ (9 SP + 恢复状态机) · Keystore</text>
+        <text data-detail="fine" x="1767.8000000000002" y="934" class="t-database" font-size="7" text-anchor="middle">W0-W9 围栏 + 契约套件</text>
         </g>
 
         <g id="node-update_backup" data-node-id="update_backup" data-node-label="应用更新与加密备份" tabindex="0" role="button" aria-label="聚焦应用更新与加密备份，AppUpdateController · Backup, Flutter 应用与四纯 Dart 包 (Dart Workspace)" aria-pressed="false" data-node-kind="backend" data-node-sublabel="AppUpdateController · Backup" data-node-tag="双源清单 + 口令备份" data-node-context="Flutter 应用与四纯 Dart 包 (Dart Workspace)">
@@ -671,8 +671,8 @@ svg[data-node-ui][data-preset="editorial"] :is([data-graph-role="structural-fram
           <text x="1875.8000000000002" y="860.5" class="t-edge-emphasis" font-size="9.3" font-weight="500" text-anchor="middle">HTTPS 采集</text>
         </g>
         <g data-detail="context" data-edge-from="domain_controllers" data-edge-to="local_storage" data-edge-label="仓储读写" data-edge-key="9" data-edge-id="domain_to_local">
-          <rect x="1516.55" y="669" width="48.4" height="14" rx="3" class="c-mask"/>
-          <text x="1540.75" y="679" class="t-edge-default" font-size="10" font-weight="500" text-anchor="middle">仓储读写</text>
+          <rect x="1509.8" y="669" width="48.4" height="14" rx="3" class="c-mask"/>
+          <text x="1534" y="679" class="t-edge-default" font-size="10" font-weight="500" text-anchor="middle">仓储读写</text>
         </g>
         <g data-detail="context" data-edge-from="domain_controllers" data-edge-to="native_host" data-edge-label="Pigeon 桥" data-edge-key="10" data-edge-id="domain_to_host">
           <rect x="1119.75" y="594.6666666666666" width="53.199999999999996" height="14" rx="3" class="c-mask"/>

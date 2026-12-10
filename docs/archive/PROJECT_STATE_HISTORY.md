@@ -6,6 +6,13 @@
 
 ---
 
+## 2026-12-10 · 阶段迭代彻底收尾滚动归档
+
+### 2026-12-08 · Route A 治理迭代阶段 P3 状态层去上帝类（已随 2.6.0+177 正式发布）
+
+- 已完成改动。按 `C3.1`–`C3.5` 抽离 `SessionController`、`SyncController`、`ReminderController`、`PersonalController`、`DisplayPreferencesController`、`CloudSyncController`、`CampusController` 与 `AppUpdateController`，建立 `JournalScope` 8 组窄只读/动作接口并物理删除 `assignment_store.dart` 及 5 个 `part`，加严 `features/ -> domain/` 与 Tarjan SCC==1 无环守卫，26 张页面金样树哈希 `8c6988d6` 零变化。
+- 当前提交与状态。终审基点 `a2c5b34b` 经 `codex/gpt-6.2-astra (xhigh)` 跨厂商复审 `PASS`，C3 原签双 ABI 自测包（SHA-256 `c4aa0ab5…`）完成三端保数据覆装与直升实测，已随 `2.6.0+177` 正式发布。[P3 交接单](handoffs/2026-12-08-v2.5.1-P3状态层重构收口与续接交接单.md)
+
 ## 2026-12-09 · 2.7.0 发布后滚动归档
 
 - **2.5.0+176（2026-12-08）**。冻结 PR #106 合入 `8988fdef`，交付拆分构建与 CI、测试装配整理、共用基础组件与 P2 第一部分存储接口及契约测试。[验收与发布记录](reviews/2026-12-08-v2.5.0-工程治理正式发布验收记录.md) · [发布复盘](reviews/2026-12-08-v2.5.0-发布复盘与防再犯清单.md) · [GitHub Release](https://github.com/arrry-07/chaoxing-journal/releases/tag/v2.5.0)

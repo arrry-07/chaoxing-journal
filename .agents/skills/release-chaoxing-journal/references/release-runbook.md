@@ -24,7 +24,7 @@ repository files and scripts before copying a command or version.
   availability (never echo secrets) and website backup workflow authorization,
   check whether `origin/main` is already an ancestor of reviewed `dev` (if so,
   freeze directly into a single `dev -> main` PR rather than two back-to-back PRs),
-  and verify T3 devices are free.
+  and verify target Orca devices are ready.
 
 ## 2. Freeze the candidate
 
@@ -85,19 +85,19 @@ not reuse old `build/` output.
 
 <a id="device-roles"></a>
 
-### Device roles (verified 2026-12-02)
+### Device roles (verified 2026-12-02; Orca CLI updated 2026-12-10)
 
-T3 `device_list` labels (`physical`, model name) and adb serials are discovery
+`orca emulator devices` labels (`physical`, model name) and adb serials are discovery
 hints, not identity. Confirm the role before every install.
 
 | Role | Confirm by | Use for | Never |
 | --- | --- | --- | --- |
-| MuMu `学习通` instance (primary acceptance) | MuMu Manager instance named `学习通`; installed app `firstInstallTime` = `2026-11-04 19:05:10`. On 2026-12-02 it showed as `emulator-5558` (T3 mislabeled it `physical` / `Samsung SM-S9280`) and also via `adb connect 127.0.0.1:16448`; both serials are the same instance. | Daily previews, Stage 1/2 original-signature data-preserving acceptance, screenshots, the single concentrated live-account refresh. | Uninstall, clear data, instrumentation, `--allow-wipe-physical`. |
+| MuMu `学习通` instance (primary acceptance) | MuMu Manager instance named `学习通` (`D:/mumu/nx_main/MuMuManager.exe info -v all`, index=2); installed app `firstInstallTime` = `2026-11-04 19:05:10`, adb `127.0.0.1:16448`. (Historical serials such as `emulator-5558` or misreported `physical` labels may point to the same instance.) | Daily previews, Stage 1/2 original-signature data-preserving acceptance, screenshots, the single concentrated live-account refresh. | Uninstall, clear data, instrumentation, `--allow-wipe-physical`. |
 | Huawei CDY-AN00 (physical) | adb serial `MKB4C20605047402`, Android 10; installed app `firstInstallTime` = `2026-11-11 22:53:16`. | Maintainer standing authorization (2026-12-02): use proactively when connected, without asking each time, for data-preserving `install -r` acceptance, OEM notification/background/permission behavior, and real-device visual checks. | Same as MuMu; repeated live-account refreshes (`9010`). |
-| Isolated emulators `cx-journal-iso35` + `cx-journal-fb015-peer35` | Paired Android 35 AVD names in T3 `device_list` (host-pipe controlled, not booted by default). | Dual-device sync and ALL dual-device offline / airplane-mode / Wi-Fi-off scenarios use the paired AVDs; single-device instrumentation, destructive resets, or fresh-install/migration paths may use a single isolated AVD (such as `cx-journal-iso35`). Never disconnect network on MuMu TCP instances. | Data that must persist. |
+| Isolated emulators `cx-journal-iso35` + `cx-journal-fb015-peer35` | Paired Android 35 AVD names in `orca emulator devices` / Android SDK AVD list (host-pipe controlled, not booted by default). | Dual-device sync and ALL dual-device offline / airplane-mode / Wi-Fi-off scenarios use the paired AVDs; single-device instrumentation, destructive resets, or fresh-install/migration paths may use a single isolated AVD (such as `cx-journal-iso35`). Never disconnect network on MuMu TCP instances. | Data that must persist. |
 
-1. Run `device_list` and `adb devices -l`. Do not select a device by a
-   historical serial or by T3's `physical`/model label.
+1. Run `orca emulator devices --json` and `adb devices -l`. Do not select a device by a
+   historical serial or by an emulator/physical display label.
 2. Read `dumpsys package com.example.studyassistant.journal` on the candidate.
    Proceed only when `firstInstallTime` (and the serial, for Huawei) matches the
    table; when MuMu serials are ambiguous, check
@@ -113,18 +113,19 @@ hints, not identity. Confirm the role before every install.
 
 - Before install, record `dumpsys package` `versionCode`, `versionName`,
   `firstInstallTime`, and `lastUpdateTime`.
-- Pre-claim devices via `device_list` / `device_open` while final `main` CI is
-  running (and prompt screen unlock if Huawei is locked) so session locks are
-  resolved before the APK build finishes.
+- Pre-check devices via `orca emulator devices --json` / `orca emulator attach` while final `main` CI is
+  running (and prompt screen unlock if Huawei is locked) so device readiness is
+  confirmed before the APK build finishes.
 - Install with `adb install -r`; never uninstall or clear app data.
 - Verify preserved `firstInstallTime`, login state, course/assignment data,
   MainActivity launch, changed behavior, and the relevant failure path.
 - Pull or inspect the installed `base.apk` and compare its SHA-256 with the
   tested artifact.
-- Capture only the screenshots needed to prove untestable or visual behavior.
-- Release T3 device session locks immediately once acceptance finishes or before
-  switching threads: call `device_close(shutdown=false)` on data-preserving MuMu
-  and Huawei devices, and `device_close(shutdown=true)` on temporary isolated AVDs.
+- Capture only the screenshots needed to prove untestable or visual behavior
+  (`adb -s <serial> exec-out screencap -p > <out.png>`).
+- Release Orca device helper processes immediately once acceptance finishes or before
+  switching threads: run `orca emulator kill` on data-preserving MuMu
+  and Huawei devices (then gracefully stop MuMu via `MuMuManager.exe control -v <index> shutdown` when finished), and `orca emulator shutdown` on temporary isolated AVDs.
 - MuMu alone satisfies ordinary acceptance. When the Huawei device is
   connected, prefer adding it for login/Cookie, notification, background,
   Kotlin/Manifest, or layout changes; it is stronger evidence. Disclose a
@@ -298,13 +299,12 @@ See the [release retrospective](../../../../docs/archive/reviews/2026-12-03-v1.9
 
 See the [release retrospective](../../../../docs/archive/reviews/2026-12-03-v1.98.0-发布复盘与防再犯清单.md).
 
-- Test the T3 device claim while final-main CI runs, and always call
-  `device_close(shutdown=false)` on data-preserving MuMu and Huawei devices
-  after verification (`shutdown=true` on isolated AVDs) so locks never leak
-  across turns or threads. When a prior session holds the device after the
-  documented wait, obtain authorization to close that specific session. Match
-  its device, close it without shutdown, and open the app through the new bound
-  command before the data-preserving install.
+- Check device readiness via `orca emulator devices --json` / `orca emulator attach`
+  while final-main CI runs (historical T3 `device_close` workflow migrated to Orca
+  CLI on 2026-12-10), and always run `orca emulator kill` on data-preserving MuMu
+  and Huawei devices after verification (`orca emulator shutdown` on isolated AVDs)
+  so helper processes never linger across turns or threads. Confirm each target by
+  `firstInstallTime` (and serial for Huawei) before any data-preserving install.
 - Use the paired Android SDK AVDs (`cx-journal-iso35` + `cx-journal-fb015-peer35`)
   for all dual-device offline / airplane-mode / Wi-Fi-off scenarios; never cut
   network on MuMu TCP instances.
