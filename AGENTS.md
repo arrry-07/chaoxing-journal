@@ -18,7 +18,7 @@
 - **快检与契约守卫**：风险分档读全局 `staged-release-gate`，项目验证与「做到发布前」终点见 [VALIDATION.md](docs/ai-workflow/VALIDATION.md#local-checks)；Android/Kotlin 改动跑 `python scripts/run_android_tests.py --local-fast`；按功能模块就地维护契约测试（架构与 UI 静态红线由 `architecture_guard_test.dart`、`ui_design_system_guard_test.dart` 机检）。
 - **课业红线（FB-005）**：修改课业、时间信任或首页筛选前，读[学习通参考实现](docs/guides/开发与贡献.md#学习通参考实现)与[首页课业排序长期约束](docs/guides/开发与贡献.md#首页课业排序长期约束)；确认逾期在双向时间排序始终置底，保留 `FB-005` 回归。
 - **依赖与飞书反馈**：第三方依赖先查 `pubspec.lock` 再查 Context7，仓内逻辑直读源码。查飞书反馈优先用[只读脚本](scripts/read_feedback_reports.py)与接口回执，仅验收飞书客户端显示或交互时才看界面。
-- **UI 与设备红线**：无明确 UI 任务时不做无关视觉改动（无关问题只记录）；有视觉改动在首个可运行代表页做 [MuMu 保数据预览](docs/guides/开发与贡献.md#mumu-自测包)。双端断网固定用成对隔离 AVD（`cx-journal-iso35` + `cx-journal-fb015-peer35`），单端破坏性测试用单台隔离 AVD，**严禁对 MuMu 断网**；验完或换窗前主动 `device_close(shutdown=false)` 释放锁。
+- **UI 与设备红线**：无明确 UI 任务时不做无关视觉改动（无关问题只记录）；有视觉改动在首个可运行代表页做 [MuMu 保数据预览](docs/guides/开发与贡献.md#mumu-自测包)。双端断网固定用成对隔离 AVD（`cx-journal-iso35` + `cx-journal-fb015-peer35`），单端破坏性测试用单台隔离 AVD，**严禁对 MuMu 断网**；验完或换窗前主动 `orca emulator kill` 释放保数据设备辅助进程（隔离 AVD 用 `orca emulator shutdown`）。
 - **发布、分发与协作**：版本号分级、原签名与两阶段发版见 [VALIDATION.md](docs/ai-workflow/VALIDATION.md#版本号与迭代分级规则)；每个正式包必发 GitHub，公开后自动触发 Gitee Step A 索引推送，APK 镜像默认本机 `--local-apk` 上传切换主链（细则见[分发指南](docs/guides/更新渠道与国内分发.md)，禁写 Gitee 须在公开前解冲突）。并行任务先划归属，独立审查按[协作与发布审读](docs/ai-workflow/VALIDATION.md#协作与发布审读)核对只读可达性。
 
 ## 事实源与归档
