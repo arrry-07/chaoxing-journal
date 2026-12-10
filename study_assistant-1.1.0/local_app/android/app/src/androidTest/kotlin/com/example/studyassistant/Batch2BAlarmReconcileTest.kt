@@ -112,7 +112,7 @@ class Batch2BAlarmReconcileTest {
             newAssignmentEnabled = true,
             showDetails = false,
         )
-        val now = System.currentTimeMillis()
+        val now = Instant.parse("2030-11-20T04:00:00Z").toEpochMilli()
         database.applyPlan(
             accountHash = accountHash,
             sessionEpoch = epoch,
@@ -165,8 +165,7 @@ class Batch2BAlarmReconcileTest {
         val database = ReminderDatabase.get(context)
         val accountHash = "instrumentation-tz-${System.nanoTime()}"
         val shanghai = ZoneId.of("Asia/Shanghai")
-        val now = ZonedDateTime.now(shanghai).plusDays(1)
-            .withHour(20).withMinute(0).withSecond(0).withNano(0)
+        val now = ZonedDateTime.of(2030, 11, 20, 20, 0, 0, 0, shanghai)
         val deadline = now.plusHours(13).toInstant().toEpochMilli()
         val assignmentId = "cx:work:tz:1"
         val eventId = "$accountHash|$assignmentId|deadline:$deadline|180"

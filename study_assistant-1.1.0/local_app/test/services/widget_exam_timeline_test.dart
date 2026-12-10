@@ -15,7 +15,7 @@ void main() {
   test(
     'widget week range projects before filtering and snapshot uses opening time',
     () async {
-      final now = DateTime.now();
+      final now = DateTime.utc(2026, 11, 20, 4);
       final start = now.add(const Duration(days: 1));
       Assignment record(String id, {bool notice = false}) => Assignment(
         id: notice ? 'cx:examNotice:inbox:$id' : 'cx:exam:1:2:$id',
@@ -44,7 +44,7 @@ void main() {
       expect(filtered, hasLength(1));
       expect(filtered.single.id, rows.first.id);
       expect(filtered.single.timelineAt!.toUtc(), start.toUtc());
-      final service = Capture();
+      final service = Capture(clock: () => now);
       await service.saveAssignments(filtered);
       expect(service.items, hasLength(1));
       expect(service.items.single.deadlineAt!.toUtc(), start.toUtc());
@@ -62,7 +62,7 @@ void main() {
   test(
     'widget uses exam opening time, deduplicates and excludes ended',
     () async {
-      final now = DateTime.now();
+      final now = DateTime.utc(2026, 11, 20, 4);
       Assignment record(
         String id, {
         bool notice = false,
@@ -87,7 +87,7 @@ void main() {
           startTrusted: true,
         ),
       );
-      final service = Capture();
+      final service = Capture(clock: () => now);
       final a = record('3');
       await service.saveAssignments([
         a,

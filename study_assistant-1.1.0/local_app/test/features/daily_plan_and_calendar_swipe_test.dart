@@ -150,7 +150,7 @@ void main() {
     testWidgets(
       'DailyPlanScreen aggregates cloud-submitted and local completion without reverse mutation or candidate leakage',
       (tester) async {
-        final now = DateTime.now();
+        final now = DateTime.utc(2026, 11, 20, 4);
         final today = PersonalWorkspace.dayKey(now);
         final due = now.add(const Duration(days: 1));
         final cloudDone = _work(
@@ -207,7 +207,7 @@ void main() {
             data: store,
             child: MaterialApp(
               theme: StudyAssistantTheme.light,
-              home: DailyPlanScreen(),
+              home: DailyPlanScreen(clock: () => now),
             ),
           ),
         );
@@ -282,7 +282,7 @@ void main() {
       'HomeTodayPlanBanner counts cloud and local completion and invalidates projection cache on toggle',
       (tester) async {
         clearHomeProjectionCacheForTesting();
-        final now = DateTime.now();
+        final now = DateTime.utc(2026, 11, 20, 4);
         final today = PersonalWorkspace.dayKey(now);
         final due = now.add(const Duration(days: 1));
         final cloudDone = _work(
@@ -340,7 +340,7 @@ void main() {
       'HomeTodayPlanBanner and DailyPlanScreen stay consistent during sync preview before persistence',
       (tester) async {
         clearHomeProjectionCacheForTesting();
-        final now = DateTime.now();
+        final now = DateTime.utc(2026, 11, 20, 4);
         final today = PersonalWorkspace.dayKey(now);
         final due = now.add(const Duration(days: 1));
         final persistedPending = _work(
@@ -417,7 +417,7 @@ void main() {
             data: store,
             child: MaterialApp(
               theme: StudyAssistantTheme.light,
-              home: DailyPlanScreen(),
+              home: DailyPlanScreen(clock: () => now),
             ),
           ),
         );
@@ -439,7 +439,7 @@ void main() {
       'HomeTodayPlanBanner and DailyPlanScreen keep completed status when assignment is hidden',
       (tester) async {
         clearHomeProjectionCacheForTesting();
-        final now = DateTime.now();
+        final now = DateTime.utc(2026, 11, 20, 4);
         final today = PersonalWorkspace.dayKey(now);
         final due = now.add(const Duration(days: 1));
         final cloudHidden = _work(
@@ -509,7 +509,7 @@ void main() {
             data: store,
             child: MaterialApp(
               theme: StudyAssistantTheme.light,
-              home: DailyPlanScreen(),
+              home: DailyPlanScreen(clock: () => now),
             ),
           ),
         );

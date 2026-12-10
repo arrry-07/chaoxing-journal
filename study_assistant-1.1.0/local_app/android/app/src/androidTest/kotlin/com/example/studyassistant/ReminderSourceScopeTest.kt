@@ -25,6 +25,8 @@ class ReminderSourceScopeTest {
     private lateinit var accountHash: String
     private var epoch = 0L
     private var sequence = 0
+    private val fixedNowInstant = Instant.parse("2030-11-20T04:00:00Z")
+    private val fixedNowMs = fixedNowInstant.toEpochMilli()
 
     @Before
     fun setUp() {
@@ -71,7 +73,7 @@ class ReminderSourceScopeTest {
         assertEquals("examStart", database.event(reminder.eventId)!!.eventKind)
         assertEquals(sources, database.loadPlanState(accountHash, epoch).baselinedSources)
         assertFalse(database.snapshot(accountHash, exam.assignmentId)!!.matchesEvent(
-            reminder.copy(eventKind = "deadline"), System.currentTimeMillis(),
+            reminder.copy(eventKind = "deadline"), fixedNowMs,
         ))
         apply(exam.copy(status = "unknown"), emptyList(), sources)
         assertEquals(ReminderDatabase.STATUS_CANCELLED, database.event(reminder.eventId)!!.status)
@@ -203,7 +205,7 @@ class ReminderSourceScopeTest {
         assertEquals(ReminderDatabase.STATUS_CANCELLED, database.event(event.eventId)!!.status)
         assertTrue(LegacyAssignmentMigrationState.confirm(context))
         assertFalse(AssignmentNotificationPublisher.publishDeadline(
-            context, database, event, Instant.now(),
+            context, database, event, fixedNowInstant,
         ).submitted)
     }
 
@@ -228,10 +230,10 @@ class ReminderSourceScopeTest {
                 arrayOf(accountHash, snapshot.assignmentId),
             )
             val deadlineResult = AssignmentNotificationPublisher.publishDeadline(
-                context, database, deadline, Instant.now(),
+                context, database, deadline, fixedNowInstant,
             )
             val newResult = AssignmentNotificationPublisher.publishPendingNewAssignments(
-                context, database, accountHash, Instant.now(),
+                context, database, accountHash, fixedNowInstant,
             )
             assertFalse(deadlineResult.submitted)
             assertEquals(null, deadlineResult.warning)
@@ -251,7 +253,7 @@ class ReminderSourceScopeTest {
         apply(snapshot, listOf(current))
         val stale = current.copy(deadlineAt = current.deadlineAt!! - 60_000L)
         assertFalse(AssignmentNotificationPublisher.publishDeadline(
-            context, database, stale, Instant.now(),
+            context, database, stale, fixedNowInstant,
         ).submitted)
         assertEquals(ReminderDatabase.STATUS_PENDING, database.event(current.eventId)!!.status)
     }
@@ -270,7 +272,7 @@ class ReminderSourceScopeTest {
                 knownIds = setOf("should-not-save"),
                 snapshots = listOf(snapshot, snapshot),
                 events = emptyList(),
-                completedAt = System.currentTimeMillis(),
+                completedAt = fixedNowMs,
                 failure = null,
                 syncCompleted = true,
                 expectedMutationVersion = before.mutationVersion,
@@ -323,7 +325,7 @@ class ReminderSourceScopeTest {
             knownIds = setOf(snapshot.assignmentId),
             snapshots = listOf(snapshot),
             events = emptyList(),
-            completedAt = System.currentTimeMillis(),
+            completedAt = fixedNowMs,
             failure = null,
             syncCompleted = false,
             expectedMutationVersion = database.loadPlanState(accountHash, epoch).mutationVersion,
@@ -414,7 +416,7 @@ class ReminderSourceScopeTest {
             sessionEpoch = epoch,
             courseName = "合成课程",
             title = "合成任务",
-            deadlineAt = System.currentTimeMillis() + 3_600_000L,
+            deadlineAt = fixedNowMs + 3_600_000L,
             deadlineTrusted = true,
             deadlineReadFailed = false,
             status = "pending",
@@ -439,7 +441,7 @@ class ReminderSourceScopeTest {
             assignmentId = snapshot.assignmentId,
             courseName = snapshot.courseName,
             title = snapshot.title,
-            notifyAt = System.currentTimeMillis() + 60_000L,
+            notifyAt = fixedNowMs + 60_000L,
             deadlineAt = snapshot.deadlineAt,
             offsets = listOf(1),
             batchId = null,
@@ -460,7 +462,7 @@ class ReminderSourceScopeTest {
         knownIds = setOf(snapshot.assignmentId),
         snapshots = listOf(snapshot),
         events = events,
-        completedAt = System.currentTimeMillis(),
+        completedAt = fixedNowMs,
         failure = null,
         syncCompleted = true,
         expectedMutationVersion = database.loadPlanState(accountHash, epoch).mutationVersion,

@@ -27,6 +27,8 @@ class ReminderAggregateNotificationTest {
     private lateinit var accountHash: String
     private lateinit var channelId: String
     private var epoch = 0L
+    private val fixedNowInstant = Instant.parse("2030-11-20T04:00:00Z")
+    private val fixedNowMs = fixedNowInstant.toEpochMilli()
 
     @Before
     fun setUp() {
@@ -166,7 +168,7 @@ class ReminderAggregateNotificationTest {
 
         reconcile(apply(listOf(formal, activity.copy(status = "unknown"))))
         assertFalse(AssignmentNotificationPublisher.publishPendingNewAssignments(
-            context, database, accountHash, Instant.now(), channelId,
+            context, database, accountHash, fixedNowInstant, channelId,
         ).submitted)
         assertFalse(manager.activeNotifications.any { it.id == sharedId })
         assertEquals(ReminderDatabase.STATUS_SUBMITTED, database.event(event(formal).eventId)!!.status)
@@ -205,7 +207,7 @@ class ReminderAggregateNotificationTest {
         // must already have retained the submitted member, and is idempotent.
         reconcile(application)
         assertFalse(AssignmentNotificationPublisher.publishPendingNewAssignments(
-            context, database, accountHash, Instant.now(), channelId,
+            context, database, accountHash, fixedNowInstant, channelId,
         ).submitted)
         assertTrue(manager.activeNotifications.any { it.id == sharedId })
     }
@@ -214,12 +216,12 @@ class ReminderAggregateNotificationTest {
     fun singleExamNewEventUsesStartTextAndCancelsWhenPersonalStatusBecomesUnknown() {
         val exam = snapshot("合成考试", formal = false).copy(
             assignmentId = "cx:exam:synthetic:class:exam",
-            eventKind = "examStart", deadlineAt = System.currentTimeMillis() + 3_600_000L,
+            eventKind = "examStart", deadlineAt = fixedNowMs + 3_600_000L,
         )
         val start = event(exam)
         apply(listOf(exam), listOf(start))
         val published = AssignmentNotificationPublisher.publishPendingNewAssignments(
-            context, database, accountHash, Instant.now(), channelId,
+            context, database, accountHash, fixedNowInstant, channelId,
         )
         assertTrue(published.submitted)
         val id = published.notificationId!!
@@ -237,7 +239,7 @@ class ReminderAggregateNotificationTest {
         val work = snapshot("合成作业", formal = true)
         val exam = snapshot("合成考试", formal = false).copy(
             assignmentId = "cx:exam:synthetic:class:exam",
-            eventKind = "examStart", deadlineAt = System.currentTimeMillis() + 3_600_000L,
+            eventKind = "examStart", deadlineAt = fixedNowMs + 3_600_000L,
         )
         val sharedId = publishBatch(listOf(work, exam))
         val initial = awaitNotification(sharedId)
@@ -256,7 +258,7 @@ class ReminderAggregateNotificationTest {
         val events = snapshots.map(::event)
         apply(snapshots, events)
         val result = AssignmentNotificationPublisher.publishPendingNewAssignments(
-            context, database, accountHash, Instant.now(), channelId,
+            context, database, accountHash, fixedNowInstant, channelId,
         )
         assertTrue("Actual aggregate delivery failed: ${result.warning}", result.submitted)
         val id = result.notificationId!!
@@ -299,7 +301,7 @@ class ReminderAggregateNotificationTest {
         val id = "$accountHash|${snapshot.assignmentId}|new"
         return StoredReminderEvent(
             id, accountHash, epoch, ReminderDatabase.EVENT_NEW, snapshot.assignmentId,
-            snapshot.courseName, snapshot.title, System.currentTimeMillis(), snapshot.deadlineAt,
+            snapshot.courseName, snapshot.title, fixedNowMs, snapshot.deadlineAt,
             emptyList(), "synthetic-batch", ReminderDatabase.STATUS_PENDING,
             ReminderDatabase.stableNotificationId(id),
             snapshot.eventKind,
@@ -311,7 +313,7 @@ class ReminderAggregateNotificationTest {
         events: List<StoredReminderEvent> = emptyList(),
     ) = database.applyPlan(
         accountHash, epoch, true, snapshots.map { it.assignmentId }.toSet(),
-        snapshots, events, System.currentTimeMillis(), null, true,
+        snapshots, events, fixedNowMs, null, true,
         database.loadPlanState(accountHash, epoch).mutationVersion,
         setOf("courseWork", "classroomActivity:35"),
     )

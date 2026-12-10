@@ -24,10 +24,12 @@ void main() {
       t.view.physicalSize = const Size(320, 720);
       addTearDown(t.view.resetDevicePixelRatio);
       addTearDown(t.view.resetPhysicalSize);
+      final fixedNow = DateTime.utc(2026, 11, 20, 4);
       final store = JournalTestHarness.createControllers(
         sessionStore: SecureSessionStore(),
-        notificationService: LocalNotificationService(),
-        widgetSnapshotService: WidgetSnapshotService(),
+        notificationService: LocalNotificationService(clock: () => fixedNow),
+        widgetSnapshotService: WidgetSnapshotService(clock: () => fixedNow),
+        clock: () => fixedNow,
       );
       addTearDown(store.dispose);
       const title = '学期末综合实验报告修订稿及补充说明材料';
@@ -38,7 +40,7 @@ void main() {
         deadlineAt: null,
         requirementsText: '见批注',
         status: 'returned',
-        lastSyncedAt: DateTime.now(),
+        lastSyncedAt: fixedNow,
       );
       store.replaceAssignmentsForTest([
         work,
@@ -63,18 +65,23 @@ void main() {
         await t.pumpAndSettle();
       }
 
-      await show(AssignmentListScreen());
+      await show(AssignmentListScreen(clock: () => fixedNow));
       expect(find.text('下一份要交'), findsNothing);
       await t.scrollUntilVisible(find.text(title), 150);
       await t.pumpAndSettle();
       expect(find.text(title), findsOneWidget);
       expect(find.textContaining('已退回'), findsOneWidget);
       expect(t.takeException(), isNull);
-      await show(AssignmentDetailScreen(assignmentId: 'cx:work:1:2:task'));
+      await show(
+        AssignmentDetailScreen(
+          assignmentId: 'cx:work:1:2:task',
+          clock: () => fixedNow,
+        ),
+      );
       expect(find.text('无截止日期'), findsOneWidget);
       expect(find.textContaining('已退回'), findsOneWidget);
       expect(t.takeException(), isNull);
-      await show(CalendarScreen());
+      await show(CalendarScreen(clock: () => fixedNow));
       await t.scrollUntilVisible(
         find.text('所选范围没有已知日期的课业'),
         180,
@@ -95,16 +102,21 @@ void main() {
       expect(t.takeException(), isNull);
       store.replaceAssignmentsForTest([
         work.copyWith(
-          deadlineAt: DateTime.now().add(const Duration(days: 3)),
+          deadlineAt: fixedNow.add(const Duration(days: 3)),
           deadlineReadFailed: true,
         ),
       ]);
-      await show(AssignmentListScreen());
+      await show(AssignmentListScreen(clock: () => fixedNow));
       await t.scrollUntilVisible(find.textContaining('截止时间为上次读取记录'), 150);
       expect(find.textContaining('截止时间为上次读取记录'), findsWidgets);
-      await show(AssignmentDetailScreen(assignmentId: 'cx:work:1:2:task'));
+      await show(
+        AssignmentDetailScreen(
+          assignmentId: 'cx:work:1:2:task',
+          clock: () => fixedNow,
+        ),
+      );
       expect(find.textContaining('截止时间为上次读取记录'), findsOneWidget);
-      await show(CalendarScreen());
+      await show(CalendarScreen(clock: () => fixedNow));
       expect(find.text(title), findsNothing);
     },
   );
@@ -113,6 +125,7 @@ void main() {
     'card distinguishes confirming, unknown and unlimited deadlines',
     (tester) async {
       await initializeDateFormatting('zh_CN');
+      final fixedNow = DateTime.utc(2026, 11, 20, 4);
       final assignment = Assignment(
         id: 'cx:work:1:2:task',
         courseName: '课程',
@@ -121,7 +134,7 @@ void main() {
         deadlineTrusted: false,
         requirementsText: '',
         status: 'pending',
-        lastSyncedAt: DateTime.now(),
+        lastSyncedAt: fixedNow,
       );
       Future<void> show({
         required Assignment value,
@@ -134,7 +147,7 @@ void main() {
             home: Scaffold(
               body: AssignmentCard(
                 assignment: value,
-                now: DateTime.now(),
+                now: fixedNow,
                 onTap: () {},
                 onOpenAssignment: () {},
                 deadlinePending: deadlinePending,

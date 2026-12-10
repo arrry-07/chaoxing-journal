@@ -72,6 +72,7 @@ void main() {
     },
   );
   test('statistics partitions 31 records and percentages sum to 100', () {
+    final fixedNow = DateTime.utc(2026, 11, 20, 4);
     final stats = AssignmentStatistics([
       for (var i = 0; i < 31; i++)
         Assignment(
@@ -85,9 +86,9 @@ void main() {
               : i < 28
               ? 'returned'
               : 'unknown',
-          lastSyncedAt: DateTime.now(),
+          lastSyncedAt: fixedNow,
         ),
-    ]);
+    ], now: fixedNow);
     expect(stats.counts, [20, 8, 0, 3]);
     expect(stats.total, 31);
     expect(stats.percentages, [65, 26, 0, 9]);
@@ -101,13 +102,14 @@ void main() {
             deadlineAt: null,
             requirementsText: '',
             status: 'unknown',
-            lastSyncedAt: DateTime.now(),
+            lastSyncedAt: fixedNow,
           ),
-      ]);
+      ], now: fixedNow);
       expect(s.percentages, n == 0 ? [0, 0, 0, 0] : [0, 0, 0, 100]);
     }
   });
   test('expired requires confirmed pending and a reliable past deadline', () {
+    final fixedNow = DateTime.utc(2026, 11, 20, 4);
     Assignment work(
       String status, {
       bool trusted = true,
@@ -122,7 +124,7 @@ void main() {
       deadlineReadFailed: failed,
       requirementsText: '',
       status: status,
-      lastSyncedAt: DateTime.now(),
+      lastSyncedAt: fixedNow,
     );
     final stats = AssignmentStatistics([
       work('submitted'),
@@ -132,7 +134,7 @@ void main() {
       work('overdue', trusted: false),
       work('pending', failed: true),
       work('pending', due: DateTime(2100)),
-    ]);
+    ], now: fixedNow);
     expect(stats.counts, [1, 3, 2, 1]);
     expect(stats.percentages.reduce((a, b) => a + b), 100);
   });
@@ -158,7 +160,7 @@ void main() {
   test(
     'sync actions match auth, verification, retry, and running cache states',
     () {
-      final now = DateTime.now();
+      final now = DateTime.utc(2026, 11, 20, 4);
       for (final cache in [false, true]) {
         for (final pair in [
           (SyncIssueKind.authExpired, HomeSyncAction.login),

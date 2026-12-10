@@ -190,19 +190,28 @@ void main() {
   );
 }
 
-Assignment _assignment({required String id}) {
+final _fixedNow = DateTime.utc(2026, 11, 20, 4);
+
+Assignment _assignment({required String id, DateTime? now}) {
+  final reference = now ?? _fixedNow;
   return Assignment(
     id: id,
     courseName: '大学英语',
     title: '章节作业',
-    deadlineAt: DateTime.now().add(const Duration(days: 2)),
+    deadlineAt: reference.add(const Duration(days: 2)),
     requirementsText: '完成后提交',
     status: 'pending',
-    lastSyncedAt: DateTime.now(),
+    lastSyncedAt: reference,
   );
 }
 
 class _RecordingNotificationService extends LocalNotificationService {
+  _RecordingNotificationService({DateTime Function()? clock})
+    : _clock = clock ?? (() => _fixedNow),
+      super(clock: clock ?? (() => _fixedNow));
+
+  final DateTime Function() _clock;
+
   @override
   Future<void> cancelPrivateSchedules() async {}
   List<int>? lastOffsets;
@@ -214,7 +223,7 @@ class _RecordingNotificationService extends LocalNotificationService {
     List<int>? offsetsMinutes,
   }) async {
     lastOffsets = offsetsMinutes;
-    final now = DateTime.now();
+    final now = _clock();
     lastScheduledIds = [
       for (final a in assignments)
         if (!a.isCompleted &&

@@ -20,6 +20,21 @@ import java.time.ZonedDateTime
 
 @RunWith(AndroidJUnit4::class)
 class ReminderDatabaseMigrationTest {
+    private companion object {
+        // Fixed daytime instant (2026-11-20 12:00 Asia/Shanghai = 11:00 Asia/Bangkok),
+        // keeping legacy regular deadline (+2h) and notify (+1h) outside overnight quiet hours.
+        val FIXED_DAYTIME_NOW_MS: Long = ZonedDateTime.of(
+            2026,
+            11,
+            20,
+            12,
+            0,
+            0,
+            0,
+            ZoneId.of("Asia/Shanghai"),
+        ).toInstant().toEpochMilli()
+    }
+
     private lateinit var context: Context
     private val names = mutableListOf<String>()
 
@@ -160,7 +175,7 @@ class ReminderDatabaseMigrationTest {
                     "operation_sequence, subject_kind, subject_id, category, state, confirmed_at) " +
                     "VALUES (?, 1, 'v6-evidence', 4, 1, 'assignment', 'cx:work:1:2:migrated', " +
                     "'deadline', 'recoveryPending', ?)",
-                arrayOf(account, System.currentTimeMillis()),
+                arrayOf(account, FIXED_DAYTIME_NOW_MS),
             )
         }
 
@@ -223,7 +238,7 @@ class ReminderDatabaseMigrationTest {
             assertEquals("unknown", legacySnapshot.deadlineSource)
             assertEquals("unknown", legacyEvent.deadlineSource)
             // Legacy v7 deadline event lacking source must not be allowed to deliver/match.
-            assertFalse(legacySnapshot.matchesEvent(legacyEvent, System.currentTimeMillis()))
+            assertFalse(legacySnapshot.matchesEvent(legacyEvent, FIXED_DAYTIME_NOW_MS))
         } finally {
             database.close()
         }
@@ -1122,8 +1137,12 @@ class ReminderDatabaseMigrationTest {
         }
     }
 
-    private fun seedLegacyRows(db: SQLiteDatabase, accountHash: String) {
-        val now = System.currentTimeMillis()
+    private fun seedLegacyRows(
+        db: SQLiteDatabase,
+        accountHash: String,
+        nowMs: Long = FIXED_DAYTIME_NOW_MS,
+    ) {
+        val now = nowMs
         val deadlineAt = now + 7_200_000L
         db.insertOrThrow(
             "snapshots",
@@ -1222,7 +1241,7 @@ class ReminderDatabaseMigrationTest {
         accountHash: String,
     ) {
         var watermark = 0L
-        val now = System.currentTimeMillis()
+        val now = FIXED_DAYTIME_NOW_MS
         for (i in 1..501) {
             val inserted = database.insertReminderHistory(
                 accountHash = accountHash,

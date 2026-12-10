@@ -41,6 +41,10 @@ class AssignmentNotificationPublisherTest {
     private lateinit var accountHash: String
     private var notificationId = 0
     private val disabledChannelId = "synthetic-disabled-updates-tests"
+    private val fixedShanghaiZone = ZoneId.of("Asia/Shanghai")
+    private val fixedShanghaiDay = ZonedDateTime.of(2030, 11, 20, 12, 0, 0, 0, fixedShanghaiZone)
+    private val fixedNowInstant = fixedShanghaiDay.toInstant()
+    private val fixedNowMs = fixedNowInstant.toEpochMilli()
 
     @Before
     fun setUp() {
@@ -112,7 +116,7 @@ class AssignmentNotificationPublisherTest {
             context,
             database,
             accountHash,
-            Instant.now(),
+            fixedNowInstant,
             disabledChannel,
         )
 
@@ -135,7 +139,7 @@ class AssignmentNotificationPublisherTest {
         notificationId = seedPendingNewAssignment(formal = false)
         val disabledChannel = ensureDisabledSyntheticChannel()
         val result = AssignmentNotificationPublisher.publishPendingNewAssignments(
-            context, database, accountHash, Instant.now(), disabledChannel,
+            context, database, accountHash, fixedNowInstant, disabledChannel,
         )
         assertFalse(result.submitted)
         assertEquals("对应通知通道已关闭，请在系统通知设置中重新开启", result.warning)
@@ -149,7 +153,7 @@ class AssignmentNotificationPublisherTest {
     @Test
     fun detailedDeadlineIsPrivateWithAnAnonymousPublicVersion() {
         val shanghai = ZoneId.of("Asia/Shanghai")
-        val daytimeNow = ZonedDateTime.now(shanghai).plusDays(1)
+        val daytimeNow = fixedShanghaiDay.plusDays(1)
             .withHour(10).withMinute(0).withSecond(0).withNano(0)
         val daytimeDeadline = daytimeNow.plusHours(1).toInstant().toEpochMilli()
         val event = seedPendingDeadlineAssignment(
@@ -194,7 +198,7 @@ class AssignmentNotificationPublisherTest {
             context,
             database,
             event,
-            Instant.now(),
+            fixedNowInstant,
         )
 
         assertFalse(result.submitted)
@@ -219,7 +223,7 @@ class AssignmentNotificationPublisherTest {
             knownIds = setOf(event.assignmentId),
             snapshots = emptyList(),
             events = emptyList(),
-            completedAt = System.currentTimeMillis(),
+            completedAt = fixedNowMs,
             failure = null,
             syncCompleted = true,
             expectedMutationVersion = state.mutationVersion,
@@ -230,7 +234,7 @@ class AssignmentNotificationPublisherTest {
             context,
             database,
             application.invalidatedEvents,
-            Instant.now(),
+            fixedNowInstant,
         )
 
         val obsContext = ReminderHistoryStore.acquireObservationContext(
@@ -273,7 +277,7 @@ class AssignmentNotificationPublisherTest {
         ReminderHistoryStore.enableSession(context, database, accountHash, epoch, 1)
 
         val zone = ZoneId.of("Asia/Shanghai")
-        val earlyNow = ZonedDateTime.now(zone).plusDays(7)
+        val earlyNow = fixedShanghaiDay.plusDays(7)
             .withHour(3).withMinute(0).withSecond(0).withNano(0)
         val deadlineAt = earlyNow.plusHours(12).toInstant().toEpochMilli()
         val deadlineAssignmentId = "cx:work:bridge:plan:deadline"
@@ -444,7 +448,7 @@ class AssignmentNotificationPublisherTest {
                                     context,
                                     database,
                                     event,
-                                    Instant.now(),
+                                    fixedNowInstant,
                                 )
                                 1 -> {
                                     val obs = ReminderHistoryStore.acquireObservationContext(
@@ -466,8 +470,8 @@ class AssignmentNotificationPublisherTest {
                                             category = "deadline",
                                             stage = "scheduled",
                                             reasonCode = null,
-                                            observedAt = System.currentTimeMillis(),
-                                            scheduledAt = System.currentTimeMillis() + 60_000L,
+                                            observedAt = fixedNowMs,
+                                            scheduledAt = fixedNowMs + 60_000L,
                                             notificationId = event.notificationId,
                                             batchKey = null,
                                         ),
@@ -491,7 +495,7 @@ class AssignmentNotificationPublisherTest {
                                     context,
                                     database,
                                     emptyList(),
-                                    Instant.now(),
+                                    fixedNowInstant,
                                 )
                             }
                         }
@@ -529,7 +533,7 @@ class AssignmentNotificationPublisherTest {
         }
         val eventId = "$accountHash|$assignmentId|new"
         val stableId = ReminderDatabase.stableNotificationId(eventId)
-        val now = System.currentTimeMillis()
+        val now = fixedNowMs
         database.applyPlan(
             accountHash = accountHash,
             sessionEpoch = sessionEpoch,
@@ -595,11 +599,11 @@ class AssignmentNotificationPublisherTest {
         )
         val state = database.loadPlanState(accountHash, sessionEpoch)
         val assignmentId = "cx:work:instrumentation:class:deadline"
-        val deadlineAt = deadlineAtOverride ?: (System.currentTimeMillis() + 3_600_000L)
+        val deadlineAt = deadlineAtOverride ?: (fixedNowMs + 3_600_000L)
         val notifyAt = notifyAtOverride ?: (deadlineAt - 60_000L)
         val eventId = "$accountHash|$assignmentId|deadline:$deadlineAt|60"
         val stableId = ReminderDatabase.stableNotificationId(eventId)
-        val now = System.currentTimeMillis()
+        val now = fixedNowMs
         database.applyPlan(
             accountHash = accountHash,
             sessionEpoch = sessionEpoch,
@@ -676,7 +680,7 @@ class AssignmentNotificationPublisherTest {
 
             val state = database.loadPlanState(accountHash, event.sessionEpoch)
             val snapshot = database.snapshot(accountHash, event.assignmentId)!!
-            val now = ZonedDateTime.now(ZoneId.of("Asia/Shanghai"))
+            val now = fixedShanghaiDay
                 .withHour(10).withMinute(0).withSecond(0).withNano(0)
             BackgroundReminderBridge.applyPlanAndRecord(
                 appContext = context,
@@ -729,7 +733,7 @@ class AssignmentNotificationPublisherTest {
             operationSequence = 1L,
         )
         val zone = ZoneId.of("Asia/Shanghai")
-        val futureDay = ZonedDateTime.now(zone).plusDays(7)
+        val futureDay = fixedShanghaiDay.plusDays(7)
         val preWindowNow = futureDay.withHour(2).withMinute(0).withSecond(0).withNano(0)
         val windowStart = DeadlineQuietHoursPolicy.nextQuietEnd(preWindowNow.toInstant(), zone)
             .toEpochMilli()
@@ -865,7 +869,7 @@ class AssignmentNotificationPublisherTest {
     fun unknownTimeNewAssignmentPublishesAudiblyOnUpdatesV2Channel() {
         assertTrue(LegacyAssignmentMigrationState.confirm(context))
         val id = seedPendingNewAssignment()
-        val daytimeNow = ZonedDateTime.now(ZoneId.systemDefault())
+        val daytimeNow = fixedShanghaiDay
             .withHour(10)
             .withMinute(0)
             .withSecond(0)
@@ -886,7 +890,7 @@ class AssignmentNotificationPublisherTest {
     fun deadlineReceiverBlocksMissingSourceSuppressesLateQuietAndAllowsUrgentBreakthrough() {
         assertTrue(LegacyAssignmentMigrationState.confirm(context))
         val zone = ZoneId.of("Asia/Shanghai")
-        val futureDay = ZonedDateTime.now(zone).plusDays(7)
+        val futureDay = fixedShanghaiDay.plusDays(7)
         val quietNow = futureDay.withHour(0).withMinute(15).withSecond(0).withNano(0)
         val urgentDeadline = futureDay.withHour(1).withMinute(0).withSecond(0).withNano(0)
             .toInstant().toEpochMilli()
@@ -1083,7 +1087,7 @@ class AssignmentNotificationPublisherTest {
     fun zTestDeadlineNotificationRespectsQuietHoursAndWritesNoHistory() {
         assertTrue(LegacyAssignmentMigrationState.confirm(context))
         val shanghai = ZoneId.of("Asia/Shanghai")
-        val quietNow = ZonedDateTime.now(shanghai).plusDays(1)
+        val quietNow = fixedShanghaiDay.plusDays(1)
             .withHour(23).withMinute(45).withSecond(0).withNano(0)
         val quietResult = AssignmentNotificationPublisher.publishTestDeadlineNotification(
             context = context,
@@ -1117,7 +1121,7 @@ class AssignmentNotificationPublisherTest {
             historyGeneration = generation,
             operationSequence = 1L,
         )
-        val dayNow = ZonedDateTime.now(shanghai).plusDays(1)
+        val dayNow = fixedShanghaiDay.plusDays(1)
             .withHour(10).withMinute(0).withSecond(0).withNano(0)
         try {
             val dayResult = AssignmentNotificationPublisher.publishTestDeadlineNotification(

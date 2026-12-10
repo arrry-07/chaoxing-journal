@@ -69,11 +69,12 @@ Assignment _task(String id, {int? activityType}) => Assignment(
 );
 
 class _Store extends TestJournalScope {
-  _Store()
+  _Store({DateTime Function()? clock})
     : super.create(
         sessionStore: SecureSessionStore(),
         notificationService: LocalNotificationService(),
         widgetSnapshotService: WidgetSnapshotService(),
+        clock: clock ?? (() => _now),
       ) {
     bindOverrides(home: _ExamUiHomeView(controllers!.home, this));
   }
@@ -527,15 +528,10 @@ void main() {
   testWidgets('calendar places notice at opening rather than ending', (
     tester,
   ) async {
-    final today = DateTime.now();
-    var anchor = DateTime(today.year, today.month, today.day + 2);
-    if (anchor.day < today.day ||
-        anchor.add(const Duration(days: 1)).month != anchor.month) {
-      anchor = DateTime(today.year, today.month + 1, 5);
-    }
+    final anchor = DateTime.utc(2026, 11, 18, 4);
     final opening = anchor.add(const Duration(hours: 1));
     final ending = anchor.add(const Duration(days: 1));
-    final store = _Store()
+    final store = _Store(clock: () => anchor)
       ..replaceAssignmentsForTest([
         _exam(
           'calendar-notice',

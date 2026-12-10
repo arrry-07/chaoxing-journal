@@ -24,6 +24,7 @@ class ReminderDatabaseRetentionTest {
     private val day = 86_400_000L
     private val sevenDays = 7 * day
     private val thirtyDays = 30 * day
+    private val fixedNowMs = Instant.parse("2030-11-20T04:00:00Z").toEpochMilli()
 
     @Before
     fun setUp() {
@@ -41,7 +42,7 @@ class ReminderDatabaseRetentionTest {
 
     @Test
     fun recordSignalDropsOnlyRowsOlderThanSevenDays() {
-        val now = System.currentTimeMillis()
+        val now = fixedNowMs
         val cutoff = now - sevenDays
         database.updateSettings(
             accountHash, account.sessionEpoch, backgroundEnabled = true,
@@ -63,6 +64,8 @@ class ReminderDatabaseRetentionTest {
 
     @Test
     fun applyPlanPrunesTerminalEventsButKeepsPendingAndFutureDeadlines() {
+        // ReminderDatabase.applyPlan compares retention cutoffs against System.currentTimeMillis()
+        // without a clock seam; relative +-1d / -31d offsets are date- and midnight-invariant.
         val now = System.currentTimeMillis()
         val old = now - thirtyDays - day
         val expired = now - day
@@ -95,6 +98,8 @@ class ReminderDatabaseRetentionTest {
 
     @Test
     fun applyPlanPrunesEvidenceOnlyWhenBothTimesAreOldAndRecoveryIsSettled() {
+        // ReminderDatabase.applyPlan compares retention cutoffs against System.currentTimeMillis()
+        // without a clock seam; relative -1d / -31d offsets are date- and midnight-invariant.
         val now = System.currentTimeMillis()
         val old = now - thirtyDays - day
         val recent = now - day
@@ -118,7 +123,7 @@ class ReminderDatabaseRetentionTest {
         assertNull(ReminderDatabase.parseInstant("fixture-invalid-time"))
         assertNull(ReminderDatabase.parseInstant(Instant.MAX.toString()))
         assertTrue(ReminderDatabase.stringSet("fixture-invalid-json").isEmpty())
-        val now = System.currentTimeMillis()
+        val now = fixedNowMs
         seedEvent("invalid-offsets", ReminderDatabase.STATUS_CANCELLED, now, null)
         database.writableDatabase.execSQL(
             "UPDATE events SET offsets = ? WHERE event_id = ?",

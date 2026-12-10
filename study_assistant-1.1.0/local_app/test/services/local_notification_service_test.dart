@@ -92,19 +92,25 @@ void main() {
       });
     });
 
+    final fixedNow = DateTime(2026, 11, 20, 12);
+
     ManualEntry entry() => ManualEntry(
       id: 'sample',
       title: '合成提醒详情',
       kind: 'todo',
-      at: DateTime(2030, 11, 6, 18, 0),
+      at: fixedNow.add(const Duration(hours: 6)),
       remind: true,
     );
 
     test(
       'scheduled details keep private Android lock screen visibility',
       () async {
-        final service = LocalNotificationService()..showDetails = true;
-        await service.rescheduleManual([entry()]);
+        final service = LocalNotificationService(clock: () => fixedNow)
+          ..showDetails = true;
+        await withClock(
+          Clock.fixed(fixedNow),
+          () => service.rescheduleManual([entry()]),
+        );
         final args =
             calls
                     .singleWhere((call) => call.method == 'zonedSchedule')
@@ -211,10 +217,13 @@ void main() {
     test('invalid schedule arguments do not retry with inexact mode', () async {
       final plugin = _InvalidSchedulePlugin();
       FlutterLocalNotificationsPlatform.instance = plugin;
-      final service = LocalNotificationService();
-      await expectLater(
-        service.rescheduleManual([entry()]),
-        throwsArgumentError,
+      final service = LocalNotificationService(clock: () => fixedNow);
+      await withClock(
+        Clock.fixed(fixedNow),
+        () => expectLater(
+          service.rescheduleManual([entry()]),
+          throwsArgumentError,
+        ),
       );
       expect(plugin.modes, [AndroidScheduleMode.exactAllowWhileIdle]);
     });
@@ -250,90 +259,92 @@ void main() {
       () async {
         timezone_data.initializeTimeZones();
         final shanghai = tz.getLocation('Asia/Shanghai');
-        final now = tz.TZDateTime(shanghai, 2030, 11, 20, 20, 0);
+        final now = tz.TZDateTime(shanghai, 2026, 11, 20, 20, 0);
         final service = LocalNotificationService(
           clock: () => now,
           location: shanghai,
         )..showDetails = true;
 
-        await service.rescheduleManual([
-          ManualEntry(
-            id: 'night-todo',
-            title: '凌晨待办',
-            kind: 'todo',
-            at: tz.TZDateTime(shanghai, 2030, 11, 21, 0, 45),
-            remind: true,
-          ),
-          ManualEntry(
-            id: 'shiftable-todo',
-            title: '八点待办',
-            kind: 'todo',
-            at: tz.TZDateTime(shanghai, 2030, 11, 21, 7, 50),
-            remind: true,
-          ),
-        ]);
-        var scheduledTimes = calls
-            .where((call) => call.method == 'zonedSchedule')
-            .map(
-              (call) => DateTime.parse(
-                (call.arguments as Map)['scheduledDateTime'] as String,
-              ),
-            )
-            .toList();
-        expect(scheduledTimes, hasLength(1));
-        // The plugin receives wall-clock time; compare it without assuming the
-        // host process timezone matches Asia/Shanghai.
-        expect(scheduledTimes.single, DateTime(2030, 11, 21, 7, 30));
-
-        calls.clear();
-        service.allowUrgentNightBreakthrough = true;
-        await service.rescheduleManual([
-          ManualEntry(
-            id: 'night-todo',
-            title: '凌晨待办',
-            kind: 'todo',
-            at: tz.TZDateTime(shanghai, 2030, 11, 21, 0, 45),
-            remind: true,
-          ),
-        ]);
-        scheduledTimes = calls
-            .where((call) => call.method == 'zonedSchedule')
-            .map(
-              (call) => DateTime.parse(
-                (call.arguments as Map)['scheduledDateTime'] as String,
-              ),
-            )
-            .toList();
-        expect(scheduledTimes.single, DateTime(2030, 11, 21, 0, 15));
-
-        calls.clear();
-        await service.rescheduleAssignments(
-          [
-            Assignment(
-              id: 'cx:work:1:2:night',
-              courseName: '计算机网络',
-              title: '实验报告',
-              deadlineAt: tz.TZDateTime(shanghai, 2030, 11, 21, 0, 30),
-              requirementsText: '',
-              status: 'pending',
-              lastSyncedAt: now,
-              deadlineTrusted: true,
+        await withClock(Clock.fixed(now), () async {
+          await service.rescheduleManual([
+            ManualEntry(
+              id: 'night-todo',
+              title: '凌晨待办',
+              kind: 'todo',
+              at: tz.TZDateTime(shanghai, 2026, 11, 21, 0, 45),
+              remind: true,
             ),
-          ],
-          offsetsMinutes: [30],
-        );
-        scheduledTimes = calls
-            .where((call) => call.method == 'zonedSchedule')
-            .map(
-              (call) => DateTime.parse(
-                (call.arguments as Map)['scheduledDateTime'] as String,
+            ManualEntry(
+              id: 'shiftable-todo',
+              title: '八点待办',
+              kind: 'todo',
+              at: tz.TZDateTime(shanghai, 2026, 11, 21, 7, 50),
+              remind: true,
+            ),
+          ]);
+          var scheduledTimes = calls
+              .where((call) => call.method == 'zonedSchedule')
+              .map(
+                (call) => DateTime.parse(
+                  (call.arguments as Map)['scheduledDateTime'] as String,
+                ),
+              )
+              .toList();
+          expect(scheduledTimes, hasLength(1));
+          // The plugin receives wall-clock time; compare it without assuming the
+          // host process timezone matches Asia/Shanghai.
+          expect(scheduledTimes.single, DateTime(2026, 11, 21, 7, 30));
+
+          calls.clear();
+          service.allowUrgentNightBreakthrough = true;
+          await service.rescheduleManual([
+            ManualEntry(
+              id: 'night-todo',
+              title: '凌晨待办',
+              kind: 'todo',
+              at: tz.TZDateTime(shanghai, 2026, 11, 21, 0, 45),
+              remind: true,
+            ),
+          ]);
+          scheduledTimes = calls
+              .where((call) => call.method == 'zonedSchedule')
+              .map(
+                (call) => DateTime.parse(
+                  (call.arguments as Map)['scheduledDateTime'] as String,
+                ),
+              )
+              .toList();
+          expect(scheduledTimes.single, DateTime(2026, 11, 21, 0, 15));
+
+          calls.clear();
+          await service.rescheduleAssignments(
+            [
+              Assignment(
+                id: 'cx:work:1:2:night',
+                courseName: '计算机网络',
+                title: '实验报告',
+                deadlineAt: tz.TZDateTime(shanghai, 2026, 11, 21, 0, 30),
+                requirementsText: '',
+                status: 'pending',
+                lastSyncedAt: now,
+                deadlineTrusted: true,
               ),
-            )
-            .toList();
-        expect(scheduledTimes, [
-          DateTime(2030, 11, 20, 22, 30),
-          DateTime(2030, 11, 21, 0, 0),
-        ]);
+            ],
+            offsetsMinutes: [30],
+          );
+          scheduledTimes = calls
+              .where((call) => call.method == 'zonedSchedule')
+              .map(
+                (call) => DateTime.parse(
+                  (call.arguments as Map)['scheduledDateTime'] as String,
+                ),
+              )
+              .toList();
+          expect(scheduledTimes, [
+            DateTime(2026, 11, 20, 22, 30),
+            DateTime(2026, 11, 21, 0, 0),
+          ]);
+        });
       },
     );
 

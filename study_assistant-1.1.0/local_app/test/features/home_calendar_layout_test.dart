@@ -12,12 +12,19 @@ import 'package:journal_core/journal_core.dart';
 
 import '../support/test_assembler.dart';
 
+final _fixedNow = DateTime.utc(2026, 11, 20, 4);
+
 class _Store extends TestJournalScope {
-  _Store(this.records)
+  _Store(this.records, {DateTime Function()? clock})
     : super.create(
         sessionStore: SecureSessionStore(),
-        notificationService: LocalNotificationService(),
-        widgetSnapshotService: WidgetSnapshotService(),
+        notificationService: LocalNotificationService(
+          clock: clock ?? (() => _fixedNow),
+        ),
+        widgetSnapshotService: WidgetSnapshotService(
+          clock: clock ?? (() => _fixedNow),
+        ),
+        clock: clock ?? (() => _fixedNow),
       ) {
     bindOverrides(
       home: _LayoutHomeView(controllers!.home, this),
@@ -63,7 +70,7 @@ Assignment _exam(String id, {DateTime? start, String course = 'A'}) =>
       deadlineAt: null,
       requirementsText: '',
       status: 'pending',
-      lastSyncedAt: DateTime.now(),
+      lastSyncedAt: _fixedNow,
       exam: ExamInfo(
         examId: id,
         courseId: 'c',
@@ -81,7 +88,7 @@ Assignment _work(String id, {DateTime? deadline}) => Assignment(
   requirementsText: '',
   status: 'pending',
   deadlineReadFailed: deadline == null,
-  lastSyncedAt: DateTime.now(),
+  lastSyncedAt: _fixedNow,
 );
 
 Future<void> _home(
@@ -100,7 +107,9 @@ Future<void> _home(
           ).copyWith(textScaler: TextScaler.linear(scale)),
           child: child!,
         ),
-        home: Scaffold(body: AssignmentListScreen(clock: clock)),
+        home: Scaffold(
+          body: AssignmentListScreen(clock: clock ?? (() => _fixedNow)),
+        ),
       ),
     ),
   );
@@ -157,7 +166,7 @@ void main() {
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
-      final later = DateTime.now().add(const Duration(days: 2));
+      final later = _fixedNow.add(const Duration(days: 2));
       final store = _Store([
         _exam('unknown'),
         _work('work', deadline: later),
@@ -190,7 +199,7 @@ void main() {
           _exam(
             'dated-B',
             course: 'B',
-            start: DateTime.now().add(const Duration(days: 1)),
+            start: _fixedNow.add(const Duration(days: 1)),
           ),
           _exam('unknown-A'),
         ])..replaceHomeFiltersForTest(
@@ -213,7 +222,7 @@ void main() {
       final store =
           _Store([
             _exam('unknown'),
-            _exam('dated', start: DateTime.now().add(const Duration(days: 1))),
+            _exam('dated', start: _fixedNow.add(const Duration(days: 1))),
             _work('work'),
           ])..replaceHomeFiltersForTest(
             const HomeFilters(
@@ -228,7 +237,8 @@ void main() {
         routes: [
           GoRoute(
             path: '/assignments',
-            builder: (_, __) => Scaffold(body: AssignmentListScreen()),
+            builder: (_, __) =>
+                Scaffold(body: AssignmentListScreen(clock: () => _fixedNow)),
           ),
         ],
       );
@@ -280,7 +290,8 @@ void main() {
         routes: [
           GoRoute(
             path: '/assignments',
-            builder: (_, __) => Scaffold(body: AssignmentListScreen()),
+            builder: (_, __) =>
+                Scaffold(body: AssignmentListScreen(clock: () => _fixedNow)),
           ),
         ],
       );
@@ -324,7 +335,9 @@ void main() {
       await tester.pumpWidget(
         JournalScope(
           data: store,
-          child: MaterialApp(home: Scaffold(body: CalendarScreen())),
+          child: MaterialApp(
+            home: Scaffold(body: CalendarScreen(clock: () => _fixedNow)),
+          ),
         ),
       );
       await tester.pumpAndSettle();
@@ -352,7 +365,7 @@ void main() {
         tester.view.devicePixelRatio = 1;
         addTearDown(tester.view.resetPhysicalSize);
         addTearDown(tester.view.resetDevicePixelRatio);
-        final today = PersonalWorkspace.dayKey(DateTime.now());
+        final today = PersonalWorkspace.dayKey(_fixedNow);
         final store = _Store([])
           ..replacePersonalForTest(
             PersonalWorkspace(
@@ -387,7 +400,8 @@ void main() {
         routes: [
           GoRoute(
             path: '/assignments',
-            builder: (_, __) => Scaffold(body: AssignmentListScreen()),
+            builder: (_, __) =>
+                Scaffold(body: AssignmentListScreen(clock: () => _fixedNow)),
           ),
           GoRoute(
             path: '/agenda',
@@ -431,7 +445,7 @@ void main() {
   testWidgets(
     'scrolled home sliver header opens agenda and hides in recovery scope',
     (tester) async {
-      final now = DateTime.now();
+      final now = _fixedNow;
       final store = _Store([
         for (var i = 0; i < 12; i++)
           _work('item-$i', deadline: now.add(Duration(days: i + 1))),
@@ -442,7 +456,8 @@ void main() {
         routes: [
           GoRoute(
             path: '/assignments',
-            builder: (_, __) => Scaffold(body: AssignmentListScreen()),
+            builder: (_, __) =>
+                Scaffold(body: AssignmentListScreen(clock: () => _fixedNow)),
           ),
           GoRoute(
             path: '/agenda',
@@ -484,7 +499,8 @@ void main() {
         routes: [
           GoRoute(
             path: '/assignments',
-            builder: (_, __) => Scaffold(body: AssignmentListScreen()),
+            builder: (_, __) =>
+                Scaffold(body: AssignmentListScreen(clock: () => _fixedNow)),
           ),
         ],
       );

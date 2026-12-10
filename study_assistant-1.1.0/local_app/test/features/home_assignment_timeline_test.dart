@@ -18,12 +18,19 @@ import '../support/core_test_fakes.dart' as f;
 
 import '../support/test_assembler.dart';
 
+final _fixedNow = DateTime.utc(2026, 11, 20, 4);
+
 class _Store extends TestJournalScope {
-  _Store()
+  _Store({DateTime Function()? clock})
     : super.create(
         sessionStore: SecureSessionStore(),
-        notificationService: LocalNotificationService(),
-        widgetSnapshotService: WidgetSnapshotService(),
+        notificationService: LocalNotificationService(
+          clock: clock ?? (() => _fixedNow),
+        ),
+        widgetSnapshotService: WidgetSnapshotService(
+          clock: clock ?? (() => _fixedNow),
+        ),
+        clock: clock ?? (() => _fixedNow),
       ) {
     bindOverrides(home: _TimelineHomeView(controllers!.home, this));
   }
@@ -58,7 +65,7 @@ Assignment _work(
   requirementsText: '',
   status: 'pending',
   submitUrl: submitUrl,
-  lastSyncedAt: DateTime.now(),
+  lastSyncedAt: _fixedNow,
 );
 
 DateTime _chinaTime(DateTime now, int dayOffset, int hour) {
@@ -83,7 +90,7 @@ void main() {
   testWidgets(
     'all home sort modes keep their order and add trusted date headings',
     (tester) async {
-      final now = DateTime.now();
+      final now = _fixedNow;
       final dayOne = _chinaTime(now, 1, 10);
       final dayTwo = _chinaTime(now, 2, 9);
       final alpha = _work(
@@ -122,7 +129,9 @@ void main() {
       await tester.pumpWidget(
         JournalScope(
           data: store,
-          child: MaterialApp(home: Scaffold(body: AssignmentListScreen())),
+          child: MaterialApp(
+            home: Scaffold(body: AssignmentListScreen(clock: () => _fixedNow)),
+          ),
         ),
       );
 
@@ -186,7 +195,7 @@ void main() {
           'untrusted',
           title: '截止待确认',
           course: '英语',
-          due: DateTime.now().add(const Duration(days: 2)),
+          due: _fixedNow.add(const Duration(days: 2)),
           trusted: false,
         ),
       ]);
@@ -194,7 +203,9 @@ void main() {
     await tester.pumpWidget(
       JournalScope(
         data: store,
-        child: MaterialApp(home: Scaffold(body: AssignmentListScreen())),
+        child: MaterialApp(
+          home: Scaffold(body: AssignmentListScreen(clock: () => _fixedNow)),
+        ),
       ),
     );
 
@@ -223,7 +234,7 @@ void main() {
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetDevicePixelRatio);
     addTearDown(tester.view.resetPhysicalSize);
-    final now = DateTime.now();
+    final now = _fixedNow;
     final due = _chinaTime(now, 1, 14);
     const title = '面向对象程序设计课程综合实验报告与项目复盘总结材料';
     final work = _work(
@@ -250,7 +261,9 @@ void main() {
                 ).copyWith(textScaler: TextScaler.linear(scale)),
                 child: child!,
               ),
-              home: Scaffold(body: AssignmentListScreen()),
+              home: Scaffold(
+                body: AssignmentListScreen(clock: () => _fixedNow),
+              ),
             ),
           ),
         );
@@ -277,7 +290,7 @@ void main() {
   testWidgets(
     'home date headings keep only cross-year prefixes and mark Beijing today and tomorrow',
     (tester) async {
-      final now = DateTime.now();
+      final now = _fixedNow;
       final today = _chinaTime(
         now,
         1,
@@ -303,7 +316,9 @@ void main() {
       await tester.pumpWidget(
         JournalScope(
           data: store,
-          child: MaterialApp(home: Scaffold(body: AssignmentListScreen())),
+          child: MaterialApp(
+            home: Scaffold(body: AssignmentListScreen(clock: () => _fixedNow)),
+          ),
         ),
       );
 
@@ -342,7 +357,7 @@ void main() {
   testWidgets('recovery keeps full work headings and the original time order', (
     tester,
   ) async {
-    final now = DateTime.now();
+    final now = _fixedNow;
     final due = _chinaTime(now, 12, 14);
     final later = _work(
       'later',
@@ -377,7 +392,7 @@ void main() {
   testWidgets('same-day exam retains its full heading in home and recovery', (
     tester,
   ) async {
-    final now = DateTime.now();
+    final now = _fixedNow;
     final start = _chinaTime(now, 1, 9);
     final work = _work(
       'same-day',
@@ -1013,7 +1028,8 @@ Future<GoRouter> _mountRoutedHome(
     routes: [
       GoRoute(
         path: '/assignments',
-        builder: (_, __) => Scaffold(body: AssignmentListScreen()),
+        builder: (_, __) =>
+            Scaffold(body: AssignmentListScreen(clock: () => _fixedNow)),
       ),
     ],
   );

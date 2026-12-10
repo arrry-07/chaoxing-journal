@@ -2,6 +2,9 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+// Flutter's notification plugin uses this zone clock to validate schedules.
+// ignore: depend_on_referenced_packages
+import 'package:clock/clock.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
@@ -187,7 +190,7 @@ void main() {
       final gateway = _FakeGateway()
         ..baseline = true
         ..baselinedSources = {'courseWork'};
-      final deadline = DateTime.now().add(const Duration(days: 2));
+      final deadline = _fixedNow.add(const Duration(days: 2));
       final task = _assignment('task', deadline).copyWith(
         id: 'cx:activity:1:2:task',
         source: AssignmentSource.classroomActivity,
@@ -282,13 +285,13 @@ void main() {
       TestStorageSeeder.empty();
       final gateway = _FakeGateway();
       final client = _ClientQueue([
-        [_assignment('old', DateTime.now().add(const Duration(days: 2)))],
+        [_assignment('old', _fixedNow.add(const Duration(days: 2)))],
         [
-          _assignment('old', DateTime.now().add(const Duration(days: 2))),
+          _assignment('old', _fixedNow.add(const Duration(days: 2))),
           _assignment('new', null),
         ],
         [
-          _assignment('old', DateTime.now().add(const Duration(days: 2))),
+          _assignment('old', _fixedNow.add(const Duration(days: 2))),
           _assignment('new', null),
         ],
       ]);
@@ -323,7 +326,7 @@ void main() {
       final gateway = _FakeGateway();
       final assignment = _assignment(
         'deadline',
-        DateTime.now().add(const Duration(days: 2)),
+        _fixedNow.add(const Duration(days: 2)),
       );
       final store = _store(
         gateway: gateway,
@@ -352,7 +355,7 @@ void main() {
       final gateway = _FakeGateway();
       final assignment = _assignment(
         'stale-hide',
-        DateTime.now().add(const Duration(days: 2)),
+        _fixedNow.add(const Duration(days: 2)),
       );
       final store = _store(
         gateway: gateway,
@@ -411,8 +414,7 @@ void main() {
   }
 
   test('foreground lease waiter preserves the completed peer report', () async {
-    final today = DateTime.now();
-    final now = DateTime(today.year, today.month, today.day, 12, 13);
+    final now = DateTime(2026, 11, 20, 12, 13);
     final previous = now.subtract(const Duration(days: 2));
     await TestStorageSeeder.seedThroughRepositories(
       syncReport: SyncReport(
@@ -527,6 +529,7 @@ void main() {
         final client = _ClientQueue([[]]);
         final repository = LocalAssignmentRepository(
           backgroundReminderGateway: gateway,
+          clock: () => _fixedNow,
         );
         final reader = _store(
           gateway: gateway,
@@ -538,7 +541,7 @@ void main() {
 
         final assignment = _assignment('peer-journal', null);
         final prefs = await SharedPreferences.getInstance();
-        final previous = DateTime.now().subtract(const Duration(days: 1));
+        final previous = _fixedNow.subtract(const Duration(days: 1));
         gateway.onAcquire = () async {
           await repository.mergeAndSave([assignment]);
           if (validStaleReport) {
@@ -830,7 +833,7 @@ void main() {
     final store = _store(
       gateway: gateway,
       client: _ClientQueue([
-        [_assignment('legacy', DateTime.now().add(const Duration(days: 2)))],
+        [_assignment('legacy', _fixedNow.add(const Duration(days: 2)))],
       ]),
       notifications: notifications,
     );
@@ -895,6 +898,7 @@ void main() {
         backgroundReminderGateway: gateway,
         repository: LocalAssignmentRepository(
           backgroundReminderGateway: gateway,
+          clock: () => currentNow,
         ),
         nativeReminderDeliveryEnabled: true,
         reminderHistoryEnabled: true,
@@ -970,7 +974,7 @@ void main() {
       addTearDown(store.dispose);
       await store.restoreSession();
 
-      final due = DateTime.now().add(const Duration(days: 2));
+      final due = _fixedNow.add(const Duration(days: 2));
       await store.notebook.saveNotebook(
         (nb) => StudyNotebook(
           terms: nb.terms,
@@ -1272,7 +1276,7 @@ void main() {
       addTearDown(store.dispose);
       await store.restoreSession();
 
-      final due = DateTime.now().add(const Duration(days: 2));
+      final due = _fixedNow.add(const Duration(days: 2));
       await store.notebook.saveNotebook(
         (nb) => StudyNotebook(
           terms: nb.terms,
@@ -1356,81 +1360,82 @@ void main() {
             .setMockMethodCallHandler(channel, null);
       });
       TestStorageSeeder.empty();
-      final service = LocalNotificationService();
+      final service = LocalNotificationService(clock: () => _fixedNow);
 
-      await service.rescheduleSummary(
-        const [],
-        PersonalWorkspace(
-          summaryEnabled: true,
-          summaryHour: 9,
-          summaryMinute: 0,
-        ),
-        null,
-      );
-      final firstKeys = service.lastScheduleOutcomes
-          .where((o) => o.stage == 'scheduled')
-          .map((o) => o.logicalKey)
-          .toSet();
-      expect(firstKeys, hasLength(7));
+      await withClock(Clock.fixed(_fixedNow), () async {
+        await service.rescheduleSummary(
+          const [],
+          PersonalWorkspace(
+            summaryEnabled: true,
+            summaryHour: 9,
+            summaryMinute: 0,
+          ),
+          null,
+        );
+        final firstKeys = service.lastScheduleOutcomes
+            .where((o) => o.stage == 'scheduled')
+            .map((o) => o.logicalKey)
+            .toSet();
+        expect(firstKeys, hasLength(7));
 
-      await service.rescheduleSummary(
-        const [],
-        PersonalWorkspace(
-          summaryEnabled: true,
-          summaryHour: 21,
-          summaryMinute: 0,
-        ),
-        null,
-      );
-      final replacedCancelled = service.lastScheduleOutcomes
-          .where((o) => o.stage == 'cancelled')
-          .toList();
-      expect(replacedCancelled, hasLength(7));
-      expect(
-        replacedCancelled.every(
-          (o) =>
-              o.reasonCode == 'scheduleReplaced' &&
-              o.evidenceState == 'removed' &&
-              firstKeys.contains(o.logicalKey),
-        ),
-        isTrue,
-      );
+        await service.rescheduleSummary(
+          const [],
+          PersonalWorkspace(
+            summaryEnabled: true,
+            summaryHour: 21,
+            summaryMinute: 0,
+          ),
+          null,
+        );
+        final replacedCancelled = service.lastScheduleOutcomes
+            .where((o) => o.stage == 'cancelled')
+            .toList();
+        expect(replacedCancelled, hasLength(7));
+        expect(
+          replacedCancelled.every(
+            (o) =>
+                o.reasonCode == 'scheduleReplaced' &&
+                o.evidenceState == 'removed' &&
+                firstKeys.contains(o.logicalKey),
+          ),
+          isTrue,
+        );
 
-      final secondKeys = service.lastScheduleOutcomes
-          .where((o) => o.stage == 'scheduled')
-          .map((o) => o.logicalKey)
-          .toSet();
-      await service.rescheduleSummary(
-        const [],
-        PersonalWorkspace(
-          summaryEnabled: false,
-          summaryHour: 21,
-          summaryMinute: 0,
-        ),
-        null,
-      );
-      final disabledCancelled = service.lastScheduleOutcomes
-          .where((o) => o.stage == 'cancelled')
-          .toList();
-      expect(disabledCancelled, hasLength(7));
-      expect(
-        disabledCancelled.every(
-          (o) =>
-              o.reasonCode == 'reminderDisabled' &&
-              o.evidenceState == 'removed' &&
-              secondKeys.contains(o.logicalKey),
-        ),
-        isTrue,
-      );
+        final secondKeys = service.lastScheduleOutcomes
+            .where((o) => o.stage == 'scheduled')
+            .map((o) => o.logicalKey)
+            .toSet();
+        await service.rescheduleSummary(
+          const [],
+          PersonalWorkspace(
+            summaryEnabled: false,
+            summaryHour: 21,
+            summaryMinute: 0,
+          ),
+          null,
+        );
+        final disabledCancelled = service.lastScheduleOutcomes
+            .where((o) => o.stage == 'cancelled')
+            .toList();
+        expect(disabledCancelled, hasLength(7));
+        expect(
+          disabledCancelled.every(
+            (o) =>
+                o.reasonCode == 'reminderDisabled' &&
+                o.evidenceState == 'removed' &&
+                secondKeys.contains(o.logicalKey),
+          ),
+          isTrue,
+        );
+      });
     },
   );
 
   test(
     'Phase 2B background worker reads manual deadline and handles same/different/failed transitions cleanly',
     () async {
-      final anchor = DateTime.now().toUtc();
-      final now = DateTime.utc(anchor.year, anchor.month, anchor.day, 2);
-      final daytimeClock = todayAt(10).add(const Duration(days: 1));
+      final now = DateTime(2026, 11, 20, 10);
+      final daytimeClock = DateTime(2026, 11, 21, 10);
       await TestStorageSeeder.seedThroughRepositories(
         backgroundCheck: const BackgroundCheckSettings(
           enabled: true,
@@ -1517,7 +1522,7 @@ void main() {
         client: client,
         notifications: _NoopNotificationService()
           ..legacyMigrationComplete = true,
-        clock: () => daytimeClock,
+        clock: () => now,
       );
       addTearDown(store.dispose);
       await store.restoreSession();
@@ -1562,7 +1567,10 @@ void main() {
       await store.sync.syncAssignments();
       final syncedSame = store.home.findAssignment(workSame.id)!;
       final syncedDiff = store.home.findAssignment(workDiff.id)!;
-      expect(store.home.manualDeadlineFor(syncedSame)?.toUtc(), manualSameAt);
+      expect(
+        store.home.manualDeadlineFor(syncedSame)?.toUtc(),
+        manualSameAt.toUtc(),
+      );
       expect(
         store.home.courseworkEntryFor(syncedSame)!.officialTakenOver,
         isTrue,
@@ -1583,7 +1591,10 @@ void main() {
       await store.sync.syncAssignments();
       final failedSame = store.home.findAssignment(workSame.id)!;
       final failedDiff = store.home.findAssignment(workDiff.id)!;
-      expect(store.home.manualDeadlineFor(failedSame)?.toUtc(), manualSameAt);
+      expect(
+        store.home.manualDeadlineFor(failedSame)?.toUtc(),
+        manualSameAt.toUtc(),
+      );
       expect(store.home.effectiveDeadlineFor(failedSame), isNull);
       expect(store.home.effectiveDeadlineFor(failedDiff), isNull);
       expect(
@@ -1752,9 +1763,10 @@ void main() {
   );
 }
 
+final _fixedNow = DateTime.utc(2026, 11, 20, 4).toLocal();
+
 DateTime todayAt(int hour, [int minute = 0]) {
-  final now = DateTime.now();
-  return DateTime(now.year, now.month, now.day, hour, minute);
+  return DateTime(2026, 11, 20, hour, minute);
 }
 
 JournalControllers _store({
@@ -1775,12 +1787,15 @@ JournalControllers _store({
   backgroundReminderGateway: gateway,
   repository:
       repository ??
-      LocalAssignmentRepository(backgroundReminderGateway: gateway),
+      LocalAssignmentRepository(
+        backgroundReminderGateway: gateway,
+        clock: clock ?? (() => _fixedNow),
+      ),
   nativeReminderDeliveryEnabled: true,
   notificationRemoteStart: remoteStart,
   manageBackgroundSchedule: manageBackgroundSchedule,
   logRecorder: logRecorder,
-  clock: clock,
+  clock: clock ?? (() => _fixedNow),
 );
 
 Assignment _assignment(String suffix, DateTime? deadline) => Assignment(
@@ -1790,7 +1805,7 @@ Assignment _assignment(String suffix, DateTime? deadline) => Assignment(
   deadlineAt: deadline,
   requirementsText: '',
   status: 'pending',
-  lastSyncedAt: DateTime.now(),
+  lastSyncedAt: _fixedNow,
   deadlineTrusted: true,
 );
 
@@ -1947,7 +1962,7 @@ class _NoopNotificationService extends LocalNotificationService {
     return PluginScheduleEvidenceSnapshot(
       items: const [],
       error: null,
-      checkedAt: DateTime.now(),
+      checkedAt: _fixedNow,
     );
   }
 
@@ -2158,7 +2173,7 @@ class _FakeGateway extends BackgroundReminderGateway {
   }) async {
     inspectedBatches.add(subjectRefs.length);
     return ReminderSubjectEvidence(
-      checkedAt: DateTime.now(),
+      checkedAt: _fixedNow,
       nativeEvents: const [],
       pluginEvidence: const [],
       queryWarnings: const [],

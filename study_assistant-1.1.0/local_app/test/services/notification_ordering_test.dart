@@ -1,5 +1,8 @@
 import 'dart:async';
 import 'dart:convert';
+// Flutter's notification plugin uses this zone clock to validate schedules.
+// ignore: depend_on_referenced_packages
+import 'package:clock/clock.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
@@ -231,30 +234,36 @@ void main() {
   test(
     'deleting a delivered manual reminder uses native channel ownership without payload',
     () async {
-      final fixedNow = DateTime(2030, 11, 20, 10, 0);
+      final fixedNow = DateTime(2026, 11, 20, 12, 0);
       final service = LocalNotificationService(clock: () => fixedNow);
-      await service.rescheduleManual([
-        ManualEntry(
-          id: 'qa-manual',
-          title: 'QA',
-          kind: 'exam',
-          at: fixedNow.add(const Duration(hours: 1)),
-          remind: true,
-        ),
-      ]);
-      final id = pending.single['id'];
-      pending.clear();
-      active.add({'id': id, 'channelId': 'personal_schedule_v3', 'tag': null});
-      await service.rescheduleManual([]);
-      expect(active, isEmpty);
-      expect(pending, isEmpty);
-      expect(await service.hasPendingScheduleRecovery(), false);
+      await withClock(Clock.fixed(fixedNow), () async {
+        await service.rescheduleManual([
+          ManualEntry(
+            id: 'qa-manual',
+            title: 'QA',
+            kind: 'exam',
+            at: fixedNow.add(const Duration(hours: 1)),
+            remind: true,
+          ),
+        ]);
+        final id = pending.single['id'];
+        pending.clear();
+        active.add({
+          'id': id,
+          'channelId': 'personal_schedule_v3',
+          'tag': null,
+        });
+        await service.rescheduleManual([]);
+        expect(active, isEmpty);
+        expect(pending, isEmpty);
+        expect(await service.hasPendingScheduleRecovery(), false);
+      });
     },
   );
   test(
     'active query failure still cancels provable pending manual reminders',
     () async {
-      final fixedNow = DateTime(2030, 11, 20, 10, 0);
+      final fixedNow = DateTime(2026, 11, 20, 12, 0);
       final service = LocalNotificationService(clock: () => fixedNow);
       ManualEntry entry(String id) => ManualEntry(
         id: id,
@@ -263,25 +272,30 @@ void main() {
         at: fixedNow.add(const Duration(hours: 1)),
         remind: true,
       );
-      await service.rescheduleManual([entry('qa-delete'), entry('qa-keep')]);
-      final deleteId =
-          pending.firstWhere((item) => item['payload'] == 'p:qa-delete')['id']
-              as int;
+      await withClock(Clock.fixed(fixedNow), () async {
+        await service.rescheduleManual([entry('qa-delete'), entry('qa-keep')]);
+        final deleteId =
+            pending.firstWhere((item) => item['payload'] == 'p:qa-delete')['id']
+                as int;
 
-      failActive = true;
-      await service.rescheduleManual([entry('qa-keep')]);
+        failActive = true;
+        await service.rescheduleManual([entry('qa-keep')]);
 
-      expect(pending.any((item) => item['id'] == deleteId), false);
-      expect(pending.where((item) => item['payload'] == 'p:qa-keep').length, 1);
-      expect(service.lastWarning, contains('完整性未确认'));
-      failActive = false;
-      expect(await service.hasPendingScheduleRecovery(), false);
+        expect(pending.any((item) => item['id'] == deleteId), false);
+        expect(
+          pending.where((item) => item['payload'] == 'p:qa-keep').length,
+          1,
+        );
+        expect(service.lastWarning, contains('完整性未确认'));
+        failActive = false;
+        expect(await service.hasPendingScheduleRecovery(), false);
+      });
     },
   );
   test(
     'active query failure keeps journal for delivered manual reminder without payload',
     () async {
-      final fixedNow = DateTime(2030, 11, 20, 10, 0);
+      final fixedNow = DateTime(2026, 11, 20, 12, 0);
       final service = LocalNotificationService(clock: () => fixedNow);
       ManualEntry entry(String id) => ManualEntry(
         id: id,
@@ -290,24 +304,68 @@ void main() {
         at: fixedNow.add(const Duration(hours: 1)),
         remind: true,
       );
-      await service.rescheduleManual([
-        entry('qa-delete'),
-        entry('qa-delivered'),
-      ]);
-      final deleteId =
-          pending.firstWhere((item) => item['payload'] == 'p:qa-delete')['id']
-              as int;
-      final deliveredId =
-          pending.firstWhere(
-                (item) => item['payload'] == 'p:qa-delivered',
-              )['id']
-              as int;
-      pending.removeWhere((item) => item['id'] == deliveredId);
-      active.add({
-        'id': deliveredId,
-        'channelId': 'personal_schedule_v3',
-        'tag': null,
+      await withClock(Clock.fixed(fixedNow), () async {
+        await service.rescheduleManual([
+          entry('qa-delete'),
+          entry('qa-delivered'),
+        ]);
+        final deleteId =
+            pending.firstWhere((item) => item['payload'] == 'p:qa-delete')['id']
+                as int;
+        final deliveredId =
+            pending.firstWhere(
+                  (item) => item['payload'] == 'p:qa-delivered',
+                )['id']
+                as int;
+        pending.removeWhere((item) => item['id'] == deliveredId);
+        active.add({
+          'id': deliveredId,
+          'channelId': 'personal_schedule_v3',
+          'tag': null,
+        });
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.setString(
+          'notification_schedule_v2_journal_manual',
+          jsonEncode({
+            'version': 2,
+            'category': 'manual',
+            'phase': 'committed',
+            'oldIds': [deleteId, deliveredId],
+            'newIds': <int>[],
+          }),
+        );
+
+        failActive = true;
+        await expectLater(service.rescheduleManual([]), throwsStateError);
+
+        expect(pending.any((item) => item['id'] == deleteId), false);
+        expect(active.single['id'], deliveredId);
+        expect(await service.hasPendingScheduleRecovery(), true);
+        expect(service.lastWarning, contains('1 条旧提醒仍待核对'));
+        final journal =
+            jsonDecode(
+                  prefs.getString('notification_schedule_v2_journal_manual')!,
+                )
+                as Map;
+        expect(journal['oldIds'], [deliveredId]);
       });
+    },
+  );
+  test('active query failure does not cancel an invalid p payload', () async {
+    final now = DateTime(2026, 11, 20, 12, 0);
+    final service = LocalNotificationService(clock: () => now);
+    await withClock(Clock.fixed(now), () async {
+      await service.rescheduleManual([
+        ManualEntry(
+          id: 'qa-invalid',
+          title: 'QA',
+          kind: 'todo',
+          at: now.add(const Duration(hours: 1)),
+          remind: true,
+        ),
+      ]);
+      final id = pending.single['id'] as int;
+      pending.single['payload'] = 'p:';
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString(
         'notification_schedule_v2_journal_manual',
@@ -315,7 +373,7 @@ void main() {
           'version': 2,
           'category': 'manual',
           'phase': 'committed',
-          'oldIds': [deleteId, deliveredId],
+          'oldIds': [id],
           'newIds': <int>[],
         }),
       );
@@ -323,94 +381,54 @@ void main() {
       failActive = true;
       await expectLater(service.rescheduleManual([]), throwsStateError);
 
-      expect(pending.any((item) => item['id'] == deleteId), false);
-      expect(active.single['id'], deliveredId);
+      expect(pending.single['id'], id);
       expect(await service.hasPendingScheduleRecovery(), true);
       expect(service.lastWarning, contains('1 条旧提醒仍待核对'));
-      final journal =
-          jsonDecode(
-                prefs.getString('notification_schedule_v2_journal_manual')!,
-              )
-              as Map;
-      expect(journal['oldIds'], [deliveredId]);
-    },
-  );
-  test('active query failure does not cancel an invalid p payload', () async {
-    final now = DateTime(2030, 11, 20, 10, 0);
-    final service = LocalNotificationService(clock: () => now);
-    await service.rescheduleManual([
-      ManualEntry(
-        id: 'qa-invalid',
-        title: 'QA',
-        kind: 'todo',
-        at: now.add(const Duration(hours: 1)),
-        remind: true,
-      ),
-    ]);
-    final id = pending.single['id'] as int;
-    pending.single['payload'] = 'p:';
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(
-      'notification_schedule_v2_journal_manual',
-      jsonEncode({
-        'version': 2,
-        'category': 'manual',
-        'phase': 'committed',
-        'oldIds': [id],
-        'newIds': <int>[],
-      }),
-    );
-
-    failActive = true;
-    await expectLater(service.rescheduleManual([]), throwsStateError);
-
-    expect(pending.single['id'], id);
-    expect(await service.hasPendingScheduleRecovery(), true);
-    expect(service.lastWarning, contains('1 条旧提醒仍待核对'));
+    });
   });
   for (final category in ['assignments', 'summary']) {
     test(
       'retiring delivered $category uses native channel ownership',
       () async {
-        final service = LocalNotificationService();
-        if (category == 'assignments') {
-          final baseNow = DateTime(2030, 11, 20, 10, 0);
-          await service.rescheduleAssignments(
-            [
-              f
-                  .sample('shared')
-                  .copyWith(deadlineAt: baseNow.add(const Duration(days: 2))),
-            ],
-            offsetsMinutes: [30],
-          );
-        } else {
-          await service.rescheduleSummary(
-            [f.sample('shared')],
-            PersonalWorkspace(summaryEnabled: true),
-            DateTime.now(),
-          );
-        }
-        expect(pending, isNotEmpty);
-        final first = pending.removeAt(0);
-        active.add({
-          'id': first['id'],
-          'channelId': category == 'assignments'
-              ? 'assignment_deadlines'
-              : 'daily_summary',
-          'tag': null,
+        final fixedNow = DateTime(2026, 11, 20, 12, 0);
+        final service = LocalNotificationService(clock: () => fixedNow);
+        await withClock(Clock.fixed(fixedNow), () async {
+          if (category == 'assignments') {
+            await service.rescheduleAssignments(
+              [
+                f
+                    .sample('shared')
+                    .copyWith(
+                      deadlineAt: fixedNow.add(const Duration(days: 2)),
+                    ),
+              ],
+              offsetsMinutes: [30],
+            );
+          } else {
+            await service.rescheduleSummary(
+              [f.sample('shared')],
+              PersonalWorkspace(summaryEnabled: true),
+              fixedNow,
+            );
+          }
+          expect(pending, isNotEmpty);
+          final first = pending.removeAt(0);
+          active.add({
+            'id': first['id'],
+            'channelId': category == 'assignments'
+                ? 'assignment_deadlines'
+                : 'daily_summary',
+            'tag': null,
+          });
+          if (category == 'assignments') {
+            await service.rescheduleAssignments([], offsetsMinutes: [30]);
+          } else {
+            await service.rescheduleSummary([], PersonalWorkspace(), fixedNow);
+          }
+          expect(active, isEmpty);
+          expect(pending, isEmpty);
+          expect(await service.hasPendingScheduleRecovery(), false);
         });
-        if (category == 'assignments') {
-          await service.rescheduleAssignments([], offsetsMinutes: [30]);
-        } else {
-          await service.rescheduleSummary(
-            [],
-            PersonalWorkspace(),
-            DateTime.now(),
-          );
-        }
-        expect(active, isEmpty);
-        expect(pending, isEmpty);
-        expect(await service.hasPendingScheduleRecovery(), false);
       },
     );
   }
@@ -427,23 +445,28 @@ void main() {
     test(
       'v2 manual recovery rejects conflicting native evidence $evidence',
       () async {
-        final now = DateTime(2030, 11, 20, 10, 0);
+        final now = DateTime(2026, 11, 20, 12, 0);
         final service = LocalNotificationService(clock: () => now);
-        await service.rescheduleManual([
-          ManualEntry(
-            id: 'qa-manual',
-            title: 'QA',
-            kind: 'exam',
-            at: now.add(const Duration(hours: 1)),
-            remind: true,
-          ),
-        ]);
-        final id = pending.single['id'];
-        pending.clear();
-        active.add({'id': id, ...evidence});
-        await expectLater(service.rescheduleManual([]), throwsFormatException);
-        expect(active.single['id'], id);
-        expect(await service.hasPendingScheduleRecovery(), true);
+        await withClock(Clock.fixed(now), () async {
+          await service.rescheduleManual([
+            ManualEntry(
+              id: 'qa-manual',
+              title: 'QA',
+              kind: 'exam',
+              at: now.add(const Duration(hours: 1)),
+              remind: true,
+            ),
+          ]);
+          final id = pending.single['id'];
+          pending.clear();
+          active.add({'id': id, ...evidence});
+          await expectLater(
+            service.rescheduleManual([]),
+            throwsFormatException,
+          );
+          expect(active.single['id'], id);
+          expect(await service.hasPendingScheduleRecovery(), true);
+        });
       },
     );
   }

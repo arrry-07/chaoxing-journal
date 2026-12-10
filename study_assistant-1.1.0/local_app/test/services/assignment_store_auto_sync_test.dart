@@ -937,8 +937,9 @@ void main() {
     'sync timestamp mirror failures are visible and canonical report survives',
     () async {
       TestStorageSeeder.empty();
+      final fixedNow = DateTime.utc(2026, 11, 20, 4);
       final client = _QueuedChaoxingClient([
-        [_assignment(deadlineAt: DateTime.now().add(const Duration(days: 2)))],
+        [_assignment(deadlineAt: fixedNow.add(const Duration(days: 2)))],
       ]);
       final store = JournalTestHarness.createControllers(
         sessionStore: _MemorySessionStore(
@@ -948,6 +949,7 @@ void main() {
         notificationService: _RecordingNotificationService(),
         widgetSnapshotService: FakeWidgetSnapshotService(),
         chaoxingClient: client,
+        clock: () => fixedNow,
       );
       addTearDown(store.dispose);
       await store.restoreSession();
@@ -1045,8 +1047,9 @@ void main() {
   test(
     'startup reconciles a running report with a newer durable data timestamp',
     () async {
-      final attempted = DateTime.now().subtract(const Duration(minutes: 5));
-      final dataSaved = DateTime.now().subtract(const Duration(minutes: 2));
+      final fixedNow = DateTime.utc(2026, 11, 20, 4).toLocal();
+      final attempted = fixedNow.subtract(const Duration(minutes: 5));
+      final dataSaved = fixedNow.subtract(const Duration(minutes: 2));
       await TestStorageSeeder.seedThroughRepositories(
         syncAttemptAt: attempted,
         syncDataAt: dataSaved,
@@ -1063,6 +1066,7 @@ void main() {
         ),
         notificationService: _RecordingNotificationService(),
         widgetSnapshotService: FakeWidgetSnapshotService(),
+        clock: () => fixedNow,
       );
       addTearDown(store.dispose);
       await store.restoreSession();
@@ -1085,11 +1089,12 @@ void main() {
   test(
     'corrupt sync report is recovered as partial when journal has data',
     () async {
+      final fixedNow = DateTime.utc(2026, 11, 20, 4).toLocal();
       TestStorageSeeder.seedRaw({'sync_report_v1': '{broken-json'});
-      final repository = LocalAssignmentRepository();
-      final savedAt = DateTime.now().subtract(const Duration(minutes: 3));
+      final repository = LocalAssignmentRepository(clock: () => fixedNow);
+      final savedAt = fixedNow.subtract(const Duration(minutes: 3));
       await repository.mergeAndSave([
-        _assignment(deadlineAt: DateTime.now().add(const Duration(days: 2))),
+        _assignment(deadlineAt: fixedNow.add(const Duration(days: 2))),
       ]);
       final durable = await repository.lastSyncAt();
       expect(durable, isNotNull);
@@ -1098,6 +1103,7 @@ void main() {
         notificationService: _RecordingNotificationService(),
         widgetSnapshotService: FakeWidgetSnapshotService(),
         repository: repository,
+        clock: () => fixedNow,
       );
       addTearDown(store.dispose);
 
@@ -1124,16 +1130,17 @@ void main() {
   test(
     'corrupt report recovers partial-sync data timestamp and persists repaired report',
     () async {
-      final attempted = DateTime.now().subtract(const Duration(minutes: 4));
-      final dataSaved = DateTime.now().subtract(const Duration(minutes: 2));
+      final fixedNow = DateTime.utc(2026, 11, 20, 4).toLocal();
+      final attempted = fixedNow.subtract(const Duration(minutes: 4));
+      final dataSaved = fixedNow.subtract(const Duration(minutes: 2));
       TestStorageSeeder.seedRaw({
         'sync_attempt_at': attempted.toUtc().toIso8601String(),
         'sync_data_at': dataSaved.toUtc().toIso8601String(),
         'sync_report_v1': '{broken-json',
       });
-      final repository = LocalAssignmentRepository();
+      final repository = LocalAssignmentRepository(clock: () => fixedNow);
       await repository.mergeAndSave([
-        _assignment(deadlineAt: DateTime.now().add(const Duration(days: 2))),
+        _assignment(deadlineAt: fixedNow.add(const Duration(days: 2))),
       ], completeSync: false);
       expect(
         await repository.lastSyncAt(),
@@ -1149,6 +1156,7 @@ void main() {
         notificationService: _RecordingNotificationService(),
         widgetSnapshotService: FakeWidgetSnapshotService(),
         repository: repository,
+        clock: () => fixedNow,
       );
       addTearDown(store.dispose);
 
@@ -1177,7 +1185,8 @@ void main() {
   test(
     'newer durable full-sync timestamp downgrades stale success report and persists repair',
     () async {
-      final previous = DateTime.now().subtract(const Duration(days: 1));
+      final fixedNow = DateTime.utc(2026, 11, 20, 4).toLocal();
+      final previous = fixedNow.subtract(const Duration(days: 1));
       await TestStorageSeeder.seedThroughRepositories(
         syncAttemptAt: previous,
         syncDataAt: previous,
@@ -1189,9 +1198,9 @@ void main() {
           succeededCourses: 1,
         ),
       );
-      final repository = LocalAssignmentRepository();
+      final repository = LocalAssignmentRepository(clock: () => fixedNow);
       await repository.mergeAndSave([
-        _assignment(deadlineAt: DateTime.now().add(const Duration(days: 2))),
+        _assignment(deadlineAt: fixedNow.add(const Duration(days: 2))),
       ]);
       final durable = await repository.lastSyncAt();
       expect(durable, isNotNull);
@@ -1203,6 +1212,7 @@ void main() {
         notificationService: _RecordingNotificationService(),
         widgetSnapshotService: FakeWidgetSnapshotService(),
         repository: repository,
+        clock: () => fixedNow,
       );
       addTearDown(store.dispose);
 
@@ -1237,7 +1247,8 @@ void main() {
   test(
     'failed running-report write retains the new attempt timestamp',
     () async {
-      final previousAttempt = DateTime.now().subtract(const Duration(days: 1));
+      final fixedNow = DateTime.utc(2026, 11, 20, 4).toLocal();
+      final previousAttempt = fixedNow.subtract(const Duration(days: 1));
       await TestStorageSeeder.seedThroughRepositories(
         syncAttemptAt: previousAttempt,
         syncReport: SyncReport(
@@ -1256,6 +1267,7 @@ void main() {
         notificationService: _RecordingNotificationService(),
         widgetSnapshotService: FakeWidgetSnapshotService(),
         chaoxingClient: client,
+        clock: () => fixedNow,
       );
       addTearDown(store.dispose);
       await store.restoreSession();
@@ -1290,8 +1302,9 @@ void main() {
     'failed final report write recovers saved data as partial after restart',
     () async {
       TestStorageSeeder.empty();
+      final fixedNow = DateTime.utc(2026, 11, 20, 4);
       final client = _QueuedChaoxingClient([
-        [_assignment(deadlineAt: DateTime.now().add(const Duration(days: 2)))],
+        [_assignment(deadlineAt: fixedNow.add(const Duration(days: 2)))],
       ]);
       final store = JournalTestHarness.createControllers(
         sessionStore: _MemorySessionStore(
@@ -1301,6 +1314,7 @@ void main() {
         notificationService: _RecordingNotificationService(),
         widgetSnapshotService: FakeWidgetSnapshotService(),
         chaoxingClient: client,
+        clock: () => fixedNow,
       );
       addTearDown(store.dispose);
       await store.restoreSession();
