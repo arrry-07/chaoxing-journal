@@ -5,7 +5,7 @@
 | 层级 | 读取规则 |
 | --- | --- |
 | L0 热层 | 默认必读本文件与 [PROJECT_STATE.md](docs/ai-workflow/PROJECT_STATE.md)（合集 ≤80 行 / ≤9 KB，机检）。改前先核分支、HEAD、工作区、暂存区与相关源码/测试。 |
-| L1 温层 | 按需点读 [文档索引](docs/README.md)、[验证规则](docs/ai-workflow/VALIDATION.md)、[路线图](docs/ROADMAP.md)、[反馈台账](docs/待处理体验反馈.md)、`docs/guides/`、`docs/plans/` 与 `docs/ai-workflow/handoffs/`。 |
+| L1 温层 | 按需点读 [文档索引](docs/README.md)、[验证规则](docs/ai-workflow/VALIDATION.md)、[路线图](docs/ROADMAP.md)、[反馈台账](docs/待处理体验反馈.md)、[问题库](docs/问题库.md)、`docs/guides/`、`docs/plans/` 与 `docs/ai-workflow/handoffs/`。 |
 | L2 冷层 | 普通搜索由 `.ignore` 排除归档与架构渲染图。核实旧契约/验收时仅沿活跃链接或用户指定路径定点读；禁止扫归档或读 `docs/architecture/*.html|*.svg`。 |
 | Skill 路由 | 出方案、改码、排障、审码或发版前**必查** [Skill 强制路由表](.agents/rules/skill-routing.md)，命中先读对应 `SKILL.md`。 |
 
