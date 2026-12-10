@@ -1,6 +1,6 @@
 # 课业手记 Flutter 应用
 
-主入口 `lib/main.dart`。页面在 `lib/src/features`，同步与提醒状态在 `lib/src/services/assignment_store.dart`，学习通客户端/解析器/本机迁移仓库在 `lib/src/local`。Android 原生小组件位于 `android/app/src/main`。
+主入口 `lib/main.dart`。页面在 `lib/src/features`，领域控制器与 `JournalScope` 在 `lib/src/domain`，`SharedPreferences` 仓储与多账号切号恢复状态机在 `lib/src/local`，四个零 Flutter 纯 Dart 包位于上层 `../packages/`（`journal_core`、`chaoxing_client`、`campus_client`、`journal_data`），Pigeon 通道与 Android 原生宿主/提醒库/小组件位于 `pigeons/` 与 `android/app/src/main`。
 
 查阅[仓库首页](../../README.md)、[当前工程状态](../../docs/ai-workflow/PROJECT_STATE.md)、[正式发布验收](../../docs/验收.md)和[文档索引](../../docs/README.md)。
 

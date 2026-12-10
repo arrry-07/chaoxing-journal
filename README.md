@@ -10,7 +10,7 @@
 
 这是社区维护的第三方工具，与学习通官方没有隶属关系。作业作答与提交仍需在学习通完成。
 
-**2.1.0（168）** 全面焕新「纸墨·轻陶」浅深色手记界面与长列表流畅度，重构首页、详情、日历、统计、课程与个人设置，支持宽屏可滚动侧栏、Android 14+ 预测性返回及锁色桌面小组件。已有恢复码与本机数据可直接覆盖保留。[安装与使用](docs/guides/安装与使用.md) · [版本记录](CHANGELOG.md)
+当前正式版 **2.7.0（178）** 延续「纸墨·轻陶」浅深色手记界面与长列表流畅度，集成长沙理工 7 项校园服务与 16 节周课表、待办与课业端到端加密云同步，并已完成多账号异常切号前向隔离恢复、登出围栏与四纯包/Pigeon 工程治理。已有恢复码与本机数据可直接覆盖保留。[安装与使用](docs/guides/安装与使用.md) · [版本记录](CHANGELOG.md)
 
 ## 功能
 
@@ -78,9 +78,13 @@ flutter build apk --debug --no-pub --target-platform android-arm64,android-x64
 
 ```text
 .github/                       CI、Issue 表单与 PR 模板
-study_assistant-1.1.0/local_app/ Flutter 应用、Android/iOS 工程与测试
-references/xuexitong-cli/       固定版本的只读接口参考
-docs/guides/                   使用、开发、隐私指南
+study_assistant-1.1.0/
+  local_app/                   Flutter 应用、领域控制器、Pigeon 桥、Android/iOS 工程与测试
+  packages/                    4 个零 Flutter 纯 Dart 包（journal_core / chaoxing_client / campus_client / journal_data）
+references/xuexitong-cli/      固定版本的只读接口参考
+docs/adr/                      跨版本架构决策记录（ADR-0001–0012）
+docs/architecture/             系统架构图、数据流图与 SQLite ERD 导航
+docs/guides/                   使用、开发、界面规范、隐私与分发指南
 docs/images/                   合成数据的界面预览
 docs/archive/                  历史验收与实施资料
 ```

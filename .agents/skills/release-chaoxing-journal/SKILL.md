@@ -19,7 +19,7 @@ Use `verified-delivery` for general delivery evidence and the approved project p
    present, and the applicable release/update guide. Determine the requested
    endpoint before checking remote release state; docs-only work needs no
    version-occupancy query or app build. For Stage 2 formal releases, complete
-   one upfront pre-flight check (version/buildCode occupancy, T3 device claim
+   one upfront pre-flight check (version/buildCode occupancy, Orca device
    readiness, local `GITEE_TOKEN` availability without echoing, and website
    backup sync authorization) before freezing.
 2. Preserve unrelated changes; never stage the whole dirty worktree.
@@ -95,7 +95,7 @@ Use `verified-delivery` for general delivery evidence and the approved project p
   and signer. Verify identity, SDK, ABI, signature, ZIP, alignment, and SHA-256.
 - Confirm each device's role with the
   [device roles](references/release-runbook.md#device-roles) table before any
-  install; T3 labels and old serials are hints only. Use the data-preserving
+  install; Orca device labels and old serials are hints only. Use the data-preserving
   MuMu `学习通` instance; the Huawei physical device may be used proactively
   when connected (maintainer authorization 2026-12-02). Never uninstall or
   clear either; single-device destructive/fresh-install/reset tests may use a
@@ -103,11 +103,11 @@ Use `verified-delivery` for general delivery evidence and the approved project p
   and offline / airplane-mode / Wi-Fi-off scenarios go strictly to the paired
   host-pipe Android SDK AVDs (`cx-journal-iso35` + `cx-journal-fb015-peer35`,
   never disconnect network on MuMu instances). For both MuMu emulator and physical devices, drive app
-  launch, taps, swipes, text entry, and screenshots through T3 `device_list` ->
-  `device_open` and its bound `agent-device` CLI (never hand-rolled `adb shell input`/`screencap`
-  scripts; reserve `adb` for `install -r`, `pm path`, `dumpsys`, and `logcat`),
-  and call `device_close(shutdown=false)` on data-preserving devices as soon as
-  acceptance ends or before switching threads (`shutdown=true` for temporary
+  launch, taps, swipes, and text entry through `orca emulator devices` ->
+  `orca emulator attach` (taking Android screenshots via `adb -s <serial> exec-out screencap -p > <out.png>`
+  and reserving `adb` for `install -r`, `pm path`, `dumpsys`, and `logcat`),
+  and run `orca emulator kill` on data-preserving devices as soon as
+  acceptance ends or before switching threads (`orca emulator shutdown` for temporary
   isolated AVDs). Inspect representative original screenshots in the current
   session and record the observed behavior. Delegate read-only visual inspection when the reviewer
   lacks access to the originals, batch review is useful, or independent visual

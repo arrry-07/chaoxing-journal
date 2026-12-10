@@ -1,7 +1,7 @@
 # 学习通课业手记 · 架构导航（人机共用）
 
-- **基线 Commit**　架构总图、同步数据流、SQLite v11 物理表图与架构漫游统一锚定 `f5394b5718d34e710ca96b415f5db84d3426759e`（正式版 `v2.6.0+177` 最终主线提交，与 P5 代码等价树并包含 `v2.6.0` Tag，Route A P0–P5 治理终态）。
-- **更新日期** 2026-12-08
+- **基线 Commit**　架构总图、同步数据流、SQLite v11 物理表图与架构漫游统一锚定 `a62ba596ccb00682a807d6d1be8cf3d6b8234a50`（正式版 `v2.7.0+178` 最终主线提交，包含 `v2.7.0` Tag，覆盖 Route A P0–P5 治理终态与问题 b 多账号异常恢复重设计）。
+- **更新日期** 2026-12-10
 - **图件与发布身份**。候选和已公开版本分别见[当前工程状态](../ai-workflow/PROJECT_STATE.md)。
 - **适用范围**：`study_assistant-1.1.0/packages/`（4 个零 Flutter 纯 Dart 包）、`study_assistant-1.1.0/local_app/`（Flutter 界面/领域控制器/仓储实现与 Android 原生宿主/Pigeon 桥/后台提醒层）、`scripts/` 与 `.github/workflows/` 门禁及分发链路；`references/xuexitong-cli/` 仅作只读上游协议参考。
 
@@ -51,18 +51,18 @@
 | 导航壳、主题与刻度系统 | `study_assistant-1.1.0/local_app/lib/src/app/`（`app_shell.dart`、`journal_tokens.dart`、`study_assistant_theme.dart`） | 管理 4 Tab 主壳、浅/深双主题与 `JournalSpacing`/`JournalRadii`/`JournalDurations` 三套刻度、页面转场及 Clawd 伴侣协调；严禁依赖 `local/`、`navigation/` 或外层业务页面 |
 | 业务页面与公共组件 | `study_assistant-1.1.0/local_app/lib/src/features/`、`features/widgets/`（`home_action_bar.dart`、`home_filter_sheet.dart`、`home_list_sections.dart`、`home_timeline_list.dart`） | 覆盖首页、日历、统计、校园、个人页、登录与设置；页面仅通过 `domain/scope/`（`JournalScope` 8 组窄契约与不可变 `ValueListenable<T>`）交互，严禁直连 `local/` 或控制器内部实现 |
 | 领域控制器与作用域 | `local_app/lib/src/domain/`（`journal_controllers.dart`、`scope/journal_scope.dart`、`serial_operation_queue.dart`、`domain_errors.dart`） | 物理退役 `AssignmentStore` 及 5 个 `part`；`JournalControllers`（非 `ChangeNotifier`、零 `local/` 导入）组合共享 `SerialOperationQueue` 与各子域控制器，错误统一归口 `DomainError` 密封层级，切片满足 Tarjan SCC == 1 无环守卫 |
-| 会话、同步与返回检查 | `domain/session/session_controller.dart`、`domain/sync/sync_controller.dart`、`domain/sync/return_check_tracker.dart`、`services/assignment_sync_coordinator.dart` | 编排冷启动恢复、登录切换、四前置条件原生 `isSessionCurrent` 守卫、增量快刷、外部同步对账（`reconcileExternalSyncState`）与 `mutationVersion` 提交时序 |
+| 会话、同步与返回检查 | `domain/session/session_controller.dart`、`domain/sync/sync_controller.dart`、`domain/sync/return_check_tracker.dart`、`services/assignment_sync_coordinator.dart` | 编排冷启动恢复（含 `AccountRestoreOutcome` Stage 7/8 守门）、登录切换与 Policy 2A 登出围栏、四前置条件原生 `isSessionCurrent` 守卫、增量快刷、外部同步对账（`reconcileExternalSyncState`）与 `mutationVersion` 提交时序 |
 | 提醒、个人与显示偏好 | `domain/reminders/reminder_controller.dart`、`domain/personal/personal_controller.dart`、`domain/personal/display_preferences_controller.dart` | 编排提醒规则/健康度、待办/置顶/手动截止/课程设置及独立 `_displayWrites` 队列；`DisplayPreferencesController` 同时提供 `IgnoredUpdateVersionStore` 窄端口 |
-| 云同步与独立校园域 | `domain/cloud_sync/cloud_sync_controller.dart`、`domain/campus/campus_controller.dart`、`services/manual_cloud_sync_engine.dart`、`services/settings_cloud_sync_engine.dart` | `CloudSyncController` 按 `_cloudRevision` 守卫暂停/重置并发并延迟发布；`CampusController` 维护独立校园绑定、分源刷新与崩溃安全解绑围栏 |
+| 云同步与独立校园域 | `domain/cloud_sync/cloud_sync_controller.dart`、`domain/campus/campus_controller.dart`、`services/manual_cloud_sync_engine.dart`、`services/settings_cloud_sync_engine.dart` | `CloudSyncController` 按 `_cloudRevision` 守卫暂停/重置并发、管理单槽未核对恢复副本核验/移除并支持三阶段回退对账；`CampusController` 维护独立校园绑定、分源刷新与崩溃安全解绑围栏 |
 | 四个零 Flutter 纯 Dart 包 | `study_assistant-1.1.0/packages/`：`journal_core`、`chaoxing_client`、`campus_client`、`journal_data`（单锁文件 `pub workspace`） | 全部开启 `strict-casts`/`strict-inference`/`strict-raw-types`；分别承载纯领域模型与时间信任/`FB-005` 策略、学习通多源解析与 `9010` 熔断、长理周日首列动态表头校园接口，以及领域仓储端口、`StorageKeyRegistry` 与 23 条行为契约测试套件 |
-| 本机领域仓储与安全凭据 | `local_app/lib/src/local/`（9 个 `SharedPreferences` 实现文件）、`services/secure_session_store.dart`、`platform/campus_credential_store.dart` | 全部生产 `SharedPreferences` 读写收口至 `local/` 9 文件（含 30 处 `.reload()` 协议与单文件演示白名单 `demo_memory_storage.dart`）；`StorageKeyRegistry` 单点派生 57/2/4/6/10 五张清单；Keystore 按账号哈希隔离凭据与主密钥 |
+| 本机领域仓储、切号恢复与安全凭据 | `local_app/lib/src/local/`（12 个文件：9 个 `SharedPreferences` 实现文件 + `account_switch_recovery_machine.dart`、`account_switch_recovery_codec.dart`、`local_journal_state.dart`）、`services/secure_session_store.dart`、`platform/campus_credential_store.dart` | 全部生产 `SharedPreferences` 读写收口至 9 个实现文件（含 30 处 `.reload()` 协议与单文件演示白名单 `demo_memory_storage.dart`）；`AccountSwitchRecoveryMachine` 执行 Policy 1A/2A、`W0`–`W9` 前向隔离与 `retained_` 登出围栏；`StorageKeyRegistry` 单点派生 57/2/4/6/10 五张清单及恢复状态/隔离前缀；Keystore 按账号哈希隔离凭据与主密钥 |
 | Supabase 云同步后端 | `supabase/migrations/202612010001_cloud_sync_manual_entries.sql`、`202612040002_cloud_sync_settings_history_coursework.sql` | 待办与设置分别保存密文，RPC 共用鉴权、限流与 vault 锁；置顶 39 片整组校验，课程与课业（`w-`）分别计容量，每条设置保留最近 16 次密文哈希历史 |
 | Flutter 本地通知事务 | `services/local_notification_service.dart`、`local_notification_channels.dart`、`local_notification_transactions.dart`、`local_notification_schedulers.dart` | 管理 Android v3 有声渠道兼容迁移、校园独立通道 `campus_schedule_v1` 与 `staging`/`committed` 两阶段补偿账本 |
 | Pigeon 平台通道与原生宿主 | `local_app/pigeons/`（6 份 schema）、`lib/src/platform/generated/`、`android/.../pigeon/`、`MainActivity.kt`、`.../java/com/example/studyassistant/` | `pigeon: 27.3.0`（标准 `BinaryMessenger` 模式，无 JNI）覆盖全仓 11 条通道 / 88 个方法（12 份生成文件，手写 `MethodChannel` 归零），由 `verify_pigeon_freshness.py` 逐字节校验；`CampusCredentialsHostApi` 仅前台挂载，`LegacyAssignmentNotificationMigrator` 跑在专用 `"legacy-migrator"` 线程 |
 | 后台检查与原生提醒引擎 | `android/.../FlutterCheckWorker.kt`、`HeadlessWorkerShutdownCoordinator.kt`、`BackgroundReminderBridge.kt`、`AssignmentAlarmScheduler.kt`、`AssignmentNotificationPublisher.kt`、`ChaoxingNotificationListener.kt` | WorkManager 在拉起无界面引擎前先认领通知信号（仅 `outsideWindow` 回滚）；停止/超时经 `HeadlessWorkerShutdownCoordinator` 先通知 Dart `cancel` 再有界销毁引擎；闹钟到期复核资格与夜间静音窗后经 v3 渠道投递 |
 | 原生提醒库（7 文件单锁）与小组件 | `android/.../ReminderDatabase.kt`（543 行）、`ReminderDatabaseSchema.kt`（389 行）、`ReminderDbModelsAndMappers.kt`（426 行）、4 个分表文件（`ReminderAccountsTable.kt`、`ReminderSnapshotsAndEventsTable.kt`、`ReminderSignalsAndAttemptsTable.kt`、`ReminderHistoryAndEvidenceTable.kt`，均 `<=550` 行）与 `AssignmentWidgetProvider.kt` | 7 个同包文件共享 `ReminderDatabase` 单一 `@Synchronized` 监视器锁，SQLite v11 7 张表与 v1→v11 迁移零漂移；桌面小组件使用北京时间自然日差渲染 |
 | 应用更新、加密备份与脱敏日志 | `domain/update/app_update_controller.dart`、`services/app_update_service.dart`、`backup_service.dart`、`app_log_recorder.dart`、`feedback_submission_service.dart` | 管理双源（Gitee + GitHub）更新、Pigeon `ExternalLinksHostApi` 原生验签安装、SAF 口令加密备份（`BackupHostApi` + `BackupCrypto`）及前后台脱敏滚动日志 |
-| 工程门禁、ADR 与分发脚本 | `scripts/`（`verify_local_gate.py`、`check_governance_ratchets.py`、`verify_pigeon_freshness.py`、`run_android_tests.py`、`gitee_release_sync.py`）、`local_app/test/guards/`、`docs/adr/`（`0001`–`0011`） | 提供单向 DAG、四纯包零 Flutter、存储键三层守卫、Pigeon 零漂移、23 类 Android 测试清单、并行 CI（含 Tag 同 SHA 复用）与 Gitee 两步分发校验 |
+| 工程门禁、ADR 与分发脚本 | `scripts/`（`verify_local_gate.py`、`check_governance_ratchets.py`、`verify_pigeon_freshness.py`、`run_android_tests.py`、`gitee_release_sync.py`）、`local_app/test/guards/`、`docs/adr/`（`0001`–`0012`） | 提供单向 DAG、四纯包零 Flutter、存储键三层守卫、Pigeon 零漂移、23 类 Android 测试清单、并行 CI（含 Tag 同 SHA 复用）与 Gitee 两步分发校验 |
 | 只读参考实现 | `references/xuexitong-cli/` | 上游超星协议只读对照参考，不参与构建且严禁直接修改 |
 
 ---
@@ -71,8 +71,9 @@
 
 校园总览与各查询页由 `CampusController` 驱动纯包 `campus_client` 并经 `CampusCacheRepository` 持久化。校园凭据走仅前台挂载的 `CampusCredentialsHostApi` 与独立 Android Keystore 文件，每项查询按校园绑定代次单独提交，解绑先持久化清理围栏再清凭据、缓存与 `campus_schedule_v1` 通知。
 
-1. **冷启动会话恢复与导航挂载链路**
+1. **冷启动会话恢复、多账号异常隔离与导航挂载链路**
    - 前台 `main` 通过 `bootstrap/journal_bootstrap.dart` 装配 `JournalControllers` 与 `CampusController`，先由 `launchRestoredApp` 并行完成本机会话恢复与基础初始化再 `runApp` 挂载 `StudyAssistantApp`（`JournalScope` + `GoRouter`），确保通知深链与首页不会读到未恢复空白状态。
+   - 切号、恢复或退出遇受损检查点、未证实归档或可疑活跃作用域时，由 `AccountSwitchRecoveryMachine` 执行 Policy 1A/2A 与 `W0`–`W9` 前向隔离（`retained_` 保留槽 + 4 槽配额未核对隔离区 + `readRaw` 非字符串容错）；`SessionController` 通过 `AccountRestoreOutcome` 对 Stage 7/8 提醒与后台设置读失败加守门，防止以默认值覆盖原生配置与夜间个人日程提醒。
 2. **学习通多源采集、时间信任裁决与排序投影链路**
    - `SyncController` 驱动纯包 `chaoxing_client` 拉取课程、作业、考试、课堂与通知响应 → 经纯包 `journal_core` 的 `AssignmentGrouping`、`CourseworkDeadline` 与 `AssignmentQuery` 裁决官方可信时间、手动截止接管与 `FB-005` 双向排序 → 经 `packages/journal_data` 仓储端口落盘至 `local_app/lib/src/local/`，再以不可变 `ValueListenable<T>` 视图与桌面小组件快照对外发布。
    - 快刷共享限流并发、复用指纹未变的可信详情，遇到 `429`/`9010` 或断路器打开立即止损并保留旧快照；首登或缓存为空时全学期扫描，常规刷新按本学期增量同步。
@@ -82,7 +83,7 @@
    - `DeadlineUrgencyPolicy` 与 SQLite v11 `events.slot_kind` 协同保证跨时区重排与夜间静音窗二次校验。
 4. **待办与设置端到端加密云同步链路**
    - `CloudSyncController` 管理 256-bit 恢复码，通过 `SecureSessionStore` / `CloudSyncKeyStore.kt` 将云同步主密钥密文持久化于 Android Keystore，并在内存中结合账号哈希经 HKDF-SHA256 派生 `vaultAuthKey`/`dataEncKey`；暂停或重置时先自增 `++_cloudRevision` 作废旧在途任务并放行新 `revision` 禁用态落盘。
-   - `ManualCloudSyncEngine` 与 `SettingsCloudSyncEngine` 经 `SupabaseCloudSyncTransport` 调用独立 RPC；设置同步按片整组对账置顶、按字段三方合并课程与 `w-` 课业状态，持久化精确信封并依赖服务端最近 16 次密文哈希窗口返回 `applied_earlier`，CAS 冲突零写入、检查点损坏时保留恢复副本并暂停推送与备份导出。
+   - `ManualCloudSyncEngine` 与 `SettingsCloudSyncEngine` 经 `SupabaseCloudSyncTransport` 调用独立 RPC；设置同步按片整组对账置顶、按字段三方合并课程与 `w-` 课业状态，持久化精确信封并依赖服务端最近 16 次密文哈希窗口返回 `applied_earlier`，CAS 冲突零写入、检查点损坏时保留恢复副本并暂停推送与备份导出；异常恢复回退至旧归档（`T1`）时按 `SettingsRollbackBaseline` 与 `PendingPinReconcileIntent` 执行三阶段回退对账，云同步页提供单槽未核对恢复副本核验与移除（正常态隐藏）。
 5. **双源应用更新与口令加密备份链路**
    - `AppUpdateController` 经 `IgnoredUpdateVersionStore` 窄端口与 `AppUpdateService` 执行启动稳定清单和手动双源（Gitee + GitHub）合并检查，下载后经 Pigeon `ExternalLinksHostApi` 原生校验包名、签名一致、递增版本码、最低 SDK 与当前设备支持的 Flutter ABI 后拉起系统安装器（正式发布产物另在发版门禁校验 `arm64-v8a` + `x86_64` 双 ABI）；备份经 Pigeon `BackupHostApi` + `BackupCrypto` 与系统文件选择器导入导出，排除云同步主密钥与元数据。
    - GitHub Release 自动触发 Gitee Step A 推进双清单，本机 `--mode latest --local-apk --upload-missing --promote-stable` 核验传包后将双清单切换为 Gitee 国内主链 + GitHub 备用链。
@@ -93,9 +94,9 @@
 
 1. **同步失败与未知时间语义底线**：读取失败严禁当作“零作业”覆写本机快照；截止时间未知严禁推断成“无截止”；本机隐藏/本地完成不得伪写成学习通线上已提交；课程归属必须区分课程与班级双维身份。
 2. **时间信任隔离与 `FB-005` 首页排序不变量**：展示用考试范围不得写回可信时间、日历、提醒或备份；官方可信截止接管当前投影时保留用户手动值供主动清除；确认逾期在升序与降序时间排序中均始终置底，保留 `FB-005` 回归测试。
-3. **跨引擎双存储一致性和账号代次隔离**：`SharedPreferences`（`local/` 9 文件 + 30 处 `.reload()` + `StorageKeyRegistry`）与 Android `SQLite`（7 文件单锁 `ReminderDatabase*`）必须经 Pigeon 租约、`sessionEpoch`、`pendingUpdate`、`mutationVersion` 与 `SessionController` 四前置条件守卫串行提交；停止后台任务先发 `cancel` 再有界销毁，仅 `outsideWindow` 回滚认领。
+3. **跨引擎双存储一致性和账号代次隔离**：`SharedPreferences`（`local/` 9 个导入文件 + 30 处 `.reload()` + `StorageKeyRegistry` + `W0`–`W9` 切号恢复状态机）与 Android `SQLite`（7 文件单锁 `ReminderDatabase*`）必须经 Pigeon 租约、`sessionEpoch`、`pendingUpdate`、`mutationVersion`、`SessionController` 四前置条件与 Stage 7/8 恢复守门串行提交；存在待恢复状态、未核对隔离槽或受损归档时，退出须先执行 Policy 2A 围栏保护（按分支保持既有围栏、写挂起标记或在同号正式归档受损且活跃值非空/已有健康 `retained_` 时落盘 `retained_` 保留槽与空检查点）再撤销凭据，严禁跨账号串读或无凭据冷启读取旧记录；停止后台任务先发 `cancel` 再有界销毁，仅 `outsideWindow` 回滚认领。
 4. **Android 通知渠道、Pigeon 边界与迁移事务**：Android 8.0+ 已注册通知渠道严禁覆写重建；新装与升级按版本化有声渠道（`v3`）区分管理；`CampusCredentialsHostApi` 严禁暴露给后台无界面引擎；`LegacyAssignmentNotificationMigrator` 固定运行于 `"legacy-migrator"` 专用线程；通知排期维持 `staging`/`committed` 二阶段补偿账本。
-5. **安装身份、隐私与中文路径构建禁区**：保持 `com.example.studyassistant.journal` 包名与既有签名证书连续性，Release APK 必须包含 `arm64-v8a` 与 `x86_64` 双 ABI 且排除 `armeabi-v7a`；严禁提交真实账号响应、Cookie、密钥、`.apk` 或私有截图；仓库路径含中文时统一使用 `scripts/verify_local_gate.py` 与 `scripts/run_android_tests.py --local-fast`。
+5. **安装身份、隐私与构建路径约束**：保持 `com.example.studyassistant.journal` 包名与既有签名证书连续性，Release APK 必须包含 `arm64-v8a` 与 `x86_64` 双 ABI 且排除 `armeabi-v7a`；严禁提交真实账号响应、Cookie、密钥、`.apk` 或私有截图；主仓现已位于英文路径 `D:\codex\chaoxing-journal`，仍统一使用 `scripts/verify_local_gate.py` 与 `scripts/run_android_tests.py --local-fast` 执行门禁（兼顾任意中文克隆路径兼容）。
 6. **待办云同步的账号隔离与冲突处理**：恢复码与主密钥仅留本机，普通备份与诊断日志均排除两者；解密或 AAD 校验失败时保留本机快照，写入前复核账号代次与 `_cloudRevision`；冲突保留编辑副本，删除冲突按写入证明与墓碑规则处理。
 
 ---
@@ -109,7 +110,7 @@
 | 共享底部弹窗、动效或三套刻度 | `lib/src/features/widgets/journal_modal_sheet.dart`、`lib/src/app/journal_motion.dart`、`lib/src/app/journal_tokens.dart` |
 | 个人待办、置顶、手动截止、课程设置与显示偏好 | `lib/src/domain/personal/personal_controller.dart`、`display_preferences_controller.dart`、`packages/journal_core/lib/src/services/assignment_personal_state_coordinator.dart` |
 | 云同步开启、恢复、暂停守卫与冲突副本 | `lib/src/features/cloud_sync_screen.dart`、`lib/src/domain/cloud_sync/cloud_sync_controller.dart`、`lib/src/services/manual_cloud_sync_engine.dart`、`packages/journal_core/lib/src/services/cloud_sync_crypto.dart` |
-| 设置云同步、发件箱、检查点与存储键注册表 | `lib/src/services/settings_cloud_sync_engine.dart`、`lib/src/local/local_assignment_repository.dart`、`packages/journal_data/lib/src/registry/storage_key_registry.dart` |
+| 设置云同步、发件箱、检查点与存储键注册表 | `lib/src/services/settings_cloud_sync_engine.dart`、`lib/src/local/local_assignment_repository.dart`、`lib/src/local/account_switch_recovery_machine.dart`、`lib/src/local/account_switch_recovery_codec.dart`、`packages/journal_core/lib/src/models/checkpoint_recovery_copy.dart`、`packages/journal_data/lib/src/registry/storage_key_registry.dart` |
 | Supabase 云同步 RPC、密文信封或限流 | `supabase/migrations/202612010001_cloud_sync_manual_entries.sql`、`202612040002_cloud_sync_settings_history_coursework.sql`、`lib/src/services/cloud_sync_transport.dart` |
 | 课业同步、外部对账、返回检查或退避 | `lib/src/domain/sync/sync_controller.dart`、`return_check_tracker.dart`、`lib/src/services/assignment_sync_coordinator.dart` |
 | 学习通登录、会话代次、账号切换或备份恢复 | `lib/src/domain/session/session_controller.dart`、`packages/journal_core/lib/src/services/assignment_session_coordinator.dart`、`packages/chaoxing_client/lib/src/chaoxing_local_client.dart` |

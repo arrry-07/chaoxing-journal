@@ -3,14 +3,14 @@
   "diagram_type": "architecture",
   "meta": {
     "title": "学习通课业手记 · 系统架构与模块边界",
-    "subtitle": "Route A P0-P5 终态 · 2026-12-08",
+    "subtitle": "v2.7.0+178 终态（Route A 治理 + 多账号异常恢复重设计）· 2026-12-10",
     "locale": "zh-CN",
     "output": "docs/architecture/architecture.html",
     "quality_profile": "showcase",
     "repository": {
       "url": "https://github.com/arrry-07/chaoxing-journal.git",
       "provider": "github",
-      "revision": "0c31379fb45f65e8424c81cdec2b21e95b500a59"
+      "revision": "a62ba596ccb00682a807d6d1be8cf3d6b8234a50"
     },
     "views": [
       {
@@ -139,8 +139,8 @@
       "sources": [
         {
           "path": "study_assistant-1.1.0/local_app/lib/src/domain/journal_controllers.dart",
-          "line": 44,
-          "end_line": 95,
+          "line": 53,
+          "end_line": 105,
           "label": "领域控制器聚合装配（零 local 导入）"
         },
         {
@@ -166,8 +166,8 @@
       "sources": [
         {
           "path": "study_assistant-1.1.0/local_app/lib/src/domain/personal/personal_controller.dart",
-          "line": 185,
-          "end_line": 220,
+          "line": 201,
+          "end_line": 236,
           "label": "待办、置顶、手动截止与课程设置"
         },
         {
@@ -186,8 +186,8 @@
       "sources": [
         {
           "path": "study_assistant-1.1.0/local_app/lib/src/domain/reminders/reminder_controller.dart",
-          "line": 97,
-          "end_line": 140,
+          "line": 107,
+          "end_line": 150,
           "label": "提醒规则、健康度与版本化提交"
         },
         {
@@ -213,8 +213,8 @@
       "sources": [
         {
           "path": "study_assistant-1.1.0/local_app/lib/src/domain/sync/sync_controller.dart",
-          "line": 201,
-          "end_line": 240,
+          "line": 220,
+          "end_line": 260,
           "label": "增量快刷、提交时序与外部对账"
         },
         {
@@ -234,15 +234,21 @@
       "sources": [
         {
           "path": "study_assistant-1.1.0/local_app/lib/src/domain/session/session_controller.dart",
-          "line": 407,
-          "end_line": 446,
-          "label": "四前置条件原生 isSessionCurrent 守卫"
+          "line": 486,
+          "end_line": 525,
+          "label": "四前置条件原生 isSessionCurrent 写守卫"
+        },
+        {
+          "path": "study_assistant-1.1.0/local_app/lib/src/domain/journal_controllers.dart",
+          "line": 733,
+          "end_line": 745,
+          "label": "Stage 7/8 提醒与自动同步恢复健康度守门"
         },
         {
           "path": "study_assistant-1.1.0/local_app/lib/src/domain/cloud_sync/cloud_sync_controller.dart",
-          "line": 521,
-          "end_line": 560,
-          "label": "_cloudRevision 并发与暂停落盘守卫"
+          "line": 1152,
+          "end_line": 1205,
+          "label": "三阶段回退对账暂存与 CAS 原子提升"
         }
       ]
     },
@@ -274,9 +280,9 @@
     {
       "id": "local_storage",
       "type": "database",
-      "label": "领域仓储与键注册表",
-      "sublabel": "lib/src/local/ (9 文件) · Keystore",
-      "tag": "SharedPrefs + 契约套件",
+      "label": "领域仓储、切号恢复与键注册表",
+      "sublabel": "local/ (9 SP + 恢复状态机) · Keystore",
+      "tag": "W0-W9 围栏 + 契约套件",
       "sources": [
         {
           "path": "study_assistant-1.1.0/local_app/lib/src/local/local_assignment_repository.dart",
@@ -285,19 +291,19 @@
           "label": "账号隔离主仓储与恢复副本围栏"
         },
         {
+          "path": "study_assistant-1.1.0/local_app/lib/src/local/account_switch_recovery_machine.dart",
+          "line": 1087,
+          "end_line": 1360,
+          "label": "W4/W3/W5 前向隔离与 Policy 1A/2A 登出围栏"
+        },
+        {
           "path": "study_assistant-1.1.0/packages/journal_data/lib/src/registry/storage_key_registry.dart",
           "line": 68,
           "end_line": 115,
           "label": "声明式 StorageKeyRegistry 派生 5 张清单"
-        },
-        {
-          "path": "study_assistant-1.1.0/local_app/lib/src/services/secure_session_store.dart",
-          "line": 1,
-          "end_line": 60,
-          "label": "Android Keystore 登录与云同步主密钥"
         }
       ],
-      "explanation": "全部生产 SharedPreferences 读写收口至 local/ 下 9 个实现文件并维持 30 处 reload 跨引擎协议；StorageKeyRegistry 派生 57/2/4/6/10 五张键清单，由 23 条行为契约测试锁定归属、CAS 零写入与回滚，换引擎延后至专项迭代。"
+      "explanation": "全部生产 SharedPreferences 读写收口至 local/ 下 9 个实现文件并维持 30 处 reload 跨引擎协议，另拆出 W0-W9 切号恢复状态机与编解码器（Policy 1A/2A、retained_ 登出围栏与非字符串容错）；StorageKeyRegistry 派生 57/2/4/6/10 五张键清单，由 23 条行为契约与 23 项同块严格变异锁定。"
     },
     {
       "id": "update_backup",
@@ -625,11 +631,11 @@
     },
     {
       "dot": "emerald",
-      "title": "路线甲存储收口与双存储一致",
+      "title": "路线甲存储收口与多账号异常恢复",
       "items": [
-        "全部生产 SharedPreferences 导入收口至 local/ 下 9 文件，保留 30 处 reload 跨引擎协议",
-        "StorageKeyRegistry 单点派生 57/2/4/6/10 五张清单，23 条行为契约测试为后续换引擎奠基",
-        "ReminderDatabase 按表拆为 7 个 <=550 行同包单锁文件，凭 sessionEpoch 与 mutationVersion 防脏写"
+        "全部生产 SharedPreferences 导入收口至 local/ 下 9 文件（共 12 文件，含 W0-W9 恢复状态机），保留 30 处 reload 协议",
+        "Policy 1A/2A 前向隔离跨账号残留与 retained_ 登出围栏，非字符串归档容错并支持云同步页单槽移除",
+        "StorageKeyRegistry 派生 57/2/4/6/10 清单；ReminderDatabase 拆为 7 个单锁文件凭 mutationVersion 防脏写"
       ]
     },
     {
@@ -643,10 +649,10 @@
     },
     {
       "dot": "amber",
-      "title": "时间信任、加密云同步与并行 CI",
+      "title": "时间信任、云同步对账与并行 CI",
       "items": [
         "严格隔离展示时间范围与可信截止时间，FB-005 确认逾期在双向时间排序中始终置底",
-        "云同步主密钥经 HKDF 绑定账号哈希，CloudSyncController 按 _cloudRevision 守卫暂停落盘",
+        "云同步主密钥经 HKDF 绑定账号哈希，支持三阶段回退对账与 Stage 7/8 夜间提醒恢复守门",
         "并行 CI 保留规则集汇总任务并支持 Tag 同 SHA 复用，Gitee Step A 索引加本机 Step B 传包晋升"
       ]
     }

@@ -4,6 +4,9 @@
 - **关联方案**：[2026-12-03-v1.98.1-系统性架构降熵与模块归一治理方案](../archive/plans/2026-12-03-v1.98.1-系统性架构降熵与模块归一治理方案.md)
 - **前置记录**：[ADR-0001：分层模块有向无环图与跨语言单一事实源](0001-layered-module-dag-and-cross-language-ssot.md)
 
+> [!NOTE]
+> **演进说明（2026-12-10）**：本 ADR 确立的可执行架构门禁、静态类型硬化与测试接缝卫生继续生效；随 [ADR-0007](0007-pub-workspace-and-four-pure-dart-packages.md)、[ADR-0009](0009-domain-controllers-memory-projections-and-sealed-errors.md) 与 [ADR-0010](0010-pigeon-typed-platform-channels.md) 落地，架构守卫现位于 `local_app/test/guards/architecture_guard_test.dart`，平台通道由 `Pigeon` 生成接口与 `verify_pigeon_freshness.py` 约束，时钟与业务层守卫已切换至现行领域控制器与纯 Dart 包。
+
 ## 背景
 
 在完成文件级循环依赖清零、`models/` 纯化、跨语言通道/策略常量归一以及 `test/support/` 公共夹具抽离之后，如果缺乏机器自动执行的架构守卫，后续多 Agent 并行迭代很容易再次引入：

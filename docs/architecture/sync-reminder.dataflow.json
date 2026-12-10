@@ -10,7 +10,7 @@
     "repository": {
       "url": "https://github.com/arrry-07/chaoxing-journal.git",
       "provider": "github",
-      "revision": "0c31379fb45f65e8424c81cdec2b21e95b500a59"
+      "revision": "a62ba596ccb00682a807d6d1be8cf3d6b8234a50"
     }
   },
   "stages": [
@@ -110,8 +110,8 @@
       "sources": [
         {
           "path": "study_assistant-1.1.0/local_app/lib/src/domain/sync/sync_controller.dart",
-          "line": 201,
-          "end_line": 240,
+          "line": 220,
+          "end_line": 260,
           "label": "SyncController 同步队列与外部对账"
         },
         {
@@ -171,9 +171,9 @@
       "sources": [
         {
           "path": "study_assistant-1.1.0/local_app/lib/src/domain/reminders/reminder_controller.dart",
-          "line": 97,
-          "end_line": 140,
-          "label": "ReminderController 计划与健康度编排"
+          "line": 386,
+          "end_line": 396,
+          "label": "Stage 7/8 提醒设置恢复健康度守门"
         },
         {
           "path": "study_assistant-1.1.0/packages/journal_core/lib/src/services/assignment_reminder_coordinator.dart",
@@ -211,7 +211,7 @@
           "label": "声明式键注册表与恢复副本槽位"
         }
       ],
-      "explanation": "经 packages/journal_data 领域仓储端口与 StorageKeyRegistry 落盘并保持 30 处 reload 跨引擎协议；CAS 冲突零写入，损坏检查点暂停云同步推送与备份导出。"
+      "explanation": "经 packages/journal_data 领域仓储端口与 StorageKeyRegistry 落盘并保持 30 处 reload 跨引擎协议；W0-W9 状态机执行 Policy 1A/2A 前向隔离与 retained_ 登出围栏，CAS 冲突零写入，损坏检查点暂停云同步推送与备份导出。"
     },
     {
       "id": "sqlite_reminder_db",

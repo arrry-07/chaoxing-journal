@@ -2,7 +2,7 @@
 
 这些文件全部是人工构造的合成响应，不是从真实账号抓取或脱敏而来的响应。结构依据现有解析器及已提交回归用例；不宣称覆盖所有学校或学习通版本。
 
-catalog.json定义场景及预期，common.json定义V3探测公共路径，其余JSON只覆盖变化的端点；HTML用于截止证据解析。运行flutter test --no-pub test/chaoxing_fixture_catalog_test.dart。所有请求通过Dio拦截返回；缺失路由直接拒绝，不访问网络。
+catalog.json定义场景及预期，common.json定义V3探测公共路径，其余JSON只覆盖变化的端点；HTML用于截止证据解析。在 `study_assistant-1.1.0/packages/chaoxing_client` 目录运行 `dart test test/chaoxing_fixture_catalog_test.dart`。所有请求通过Dio拦截返回；缺失路由直接拒绝，不访问网络。
 
 覆盖：正常正式作业各状态、空课程/作业、课程身份字段缺失、结构变化、登录失效、人工验证、明确/无截止、缺少年份、未开放、非法日期和脚本伪证据。
 
