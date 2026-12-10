@@ -253,31 +253,13 @@ class _UpdateDialogState extends State<UpdateDialog> {
               final compact =
                   bounds.maxHeight < 520 ||
                   MediaQuery.textScalerOf(context).scale(14) > 21;
-              final body = Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(title, style: journal.pageTitle),
-                  const SizedBox(height: JournalSpacing.lg),
-                  if (update != null) ...[
-                    Text(
-                      '当前版本 ${AppVersion.display} → ${update.versionName}',
-                      style: journal.entryTitle,
-                    ),
-                    if (update.apkSize != null) ...[
-                      const SizedBox(height: JournalSpacing.xs),
-                      Text(
-                        '安装包大小 ${(update.apkSize! / 1048576).toStringAsFixed(1)} MB',
-                        style: journal.metadata,
-                      ),
-                    ],
-                    const SizedBox(height: JournalSpacing.lg),
-                  ] else ...[
-                    Text('当前版本 ${AppVersion.display}', style: journal.metadata),
-                    const SizedBox(height: JournalSpacing.md),
-                  ],
-                  if (task.message != title)
-                    Semantics(
+              final notesHero =
+                  phase == UpdatePhase.available && notes.isNotEmpty;
+              final notesMaxHeight = compact
+                  ? (bounds.maxHeight * 0.34).clamp(136.0, 196.0)
+                  : (bounds.maxHeight * 0.44).clamp(220.0, 340.0);
+              final statusMessage = task.message != title
+                  ? Semantics(
                       liveRegion: !task.downloading,
                       child: Text(
                         task.message,
@@ -287,11 +269,43 @@ class _UpdateDialogState extends State<UpdateDialog> {
                               : journal.muted,
                         ),
                       ),
+                    )
+                  : null;
+              final body = Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(title, style: journal.pageTitle),
+                  const SizedBox(height: JournalSpacing.xs),
+                  if (update != null) ...[
+                    Wrap(
+                      spacing: JournalSpacing.sm,
+                      runSpacing: JournalSpacing.xs,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        Text(
+                          '当前版本 ${AppVersion.display} → ${update.versionName}',
+                          style: journal.entryTitle,
+                        ),
+                        if (update.apkSize != null)
+                          Text(
+                            '安装包大小 ${(update.apkSize! / 1048576).toStringAsFixed(1)} MB',
+                            style: journal.metadata,
+                          ),
+                      ],
                     ),
+                    SizedBox(
+                      height: notesHero ? JournalSpacing.md : JournalSpacing.lg,
+                    ),
+                  ] else ...[
+                    Text('当前版本 ${AppVersion.display}', style: journal.metadata),
+                    const SizedBox(height: JournalSpacing.md),
+                  ],
+                  if (!notesHero && statusMessage != null) statusMessage,
                   if (task.busy) ...[
                     const SizedBox(height: JournalSpacing.lg),
                     ClipRRect(
-                      borderRadius: BorderRadius.circular(4),
+                      borderRadius: JournalRadii.xsBorder,
                       child: LinearProgressIndicator(
                         minHeight: 6,
                         value: phase == UpdatePhase.downloading
@@ -312,27 +326,52 @@ class _UpdateDialogState extends State<UpdateDialog> {
                     Text('收起后可继续使用应用；下载完成后再确认安装。', style: journal.metadata),
                   ],
                   if (notes.isNotEmpty) ...[
-                    const SizedBox(height: JournalSpacing.xl),
-                    Text('更新内容', style: journal.entryTitle),
-                    const SizedBox(height: JournalSpacing.sm),
-                    ConstrainedBox(
-                      constraints: BoxConstraints(
-                        maxHeight: compact ? 140 : 180,
+                    if (!notesHero) const SizedBox(height: JournalSpacing.lg),
+                    Text(
+                      '更新内容',
+                      style: journal.label.copyWith(
+                        color: journal.accent,
+                        fontWeight: FontWeight.w600,
                       ),
-                      child: Scrollbar(
-                        controller: _notesScrollController,
-                        child: SingleChildScrollView(
-                          controller: _notesScrollController,
-                          primary: false,
-                          child: _UpdateNotesView(notes: notes),
+                    ),
+                    const SizedBox(height: JournalSpacing.sm),
+                    DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: journal.parchment,
+                        borderRadius: JournalRadii.mdBorder,
+                        border: Border.all(
+                          color: journal.cardBorder,
+                          width: 0.8,
+                        ),
+                      ),
+                      child: ClipRRect(
+                        borderRadius: JournalRadii.mdBorder,
+                        child: ConstrainedBox(
+                          constraints: BoxConstraints(
+                            maxHeight: notesMaxHeight,
+                          ),
+                          child: Scrollbar(
+                            controller: _notesScrollController,
+                            thumbVisibility: true,
+                            child: SingleChildScrollView(
+                              controller: _notesScrollController,
+                              primary: false,
+                              padding: const EdgeInsets.all(JournalSpacing.md),
+                              child: _UpdateNotesView(notes: notes),
+                            ),
+                          ),
                         ),
                       ),
                     ),
+                    if (notesHero && statusMessage != null) ...[
+                      const SizedBox(height: JournalSpacing.sm),
+                      statusMessage,
+                    ],
                   ],
                   if (update != null &&
                       !task.busy &&
                       task.downloadedPath == null) ...[
-                    const SizedBox(height: JournalSpacing.lg),
+                    const SizedBox(height: JournalSpacing.sm),
                     JournalExpansionTile(
                       tilePadding: EdgeInsets.zero,
                       title: Text('下载选项', style: journal.metadata),
@@ -364,7 +403,7 @@ class _UpdateDialogState extends State<UpdateDialog> {
                 ],
               );
               final footer = Padding(
-                padding: const EdgeInsets.only(top: JournalSpacing.xl),
+                padding: const EdgeInsets.only(top: JournalSpacing.lg),
                 child: actions(context),
               );
               return Padding(
@@ -402,7 +441,11 @@ class _UpdateNotesView extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final journal = Journal.of(context);
-    final body = journal.metadata.copyWith(color: journal.ink);
+    final body = journal.body.copyWith(color: journal.ink);
+    final bulletStyle = body.copyWith(
+      color: journal.accent,
+      fontWeight: FontWeight.w700,
+    );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -412,9 +455,9 @@ class _UpdateNotesView extends StatelessWidget {
               top: index == 0
                   ? 0
                   : note.kind == UpdateNoteKind.heading
-                  ? 12
-                  : 4,
-              start: note.nested ? 12 : 0,
+                  ? JournalSpacing.md
+                  : JournalSpacing.sm,
+              start: note.nested ? JournalSpacing.md : 0,
             ),
             child: switch (note.kind) {
               UpdateNoteKind.heading => Semantics(
@@ -424,7 +467,7 @@ class _UpdateNotesView extends StatelessWidget {
               UpdateNoteKind.bullet => Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  ExcludeSemantics(child: Text('•  ', style: body)),
+                  ExcludeSemantics(child: Text('•  ', style: bulletStyle)),
                   Expanded(child: Text(note.text, style: body)),
                 ],
               ),

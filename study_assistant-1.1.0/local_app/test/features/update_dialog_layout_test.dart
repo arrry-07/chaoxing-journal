@@ -333,4 +333,205 @@ void main() {
       await t.pumpWidget(const SizedBox.shrink());
     },
   );
+
+  testWidgets(
+    'release notes matrix covers light/dark, long/empty notes, downloading, failed, and large text (FB-019)',
+    (t) async {
+      await (FontLoader(
+        Journal.bodyFamily,
+      )..addFont(rootBundle.load('assets/type/LXGWWenKaiScreen.ttf'))).load();
+      t.view.devicePixelRatio = 1;
+      addTearDown(t.view.resetDevicePixelRatio);
+      addTearDown(t.view.resetPhysicalSize);
+
+      const longNotes = '''
+## 本次更新重点
+- 首页课业卡片展示更清晰，优先突出待办截止时间与课程分组。
+- 更新弹窗将更新说明提升为主体内容，长文本可直接滚动查看并带清晰滚动条。
+- 课业筛选与置顶排序在刷新后完整保留，不再重置。
+### 稳定性与细节优化
+- 修复跨午夜与多时区环境下的测试与提醒窗口边界。
+- 优化多账号异常切号恢复提示与本地存储校验稳定性。
+- 优化深色主题下的层级对比度与按钮触控反馈。
+- 支持下载选项默认折叠，减少弹窗首屏干扰信息。
+''';
+      const captureDirPath = String.fromEnvironment('FB019_CAPTURE_DIR');
+      final captureDir = captureDirPath.isEmpty
+          ? null
+          : Directory(captureDirPath);
+      if (captureDir != null) {
+        await t.runAsync(() => captureDir.create(recursive: true));
+      }
+
+      final scenarios = [
+        (
+          name: 'available-long-1x',
+          phase: UpdatePhase.available,
+          notes: longNotes,
+          message: '下载完成后由 Android 确认安装',
+          scale: 1.0,
+          size: const Size(393, 852),
+          verificationFailed: false,
+        ),
+        (
+          name: 'available-long-2x',
+          phase: UpdatePhase.available,
+          notes: longNotes,
+          message: '下载完成后由 Android 确认安装',
+          scale: 2.0,
+          size: const Size(360, 760),
+          verificationFailed: false,
+        ),
+        (
+          name: 'available-empty-1x',
+          phase: UpdatePhase.available,
+          notes: '',
+          message: '下载完成后由 Android 确认安装',
+          scale: 1.0,
+          size: const Size(393, 852),
+          verificationFailed: false,
+        ),
+        (
+          name: 'downloading-1x',
+          phase: UpdatePhase.downloading,
+          notes: longNotes,
+          message: '正在下载安装包…',
+          scale: 1.0,
+          size: const Size(393, 852),
+          verificationFailed: false,
+        ),
+        (
+          name: 'failed-verify-1x',
+          phase: UpdatePhase.failed,
+          notes: longNotes,
+          message: '安装包完整性校验失败，请重新下载',
+          scale: 1.0,
+          size: const Size(393, 852),
+          verificationFailed: true,
+        ),
+      ];
+
+      for (final (themeName, theme) in [
+        ('light', StudyAssistantTheme.light),
+        ('dark', StudyAssistantTheme.dark),
+      ]) {
+        for (final s in scenarios) {
+          final task = createLocalAppUpdateController()
+            ..result = UpdateCheckResult(
+              UpdateCheckStatus.available,
+              update: AppUpdateInfo(
+                versionName: '2.7.1',
+                versionCode: 179,
+                releaseUrl: 'https://example.org/release',
+                apkName: 'chaoxing-journal-2.7.1.apk',
+                apkDownloadUrl: 'https://example.org/app.apk',
+                apkSize: 57297264,
+                releaseNotes: s.notes,
+              ),
+            )
+            ..phase = s.phase
+            ..message = s.message
+            ..verificationFailed = s.verificationFailed
+            ..receivedBytes = 28648632
+            ..totalBytes = 57297264
+            ..bytesPerSecond = 2100000;
+
+          final boundary = GlobalKey();
+          t.view.physicalSize = s.size;
+          await t.pumpWidget(
+            RepaintBoundary(
+              key: boundary,
+              child: MaterialApp(
+                debugShowCheckedModeBanner: false,
+                theme: theme,
+                builder: (context, child) => MediaQuery(
+                  data: MediaQuery.of(
+                    context,
+                  ).copyWith(textScaler: TextScaler.linear(s.scale)),
+                  child: child!,
+                ),
+                home: Scaffold(body: UpdateDialog(controller: task)),
+              ),
+            ),
+          );
+          await t.pump();
+          await t.pump(
+            s.phase == UpdatePhase.downloading
+                ? const Duration(milliseconds: 100)
+                : const Duration(milliseconds: 400),
+          );
+          expect(
+            t.takeException(),
+            isNull,
+            reason: '$themeName/${s.name} threw layout exception',
+          );
+
+          if (s.phase == UpdatePhase.available && s.notes.isEmpty) {
+            expect(find.text('更新内容'), findsNothing);
+          } else if (s.phase == UpdatePhase.available) {
+            expect(find.text('更新内容'), findsOneWidget);
+            expect(find.text('本次更新重点'), findsOneWidget);
+            final scrollbarFinder = find.byType(Scrollbar);
+            expect(scrollbarFinder, findsOneWidget);
+            expect(
+              t.widget<Scrollbar>(scrollbarFinder).thumbVisibility,
+              isTrue,
+            );
+            if (s.scale == 1.0) {
+              final notesHeadingTop = t.getRect(find.text('更新内容')).top;
+              final messageTop = t.getRect(find.text(s.message)).top;
+              final primaryTop = t
+                  .getRect(find.widgetWithText(FilledButton, '下载并安装'))
+                  .top;
+              expect(notesHeadingTop, lessThan(messageTop));
+              expect(messageTop, lessThan(primaryTop));
+              final notesScrollable = find.descendant(
+                of: scrollbarFinder,
+                matching: find.byType(Scrollable),
+              );
+              final state = t.state<ScrollableState>(notesScrollable);
+              expect(state.position.maxScrollExtent, greaterThan(0));
+            }
+          } else if (s.phase == UpdatePhase.downloading) {
+            expect(find.text('后台下载'), findsOneWidget);
+            expect(find.text('取消下载'), findsOneWidget);
+            expect(find.byType(LinearProgressIndicator), findsOneWidget);
+          } else if (s.phase == UpdatePhase.failed) {
+            expect(find.text('安装包校验失败'), findsOneWidget);
+            expect(find.text('重新下载'), findsOneWidget);
+          }
+
+          final primaryLabel = switch (s.phase) {
+            UpdatePhase.available => '下载并安装',
+            UpdatePhase.downloading => '后台下载',
+            UpdatePhase.failed => '重新下载',
+            _ => '关闭',
+          };
+          final primaryButton = find.widgetWithText(FilledButton, primaryLabel);
+          await t.ensureVisible(primaryButton);
+          await t.pump();
+          expect(primaryButton.hitTestable(), findsOneWidget);
+
+          if (captureDir != null) {
+            await t.runAsync(() async {
+              final image =
+                  await (boundary.currentContext!.findRenderObject()
+                          as RenderRepaintBoundary)
+                      .toImage(pixelRatio: 1);
+              final data = await image.toByteData(
+                format: ui.ImageByteFormat.png,
+              );
+              await File(
+                '${captureDir.path}/${themeName}_${s.name}.png',
+              ).writeAsBytes(data!.buffer.asUint8List());
+              image.dispose();
+            });
+          }
+
+          await t.pumpWidget(const SizedBox.shrink());
+          task.dispose();
+        }
+      }
+    },
+  );
 }
