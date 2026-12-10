@@ -199,6 +199,14 @@ if ($LASTEXITCODE -ne 0) { throw 'L9 预检未通过' }
 
 [离线对比入口](../../../../scripts/compare_l9_catalog.mjs)同时校验 CHECK 约束、扩展位置、迁移账本与 `recent_hashes` 列。合成回归在独立回环 PG16 建空库 `l9_catalog_test`，设 `L9_TEST_PGPORT` 后运行 `node --test supabase/tests/l9_catalog_test.mjs`。
 
+## Lessons from v2.8.0
+
+See the [release retrospective](../../../../docs/reviews/2026-12-11-v2.8.0-发布复盘与防再犯清单.md).
+
+- On headless Android SDK AVDs (`cx-journal-iso35`), Orca's default `-no-window` launch without `-gpu swiftshader_indirect` can produce black `SurfaceView` frames under both `adb screencap` and `adb emu screenrecord screenshot`; when capturing real Flutter screenshots on an isolated AVD, launch with `-no-window -gpu swiftshader_indirect` and guarantee `adb emu kill` cleanup in a `finally` block.
+- Keep formal GitHub Release bodies (reused as Gitee `notes`) free of a redundant top version heading and start directly with `### 本版变化` plus concise bullets so older clients (`<= 2.7.0`, `140–180px` notes box) display the main changes on the first screen without scrolling.
+- If `chaoxing-journal-site`'s `deploy` job sits in `waiting` after `sync` has already pushed the release commit, inspect the `deployments` status before cancelling; GitHub Pages environment queues can take ~10 minutes to finish deploying.
+
 ## Lessons from v2.7.0
 
 See the [release retrospective](../../../../docs/reviews/2026-12-09-v2.7.0-发布复盘与防再犯清单.md).
@@ -210,7 +218,7 @@ See the [release retrospective](../../../../docs/reviews/2026-12-09-v2.7.0-发�
 
 ## Lessons from v2.6.0
 
-See the [release retrospective](../../../../docs/reviews/2026-12-08-v2.6.0-发布复盘与防再犯清单.md).
+See the [release retrospective](../../../../docs/archive/reviews/2026-12-08-v2.6.0-发布复盘与防再犯清单.md).
 
 - Keep `scripts/verify_local_gate.py`'s `dart analyze --fatal-infos` directory list strictly aligned with CI's `flutter analyze --no-pub` (including `pigeons/` and any new top-level Dart folders), because code generators like Pigeon 27.3.0 can silently ignore undefined annotation parameters that break CI static analysis.
 - When verifying critical device interactions (such as `发送测试有声提醒`), match exact button labels in automation scripts and have an independent read-only visual QA pass verify the resulting UI feedback text rather than relying on script exit code alone.
