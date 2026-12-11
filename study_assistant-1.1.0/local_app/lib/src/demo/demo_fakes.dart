@@ -618,6 +618,7 @@ class DemoCampusHttp extends CampusHttp {
     Map<String, String>? form,
     String? campusCardAuthorization,
     String? campusCardToken,
+    bool vpnHandshake = false,
   }) async {
     throw const CampusRequestException(CampusRequestFailure.network);
   }

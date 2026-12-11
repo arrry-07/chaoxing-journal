@@ -147,7 +147,7 @@ class CampusCardApi {
       'name': 'loginTransit',
     });
     final login = await http.request(
-      CampusVpnSite.card.uri('/berserker-auth/cas/login/wisedu', {
+      CampusVpnSite.card.uri(CampusHttp.cardSsoPath, {
         'targetUrl': callback.toString(),
       }),
     );

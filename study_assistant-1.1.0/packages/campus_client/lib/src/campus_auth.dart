@@ -92,8 +92,32 @@ class CampusAuth {
       ? CampusVpnSite.auth.uri(path, query)
       : Uri.https(CampusHttp.authHost, path, query);
 
+  Future<void> renew(String studentId, String password) =>
+      http.duringVpnRenewal(() async {
+        if (http.hasVpnAccessToken) {
+          switch (await CampusGateway(http).probe(vpnHandshake: true)) {
+            case CampusGatewayStatus.active:
+              return;
+            case CampusGatewayStatus.uncertain:
+              throw const CampusRequestException(CampusRequestFailure.network);
+            case CampusGatewayStatus.expired:
+              break;
+          }
+        }
+        http.forgetVpnSession();
+        final challenge = await begin(studentId);
+        if (challenge == null) return;
+        if (challenge.captcha != null) {
+          throw const CampusAuthException(CampusAuthIssue.captcha);
+        }
+        await signIn(challenge, password, '');
+      });
+
+  Future<CampusHttpPage> _request(Uri uri, {Map<String, String>? form}) =>
+      http.request(uri, form: form, vpnHandshake: true);
+
   Future<CampusLoginChallenge?> begin(String studentId) async {
-    final page = await _continue(await http.request(_ssoEntry));
+    final page = await _continue(await _request(_ssoEntry));
     if (await _acceptLogin(page)) return null;
     final onAuthHost =
         page.uri.host == CampusHttp.authHost || _isProxiedAuth(page.uri);
@@ -127,7 +151,7 @@ class CampusAuth {
         utf8.encode(salt).length < 16) {
       throw const CampusRequestException(CampusRequestFailure.malformed);
     }
-    final captchaReply = await http.request(
+    final captchaReply = await _request(
       _authEndpoint(page.uri, '/authserver/checkNeedCaptcha.htl', {
         'username': studentId,
         '_': DateTime.now().millisecondsSinceEpoch.toString(),
@@ -139,7 +163,7 @@ class CampusAuth {
     }
     final Uint8List? captcha;
     if (check) {
-      final image = await http.request(
+      final image = await _request(
         _authEndpoint(page.uri, '/authserver/getCaptcha.htl', {
           '_': DateTime.now().millisecondsSinceEpoch.toString(),
         }),
@@ -170,13 +194,15 @@ class CampusAuth {
     if (challenge.captcha != null && captcha.trim().isEmpty) {
       throw const CampusAuthException(CampusAuthIssue.captcha);
     }
+    final encrypted = await _encrypt(password, challenge._salt, _random);
+    http.forgetVpnRedirect();
     final page = await _continue(
-      await http.request(
+      await _request(
         challenge._postUri,
         form: {
           ...challenge._fields,
           'username': challenge.studentId,
-          'password': await _encrypt(password, challenge._salt, _random),
+          'password': encrypted,
           'captcha': captcha.trim(),
         },
       ),
@@ -203,7 +229,7 @@ class CampusAuth {
   Future<bool> _acceptLogin(CampusHttpPage page) async {
     if (page.gatewayAccessToken != null) {
       http.acceptGatewaySession(page);
-      final state = await CampusGateway(http).probe();
+      final state = await CampusGateway(http).probe(vpnHandshake: true);
       if (state == CampusGatewayStatus.active) {
         return true;
       }
@@ -218,7 +244,8 @@ class CampusAuth {
         page.uri.host == CampusHttp.vpnHost &&
         (page.uri.path == '/enclient/' || page.uri.path == '/enclient');
     if (!atGateway ||
-        await CampusGateway(http).probe() != CampusGatewayStatus.active) {
+        await CampusGateway(http).probe(vpnHandshake: true) !=
+            CampusGatewayStatus.active) {
       return false;
     }
     return true;
@@ -255,7 +282,7 @@ class CampusAuth {
           field.attributes['name']!: field.attributes['value'] ?? '',
       };
       final post = form.attributes['method']?.toLowerCase() == 'post';
-      page = await http.request(
+      page = await _request(
         post
             ? destination
             : destination.replace(
@@ -303,10 +330,10 @@ class CampusGateway {
   const CampusGateway(this.http);
   final CampusHttp http;
 
-  Future<CampusGatewayStatus> probe() async {
+  Future<CampusGatewayStatus> probe({bool vpnHandshake = false}) async {
     final uri = Uri.https(CampusHttp.vpnHost, '/enclient/api/users/info');
     try {
-      final page = await http.request(uri);
+      final page = await http.request(uri, vpnHandshake: vpnHandshake);
       if (page.status == 401 ||
           page.status == 403 ||
           CampusAuth.isLoginEndpoint(page.uri) ||
