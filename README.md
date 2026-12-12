@@ -28,11 +28,15 @@
 
 ## 界面预览
 
-以下截图由 1.8.08 系列界面实际渲染，使用**合成样例数据**，不包含真实账号资料。它们用于说明布局，具体文案、数据与细节以当前安装版本为准。
+以下截图取自应用当前版本的界面测试基准图（`study_assistant-1.1.0/local_app/test/goldens/pages/`），使用**合成样例数据**，不包含真实账号资料。它们用于说明布局，具体文案、数据与细节以当前安装版本为准。
 
-| 首页 | 统计 | 我的 |
+| 首页 | 日历 | 长理校园服务 |
 | --- | --- | --- |
-| <img src="docs/images/home.png" alt="作业时间轴，合成数据" width="240"> | <img src="docs/images/statistics.png" alt="完成率与课程统计，合成数据" width="240"> | <img src="docs/images/profile.png" alt="个人页与设置，合成数据" width="240"> |
+| <img src="docs/images/home.png" alt="作业时间轴首页，合成数据" width="240"> | <img src="docs/images/calendar.png" alt="课业日历与当日议程，合成数据" width="240"> | <img src="docs/images/campus.png" alt="长沙理工校园服务，合成数据" width="240"> |
+
+| 待办云同步 | 我的 | 深色主题 |
+| --- | --- | --- |
+| <img src="docs/images/cloud-sync.png" alt="待办加密云同步，合成数据" width="240"> | <img src="docs/images/profile.png" alt="个人页与设置，合成数据" width="240"> | <img src="docs/images/home-dark.png" alt="深色主题首页，合成数据" width="240"> |
 
 ## 下载安装
 

@@ -1609,7 +1609,14 @@ class _AnimatedRatioHero extends StatelessWidget {
                   fontWeight: FontWeight.w500,
                 ),
               ),
-              TextSpan(text: '$doneVal', style: journal.statHero),
+              // Resolve the inherited family like a plain Text would; a bare
+              // null-family span falls through to the engine default font.
+              TextSpan(
+                text: '$doneVal',
+                style: DefaultTextStyle.of(
+                  context,
+                ).style.merge(journal.statHero),
+              ),
               TextSpan(
                 text: ' / $totalVal',
                 style: journal.section.copyWith(
