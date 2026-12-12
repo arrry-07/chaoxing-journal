@@ -857,6 +857,19 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 250));
       expect(find.text('清理这份待核对副本？'), findsOneWidget);
+      expect(find.textContaining('这可能是升级前唯一的本机副本'), findsOneWidget);
+      expect(_buttonEnabled(tester, '清理副本'), isFalse);
+
+      // Tapping disabled delete button does not submit.
+      await tester.tap(find.text('清理副本'), warnIfMissed: false);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 250));
+      expect(store.dismissedSlots, isEmpty);
+
+      await tester.tap(find.text('我确认不再需要这份副本'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 250));
+      expect(_buttonEnabled(tester, '清理副本'), isTrue);
 
       await tester.tap(find.text('清理副本'));
       await tester.pumpAndSettle();
@@ -919,6 +932,11 @@ void main() {
       await tester.tap(find.byTooltip('清理此待核对副本'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 250));
+      expect(_buttonEnabled(tester, '清理副本'), isFalse);
+      await tester.tap(find.text('我确认不再需要这份副本'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 250));
+      expect(_buttonEnabled(tester, '清理副本'), isTrue);
       await tester.tap(find.text('清理副本'));
       await tester.pumpAndSettle();
 
@@ -936,6 +954,388 @@ void main() {
       expect(reloadNotice, findsOneWidget);
     },
   );
+
+  group('Unique unverified copy protection UI', () {
+    Future<void> scrollToCardButton(WidgetTester tester, String label) async {
+      final target = find.text(label);
+      await tester.scrollUntilVisible(
+        target.hitTestable(),
+        150,
+        scrollable: find
+            .descendant(
+              of: find.byType(ListView),
+              matching: find.byType(Scrollable),
+            )
+            .first,
+      );
+      await tester.pumpAndSettle();
+    }
+
+    CheckpointRecoveryCopies fourSlotBundle({bool partialPrimary = false}) => (
+      fingerprint: 'bundle-fp-4slots',
+      copies: <CheckpointRecoveryCopy>[
+        (
+          source: CheckpointRecoverySource.unverifiedActive,
+          slot: 0,
+          state: partialPrimary
+              ? CheckpointRecoveryState.partial
+              : CheckpointRecoveryState.unverified,
+          fingerprint: partialPrimary ? 'partial-fp-0' : null,
+          data: partialPrimary
+              ? <String, Object?>{
+                  'chaoxing_journal_v2':
+                      '{"records":[{"title":"绝密作业标题","courseName":"秘密课程名称"}]}',
+                  'pinned_assignments_v2': '["id-1"]',
+                  'account': '13900001234',
+                }
+              : null,
+        ),
+        (
+          source: CheckpointRecoverySource.unverifiedActive,
+          slot: 1,
+          state: CheckpointRecoveryState.unverified,
+          fingerprint: null,
+          data: null,
+        ),
+        (
+          source: CheckpointRecoverySource.unverifiedActive,
+          slot: 2,
+          state: CheckpointRecoveryState.unavailable,
+          fingerprint: null,
+          data: null,
+        ),
+        (
+          source: CheckpointRecoverySource.unverifiedActive,
+          slot: 3,
+          state: CheckpointRecoveryState.partial,
+          fingerprint: 'partial-fp-3',
+          data: <String, Object?>{'course_term_preferences_v1': '{"秘密课程":1}'},
+        ),
+      ],
+    );
+
+    testWidgets(
+      'risk notice shows by hasUnverifiedCheckpointCopy, hides when healthy, and leaks no slot details',
+      (tester) async {
+        final store = _Store()..set(_on);
+        addTearDown(store.dispose);
+        await tester.pumpWidget(
+          JournalScope(data: store, child: _app(CloudSyncScreen())),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.text('检查点恢复'), findsNothing);
+        expect(find.textContaining('这里可能保存着升级前唯一的本机记录'), findsNothing);
+
+        // Only unverified copy present (no damaged checkpoint backup).
+        store
+          ..unverifiedCopyPresent = true
+          ..checkpointBackupPresent = false
+          ..recoveryBundle = fourSlotBundle(partialPrimary: true)
+          ..publishForTest();
+        await tester.pumpAndSettle();
+
+        await scrollToCardButton(tester, '导出恢复副本');
+        expect(find.text('检查点恢复'), findsOneWidget);
+        expect(
+          find.text('这里可能保存着升级前唯一的本机记录。发现课业缺失时，请保留副本，不要点清理，也不要卸载或清空应用数据。'),
+          findsOneWidget,
+        );
+        expect(find.textContaining('检查点损坏'), findsNothing);
+        expect(find.text('已核对，清除检查点备份'), findsNothing);
+
+        // Both flags true (production quarantine): still shows risk notice and avoids
+        // labeling everything as cloud corruption.
+        store
+          ..checkpointBackupPresent = true
+          ..publishForTest();
+        await tester.pumpAndSettle();
+        expect(
+          find.text('这里可能保存着升级前唯一的本机记录。发现课业缺失时，请保留副本，不要点清理，也不要卸载或清空应用数据。'),
+          findsOneWidget,
+        );
+        expect(find.textContaining('云端损坏'), findsNothing);
+        expect(find.textContaining('绝密作业标题'), findsNothing);
+        expect(find.textContaining('秘密课程名称'), findsNothing);
+        expect(find.textContaining('13900001234'), findsNothing);
+
+        // Picker dialog also never displays slot account, title, course, count, or summary.
+        await tester.tap(find.text('导出恢复副本'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 250));
+        expect(find.text('待核对的本机副本'), findsOneWidget);
+        expect(find.text('待核对的本机副本 2'), findsOneWidget);
+        expect(find.text('待核对的本机副本 3'), findsOneWidget);
+        expect(find.text('待核对的本机副本 4'), findsOneWidget);
+        expect(find.textContaining('绝密作业标题'), findsNothing);
+        expect(find.textContaining('秘密课程名称'), findsNothing);
+        expect(find.textContaining('13900001234'), findsNothing);
+        expect(find.textContaining('1 条'), findsNothing);
+        await tester.tap(find.text('关闭'));
+        await tester.pumpAndSettle();
+      },
+    );
+
+    testWidgets(
+      'unverified primary and history slots (including partial) default to keep on cancel, barrier tap, back, focus loss, and double tap',
+      (tester) async {
+        final store = _Store()
+          ..unverifiedCopyPresent = true
+          ..recoveryBundle = fourSlotBundle(partialPrimary: true);
+        addTearDown(store.dispose);
+        await tester.pumpWidget(
+          JournalScope(data: store, child: _app(CloudSyncScreen())),
+        );
+        await tester.pumpAndSettle();
+
+        Future<void> pumpDialog() async {
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 250));
+        }
+
+        Future<void> openDeleteConfirmFor(int index) async {
+          await scrollToCardButton(tester, '导出恢复副本');
+          await tester.tap(find.text('导出恢复副本'));
+          await pumpDialog();
+          final deleteButtons = find.byTooltip('清理此待核对副本');
+          expect(deleteButtons, findsNWidgets(4));
+          await tester.tap(deleteButtons.at(index));
+          await pumpDialog();
+          expect(find.text('清理这份待核对副本？'), findsOneWidget);
+          expect(find.textContaining('仅导出部分记录也可能遗漏数据'), findsOneWidget);
+          expect(_buttonEnabled(tester, '清理副本'), isFalse);
+        }
+
+        // 1. Primary partial slot: check then cancel -> zero writes.
+        await openDeleteConfirmFor(0);
+        await tester.tap(find.text('我确认不再需要这份副本'));
+        await pumpDialog();
+        expect(_buttonEnabled(tester, '清理副本'), isTrue);
+        await tester.tap(find.text('取消'));
+        await tester.pumpAndSettle();
+        expect(store.dismissedSlots, isEmpty);
+
+        // 2. History partial slot (slot 3): check, unfocus, tap outside barrier -> zero writes.
+        await openDeleteConfirmFor(3);
+        await tester.tap(find.text('我确认不再需要这份副本'));
+        await pumpDialog();
+        FocusManager.instance.primaryFocus?.unfocus();
+        await pumpDialog();
+        expect(store.dismissedSlots, isEmpty);
+        await tester.tapAt(const Offset(5, 5));
+        await tester.pumpAndSettle();
+        expect(store.dismissedSlots, isEmpty);
+
+        // 3. System back -> zero writes.
+        await openDeleteConfirmFor(1);
+        await tester.tap(find.text('我确认不再需要这份副本'));
+        await pumpDialog();
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
+        expect(store.dismissedSlots, isEmpty);
+
+        // 4. Double tap on confirm only submits once for the full-slot history slot.
+        store.dismissGate = Completer<bool>();
+        await openDeleteConfirmFor(3);
+        await tester.tap(find.text('我确认不再需要这份副本'));
+        await pumpDialog();
+        final confirmBtn = find.text('清理副本');
+        await tester.tap(confirmBtn);
+        await tester.tap(confirmBtn, warnIfMissed: false);
+        await tester.pump();
+        store.dismissGate!.complete(true);
+        await tester.pumpAndSettle();
+        expect(store.dismissedSlots, [
+          (slot: 3, fingerprint: 'bundle-fp-4slots'),
+        ]);
+      },
+    );
+
+    testWidgets(
+      'account switch during confirmation and expired fingerprint perform zero writes',
+      (tester) async {
+        final store = _Store()
+          ..unverifiedCopyPresent = true
+          ..recoveryBundle = fourSlotBundle(partialPrimary: true);
+        addTearDown(store.dispose);
+        await tester.pumpWidget(
+          JournalScope(data: store, child: _app(CloudSyncScreen())),
+        );
+        await tester.pumpAndSettle();
+
+        Future<void> pumpDialog() async {
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 250));
+        }
+
+        // Account switch while delete confirm dialog is open (even bouncing back).
+        await scrollToCardButton(tester, '导出恢复副本');
+        await tester.tap(find.text('导出恢复副本'));
+        await pumpDialog();
+        await tester.tap(find.byTooltip('清理此待核对副本').first);
+        await pumpDialog();
+        await tester.tap(find.text('我确认不再需要这份副本'));
+        await pumpDialog();
+
+        store
+          ..activeAccount = 'bob'
+          ..epochOverride = 1
+          ..publishForTest();
+        await tester.pump();
+        store
+          ..activeAccount = 'alice'
+          ..epochOverride = 2
+          ..publishForTest();
+        await tester.pump();
+
+        await tester.tap(find.text('清理副本'));
+        await tester.pumpAndSettle();
+        expect(store.dismissedSlots, isEmpty);
+
+        // Expired fingerprint: bundle changes before confirm -> store rejects with false.
+        store.enforceBundleFingerprintMatch = true;
+        await scrollToCardButton(tester, '导出恢复副本');
+        await tester.tap(find.text('导出恢复副本'));
+        await pumpDialog();
+        await tester.tap(find.byTooltip('清理此待核对副本').first);
+        await pumpDialog();
+
+        // Mutate fingerprint while dialog is open.
+        store.recoveryBundle = (
+          fingerprint: 'bundle-fp-newer',
+          copies: store.recoveryBundle!.copies,
+        );
+        await tester.tap(find.text('我确认不再需要这份副本'));
+        await pumpDialog();
+        await tester.tap(find.text('清理副本'));
+        await tester.pumpAndSettle();
+
+        expect(store.dismissedSlots, isEmpty);
+        expect(store.recoveryBundle!.copies, hasLength(4));
+        final staleNotice = find.text('副本状态已变化，请重新打开列表核对。');
+        await tester.scrollUntilVisible(
+          staleNotice,
+          -150,
+          scrollable: find
+              .descendant(
+                of: find.byType(ListView),
+                matching: find.byType(Scrollable),
+              )
+              .first,
+        );
+        expect(staleNotice, findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'checkpoint backup clear and unverified slot dismiss are isolated and general _confirm stays untouched',
+      (tester) async {
+        final store = _Store()
+          ..set(_on)
+          ..checkpointBackupPresent = true
+          ..unverifiedCopyPresent = true
+          ..recoveryBundle = fourSlotBundle();
+        addTearDown(store.dispose);
+        await tester.pumpWidget(
+          JournalScope(data: store, child: _app(CloudSyncScreen())),
+        );
+        await tester.pumpAndSettle();
+
+        Future<void> pumpDialog() async {
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 250));
+        }
+
+        // 1. General _confirm caller (reveal recovery code) still has no checkbox.
+        await tester.tap(find.text('查看 / 复制恢复码'));
+        await tester.pumpAndSettle();
+        expect(find.text('查看恢复码？'), findsOneWidget);
+        expect(find.text('我确认不再需要这份副本'), findsNothing);
+        await tester.tap(find.text('取消'));
+        await tester.pumpAndSettle();
+
+        // 2. Clear checkpoint backup confirmation states it does not restore coursework
+        //    or delete unverified copies, and keeps unverified slots intact.
+        await scrollToCardButton(tester, '已核对，清除检查点备份');
+        await tester.tap(find.text('已核对，清除检查点备份'));
+        await tester.pumpAndSettle();
+        expect(find.text('清除检查点备份？'), findsOneWidget);
+        expect(find.textContaining('不会恢复课业'), findsOneWidget);
+        expect(find.textContaining('不会删除待核对副本'), findsOneWidget);
+        expect(find.textContaining('原始检查点备份也可能是唯一的本机副本'), findsOneWidget);
+        await tester.tap(find.text('清除备份'));
+        await tester.pumpAndSettle();
+        expect(store.checkpointClearCalls, 1);
+        expect(store.dismissedSlots, isEmpty);
+        expect(store.unverifiedCopyPresent, isTrue);
+
+        // 3. Dismissing unverified slot never triggers checkpoint backup clear.
+        store.checkpointBackupPresent = true;
+        store.publishForTest();
+        await tester.pumpAndSettle();
+        await scrollToCardButton(tester, '导出恢复副本');
+        await tester.tap(find.text('导出恢复副本'));
+        await pumpDialog();
+        await tester.tap(find.byTooltip('清理此待核对副本').first);
+        await pumpDialog();
+        await tester.tap(find.text('我确认不再需要这份副本'));
+        await pumpDialog();
+        await tester.tap(find.text('清理副本'));
+        await tester.pumpAndSettle();
+        expect(store.dismissedSlots, hasLength(1));
+        expect(store.checkpointClearCalls, 1);
+      },
+    );
+
+    for (final theme in [StudyAssistantTheme.light, StudyAssistantTheme.dark]) {
+      testWidgets(
+        'narrow 320dp at 1.6x ${theme.brightness} renders unverified risk notice and dialogs without overflow',
+        (tester) async {
+          tester.view
+            ..devicePixelRatio = 1
+            ..physicalSize = const Size(320, 640);
+          addTearDown(tester.view.reset);
+          final store = _Store()
+            ..set(_on)
+            ..checkpointBackupPresent = true
+            ..unverifiedCopyPresent = true
+            ..recoveryBundle = fourSlotBundle(partialPrimary: true);
+          addTearDown(store.dispose);
+
+          Future<void> pumpDialog() async {
+            await tester.pump();
+            await tester.pump(const Duration(milliseconds: 250));
+          }
+
+          await tester.pumpWidget(
+            JournalScope(
+              data: store,
+              child: _app(CloudSyncScreen(), theme: theme, scale: 1.6),
+            ),
+          );
+          await tester.pumpAndSettle();
+          await scrollToCardButton(tester, '导出恢复副本');
+          expect(tester.takeException(), isNull);
+
+          await tester.tap(find.text('导出恢复副本'));
+          await pumpDialog();
+          expect(tester.takeException(), isNull);
+
+          await tester.tap(find.byTooltip('清理此待核对副本').first);
+          await pumpDialog();
+          expect(tester.takeException(), isNull);
+
+          await tester.tap(find.text('我确认不再需要这份副本'));
+          await pumpDialog();
+          expect(tester.takeException(), isNull);
+
+          await tester.tap(find.text('取消'));
+          await tester.pumpAndSettle();
+          expect(tester.takeException(), isNull);
+        },
+      );
+    }
+  });
 }
 
 class _Store extends TestJournalScope {
@@ -953,11 +1353,15 @@ class _Store extends TestJournalScope {
 
   ManualCloudSyncState _state = _off;
   String activeAccount = 'alice';
+  int epochOverride = 0;
   Completer<String?>? exportGate;
+  Completer<bool>? dismissGate;
   Completer<CloudSyncResult>? newKeyGate, syncGate, pauseGate;
   bool throwStorage = false;
   bool checkpointBackupPresent = false;
+  bool unverifiedCopyPresent = false;
   bool journalRestoreFailedValue = false;
+  bool enforceBundleFingerprintMatch = false;
   int checkpointClearCalls = 0;
   CheckpointRecoveryCopies? recoveryBundle;
   final dismissedSlots = <({int slot, String fingerprint})>[];
@@ -1026,6 +1430,22 @@ class _Store extends TestJournalScope {
     publishForTest();
     return true;
   }
+
+  Future<bool> _dismissCopy({
+    required String bundleFingerprint,
+    required int slot,
+  }) async {
+    if (enforceBundleFingerprintMatch &&
+        recoveryBundle?.fingerprint != bundleFingerprint) {
+      return false;
+    }
+    if (dismissGate != null) {
+      final result = await dismissGate!.future;
+      if (!result) return false;
+    }
+    dismissedSlots.add((slot: slot, fingerprint: bundleFingerprint));
+    return true;
+  }
 }
 
 class _CloudSessionFakeView extends DelegatingSessionAuthActions {
@@ -1033,11 +1453,15 @@ class _CloudSessionFakeView extends DelegatingSessionAuthActions {
   final _Store _owner;
 
   @override
+  int get accountEpoch => super.accountEpoch + _owner.epochOverride;
+  @override
   String? get account => _owner.activeAccount;
   @override
   bool get isAuthenticated => true;
   @override
   bool get hasCloudCheckpointRecoveryBackup => _owner.checkpointBackupPresent;
+  @override
+  bool get hasUnverifiedCheckpointCopy => _owner.unverifiedCopyPresent;
   @override
   String? get cloudCheckpointRecoveryFingerprint =>
       _owner.checkpointBackupPresent ? 'fixture-fingerprint' : null;
@@ -1050,10 +1474,7 @@ class _CloudSessionFakeView extends DelegatingSessionAuthActions {
     required int expectedEpoch,
     required String bundleFingerprint,
     required int slot,
-  }) async {
-    _owner.dismissedSlots.add((slot: slot, fingerprint: bundleFingerprint));
-    return true;
-  }
+  }) => _owner._dismissCopy(bundleFingerprint: bundleFingerprint, slot: slot);
 
   @override
   Future<bool> clearCloudCheckpointRecoveryBackup(
@@ -1067,6 +1488,8 @@ class _CloudSyncFakeView extends DelegatingCloudSyncActions {
   final _Store _owner;
 
   @override
+  int get accountEpoch => super.accountEpoch + _owner.epochOverride;
+  @override
   String? get account => _owner.activeAccount;
   @override
   bool get isAuthenticated => true;
@@ -1074,6 +1497,8 @@ class _CloudSyncFakeView extends DelegatingCloudSyncActions {
   ManualCloudSyncState get cloudSyncState => _owner._state;
   @override
   bool get hasCloudCheckpointRecoveryBackup => _owner.checkpointBackupPresent;
+  @override
+  bool get hasUnverifiedCheckpointCopy => _owner.unverifiedCopyPresent;
   @override
   bool get journalRestoreFailed => _owner.journalRestoreFailedValue;
   @override
@@ -1092,10 +1517,7 @@ class _CloudSyncFakeView extends DelegatingCloudSyncActions {
     required int expectedEpoch,
     required String bundleFingerprint,
     required int slot,
-  }) async {
-    _owner.dismissedSlots.add((slot: slot, fingerprint: bundleFingerprint));
-    return true;
-  }
+  }) => _owner._dismissCopy(bundleFingerprint: bundleFingerprint, slot: slot);
 
   @override
   Future<bool> clearCloudCheckpointRecoveryBackup(

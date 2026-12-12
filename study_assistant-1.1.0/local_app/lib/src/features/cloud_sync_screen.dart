@@ -344,44 +344,126 @@ class _CloudSyncScreenState extends State<CloudSyncScreen> {
     );
   }
 
+  Future<bool> _confirmDeleteUnverifiedCopy() async {
+    final journal = Journal.of(context);
+    var confirmed = false;
+    var submitted = false;
+    return await showDialog<bool>(
+          context: context,
+          builder: (dialogContext) => StatefulBuilder(
+            builder: (dialogContext, setDialogState) => AlertDialog(
+              title: const Text('清理这份待核对副本？'),
+              content: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    JournalCalloutBanner(
+                      icon: Icons.warning_amber_rounded,
+                      message:
+                          '这可能是升级前唯一的本机副本。清理不会找回课业，删除后无法恢复。仅导出部分记录也可能遗漏数据。',
+                      toneColor: journal.berry,
+                      backgroundColor: journal.berryBg,
+                    ),
+                    const SizedBox(height: JournalSpacing.md),
+                    CheckboxListTile(
+                      value: confirmed,
+                      controlAffinity: ListTileControlAffinity.leading,
+                      contentPadding: EdgeInsets.zero,
+                      activeColor: journal.berry,
+                      title: Text(
+                        '我确认不再需要这份副本',
+                        style: journal.body.copyWith(color: journal.ink),
+                      ),
+                      onChanged: (checked) =>
+                          setDialogState(() => confirmed = checked ?? false),
+                    ),
+                  ],
+                ),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () {
+                    if (submitted) return;
+                    submitted = true;
+                    Navigator.pop(dialogContext, false);
+                  },
+                  child: const Text('取消'),
+                ),
+                FilledButton(
+                  onPressed: confirmed && !submitted
+                      ? () {
+                          submitted = true;
+                          Navigator.pop(dialogContext, true);
+                        }
+                      : null,
+                  style: FilledButton.styleFrom(
+                    backgroundColor: journal.berry,
+                    foregroundColor: journal.onPrimaryFill,
+                  ),
+                  child: const Text('清理副本'),
+                ),
+              ],
+            ),
+          ),
+        ) ==
+        true;
+  }
+
   Future<void> _clearCheckpointBackup() async {
     final session = _session;
+    final revision = ++_actionRevision;
     final epoch = _actions.accountEpoch;
     final fingerprint = _actions.cloudCheckpointRecoveryFingerprint;
     if (fingerprint == null) return;
     final confirmed = await _confirm(
       title: '清除检查点备份？',
-      message: '核对本机待办、置顶和课程记录后，可以清除损坏的检查点备份并恢复云同步。清除后无法再查看这份备份。',
+      message:
+          '原始检查点备份也可能是唯一的本机副本，未核实前请保留。此操作仅清除损坏的检查点备份及相关确认状态，不会恢复课业，也不会删除待核对副本；清除后将无法再查看这份备份。',
       confirmLabel: '清除备份',
       destructive: true,
     );
-    if (!confirmed || !mounted || session != _session || _busy) return;
+    if (!confirmed ||
+        !mounted ||
+        session != _session ||
+        revision != _actionRevision ||
+        _busy) {
+      return;
+    }
     setState(() => _busy = true);
     try {
       final cleared = await _actions.clearCloudCheckpointRecoveryBackup(
         epoch,
         fingerprint,
       );
-      if (!mounted || session != _session) return;
+      if (!mounted || session != _session || revision != _actionRevision) {
+        return;
+      }
       setState(() {
         _notice = cleared ? '检查点备份已清除，可以重新同步。' : '未能清除检查点备份，请重试。';
       });
     } finally {
-      if (mounted && session == _session) setState(() => _busy = false);
+      if (mounted && session == _session && revision == _actionRevision) {
+        setState(() => _busy = false);
+      }
     }
   }
 
   Future<void> _exportRecoveryCopy() async {
     final session = _session;
+    final revision = ++_actionRevision;
     final epoch = _actions.accountEpoch;
     setState(() => _busy = true);
     try {
       final bundle = await _actions.readCheckpointRecoveryCopies();
-      if (!mounted || _session != session) return;
+      if (!mounted || _session != session || revision != _actionRevision) {
+        return;
+      }
       if (bundle == null) {
         setState(() => _notice = '当前账号没有可核对的恢复副本。');
         return;
       }
+      var picked = false;
       final selected =
           await showDialog<({CheckpointRecoveryCopy copy, bool dismiss})>(
             context: context,
@@ -418,44 +500,63 @@ class _CloudSyncScreenState extends State<CloudSyncScreen> {
                           ? IconButton(
                               tooltip: '清理此待核对副本',
                               icon: const Icon(Icons.delete_outline),
-                              onPressed: () => Navigator.pop(dialog, (
-                                copy: copy,
-                                dismiss: true,
-                              )),
+                              onPressed: () {
+                                if (picked) return;
+                                picked = true;
+                                Navigator.pop(dialog, (
+                                  copy: copy,
+                                  dismiss: true,
+                                ));
+                              },
                             )
                           : null,
                       onTap: copy.data == null
                           ? null
-                          : () => Navigator.pop(dialog, (
-                              copy: copy,
-                              dismiss: false,
-                            )),
+                          : () {
+                              if (picked) return;
+                              picked = true;
+                              Navigator.pop(dialog, (
+                                copy: copy,
+                                dismiss: false,
+                              ));
+                            },
                     ),
                 ],
               ),
               actions: [
                 TextButton(
-                  onPressed: () => Navigator.pop(dialog),
+                  onPressed: () {
+                    if (picked) return;
+                    picked = true;
+                    Navigator.pop(dialog);
+                  },
                   child: const Text('关闭'),
                 ),
               ],
             ),
           );
-      if (selected == null || !mounted || _session != session) return;
+      if (selected == null ||
+          !mounted ||
+          _session != session ||
+          revision != _actionRevision) {
+        return;
+      }
       if (selected.dismiss) {
-        final confirmed = await _confirm(
-          title: '清理这份待核对副本？',
-          message: '清理后将仅移除该槽位副本并腾出隔离槽，不会影响已核对的正式归档。此操作无法撤销。',
-          confirmLabel: '清理副本',
-          destructive: true,
-        );
-        if (!confirmed || !mounted || _session != session) return;
+        final confirmed = await _confirmDeleteUnverifiedCopy();
+        if (!confirmed ||
+            !mounted ||
+            _session != session ||
+            revision != _actionRevision) {
+          return;
+        }
         final dismissed = await _actions.dismissUnverifiedRecoveryCopy(
           expectedEpoch: epoch,
           bundleFingerprint: bundle.fingerprint,
           slot: selected.copy.slot,
         );
-        if (!mounted || _session != session) return;
+        if (!mounted || _session != session || revision != _actionRevision) {
+          return;
+        }
         setState(
           () => _notice = !dismissed
               ? '副本状态已变化，请重新打开列表核对。'
@@ -504,7 +605,12 @@ class _CloudSyncScreenState extends State<CloudSyncScreen> {
           ],
         ),
       );
-      if (password == null || !mounted || _session != session) return;
+      if (password == null ||
+          !mounted ||
+          _session != session ||
+          revision != _actionRevision) {
+        return;
+      }
       final saved = await _actions.exportCheckpointRecoveryCopy(
         epoch: epoch,
         bundleFingerprint: bundle.fingerprint,
@@ -512,18 +618,22 @@ class _CloudSyncScreenState extends State<CloudSyncScreen> {
         slot: copyToExport.slot,
         password: password,
       );
-      if (!mounted || _session != session) return;
+      if (!mounted || _session != session || revision != _actionRevision) {
+        return;
+      }
       setState(() => _notice = saved ? '加密恢复副本已保存。' : '未确认本次文件保存，请重新核对副本。');
     } on Exception {
-      if (mounted && _session == session) {
+      if (mounted && _session == session && revision == _actionRevision) {
         setState(() => _notice = '恢复副本暂时无法保存，请重试。');
       }
     } on StateError {
-      if (mounted && _session == session) {
+      if (mounted && _session == session && revision == _actionRevision) {
         setState(() => _notice = '恢复副本暂时无法保存，请重试。');
       }
     } finally {
-      if (mounted && _session == session) setState(() => _busy = false);
+      if (mounted && _session == session && revision == _actionRevision) {
+        setState(() => _busy = false);
+      }
     }
   }
 
@@ -869,10 +979,27 @@ class _CloudSyncScreenState extends State<CloudSyncScreen> {
                   title: '检查点恢复',
                   padding: const EdgeInsets.all(JournalSpacing.lg),
                   children: [
-                    Text(
-                      _actions.hasCloudCheckpointRecoveryBackup
-                          ? '检查点损坏，已暂停云同步。请先核对本机记录。'
-                          : '有一份账号切换时留下的本机副本，可核对可导出的记录。',
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Text(
+                          _actions.hasUnverifiedCheckpointCopy
+                              ? (_actions.hasCloudCheckpointRecoveryBackup
+                                    ? '检测到待核对的本机副本或恢复检查点，已暂停云同步。请先核对本机记录。'
+                                    : '有一份账号切换或升级时留下的待核对本机副本，可核对可导出的记录。')
+                              : '检查点损坏，已暂停云同步。请先核对本机记录。',
+                        ),
+                        if (_actions.hasUnverifiedCheckpointCopy) ...[
+                          const SizedBox(height: JournalSpacing.md),
+                          JournalCalloutBanner(
+                            icon: Icons.warning_amber_rounded,
+                            message:
+                                '这里可能保存着升级前唯一的本机记录。发现课业缺失时，请保留副本，不要点清理，也不要卸载或清空应用数据。',
+                            toneColor: journal.examOrange,
+                            backgroundColor: journal.examOrangeBg,
+                          ),
+                        ],
+                      ],
                     ),
                     Padding(
                       padding: const EdgeInsets.only(top: 10),
