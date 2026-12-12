@@ -124,8 +124,15 @@ class Client extends ChaoxingLocalClient {
 }
 
 class Notifications extends LocalNotificationService {
+  int campusCleanupCalls = 0;
+
   @override
   Future<bool> isLegacyAssignmentMigrationComplete() async => true;
+
+  @override
+  Future<void> cancelCampusDetails() async {
+    campusCleanupCalls++;
+  }
 
   @override
   Future<void> cancelPrivateSchedules() async {}
@@ -201,13 +208,17 @@ LocalJournalAssembly makeAssembly(
   Client? client,
   Notifications? notifications,
   DateTime Function()? clock,
-}) => assembleLocalJournalControllers(
-  sessionStore: session,
-  notificationService: notifications ?? Notifications(),
-  widgetSnapshotService: WidgetService(),
-  chaoxingClient: client ?? Client(),
-  clock: clock,
-);
+}) {
+  final notificationService = notifications ?? Notifications();
+  return assembleLocalJournalControllers(
+    sessionStore: session,
+    notificationService: notificationService,
+    cancelCampusDetails: notificationService.cancelCampusDetails,
+    widgetSnapshotService: WidgetService(),
+    chaoxingClient: client ?? Client(),
+    clock: clock,
+  );
+}
 
 JournalControllers makeControllers(
   Session session, {
