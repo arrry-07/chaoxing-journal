@@ -84,6 +84,7 @@ class _CloudSyncScreenState extends State<CloudSyncScreen> {
   final _code = TextEditingController();
   bool _busy = false;
   bool _pausing = false;
+  bool _recoveryDialogOpen = false;
   bool _storageFailed = false;
   String? _revealedCode;
   String? _notice;
@@ -101,6 +102,8 @@ class _CloudSyncScreenState extends State<CloudSyncScreen> {
 
   Object get _session => (_actions.accountEpoch, _actions.account);
   late Object _lastSession;
+
+  bool get _isLocked => _busy || _pausing || _actions.cloudSyncState.isSyncing;
 
   void _bindCloudSync(CloudSyncActions next, {required bool initial}) {
     if (identical(_boundCloudSync, next)) return;
@@ -158,6 +161,7 @@ class _CloudSyncScreenState extends State<CloudSyncScreen> {
       _code.clear();
       _busy = false;
       _pausing = false;
+      _recoveryDialogOpen = false;
       _revealedCode = null;
       _notice = null;
       _storageFailed = false;
@@ -393,6 +397,7 @@ class _CloudSyncScreenState extends State<CloudSyncScreen> {
                 FilledButton(
                   onPressed: confirmed && !submitted
                       ? () {
+                          if (!confirmed || submitted) return;
                           submitted = true;
                           Navigator.pop(dialogContext, true);
                         }
@@ -411,23 +416,32 @@ class _CloudSyncScreenState extends State<CloudSyncScreen> {
   }
 
   Future<void> _clearCheckpointBackup() async {
+    if (_isLocked || _recoveryDialogOpen) return;
     final session = _session;
-    final revision = ++_actionRevision;
     final epoch = _actions.accountEpoch;
     final fingerprint = _actions.cloudCheckpointRecoveryFingerprint;
     if (fingerprint == null) return;
-    final confirmed = await _confirm(
-      title: '清除检查点备份？',
-      message:
-          '原始检查点备份也可能是唯一的本机副本，未核实前请保留。此操作仅清除损坏的检查点备份及相关确认状态，不会恢复课业，也不会删除待核对副本；清除后将无法再查看这份备份。',
-      confirmLabel: '清除备份',
-      destructive: true,
-    );
+    final revision = ++_actionRevision;
+    _recoveryDialogOpen = true;
+    final bool confirmed;
+    try {
+      confirmed = await _confirm(
+        title: '清除检查点备份？',
+        message:
+            '原始检查点备份也可能是唯一的本机副本，未核实前请保留。此操作仅清除损坏的检查点备份及相关确认状态，不会恢复课业，也不会删除待核对副本；清除后将无法再查看这份备份。',
+        confirmLabel: '清除备份',
+        destructive: true,
+      );
+    } finally {
+      if (session == _session && revision == _actionRevision) {
+        _recoveryDialogOpen = false;
+      }
+    }
     if (!confirmed ||
         !mounted ||
         session != _session ||
         revision != _actionRevision ||
-        _busy) {
+        _isLocked) {
       return;
     }
     setState(() => _busy = true);
@@ -450,6 +464,7 @@ class _CloudSyncScreenState extends State<CloudSyncScreen> {
   }
 
   Future<void> _exportRecoveryCopy() async {
+    if (_isLocked || _recoveryDialogOpen) return;
     final session = _session;
     final revision = ++_actionRevision;
     final epoch = _actions.accountEpoch;

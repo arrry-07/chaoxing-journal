@@ -1152,6 +1152,158 @@ void main() {
     );
 
     testWidgets(
+      'P0-1 regression: unchecking then tapping delete in the same frame performs zero writes and re-checking still works',
+      (tester) async {
+        final store = _Store()
+          ..unverifiedCopyPresent = true
+          ..recoveryBundle = fourSlotBundle(partialPrimary: true);
+        addTearDown(store.dispose);
+        await tester.pumpWidget(
+          JournalScope(data: store, child: _app(CloudSyncScreen())),
+        );
+        await tester.pumpAndSettle();
+
+        Future<void> pumpDialog() async {
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 250));
+        }
+
+        await scrollToCardButton(tester, '导出恢复副本');
+        await tester.tap(find.text('导出恢复副本'));
+        await pumpDialog();
+        await tester.tap(find.byTooltip('清理此待核对副本').at(3));
+        await pumpDialog();
+
+        // Check and settle to mount the enabled FilledButton closure.
+        await tester.tap(find.text('我确认不再需要这份副本'));
+        await pumpDialog();
+        expect(_buttonEnabled(tester, '清理副本'), isTrue);
+
+        // Uncheck and tap delete in the SAME frame (no pump between taps).
+        final checkboxCenter = tester.getCenter(find.text('我确认不再需要这份副本'));
+        final deleteCenter = tester.getCenter(find.text('清理副本'));
+        tester.binding.handlePointerEvent(
+          PointerDownEvent(pointer: 91, position: checkboxCenter),
+        );
+        tester.binding.handlePointerEvent(
+          PointerUpEvent(pointer: 91, position: checkboxCenter),
+        );
+        tester.binding.handlePointerEvent(
+          PointerDownEvent(pointer: 92, position: deleteCenter),
+        );
+        tester.binding.handlePointerEvent(
+          PointerUpEvent(pointer: 92, position: deleteCenter),
+        );
+        await pumpDialog();
+
+        expect(store.dismissedSlots, isEmpty);
+        expect(find.text('清理这份待核对副本？'), findsOneWidget);
+        expect(_buttonEnabled(tester, '清理副本'), isFalse);
+
+        // Re-checking and confirming still deletes slot 3 once.
+        await tester.tap(find.text('我确认不再需要这份副本'));
+        await pumpDialog();
+        expect(_buttonEnabled(tester, '清理副本'), isTrue);
+        await tester.tap(find.text('清理副本'));
+        await tester.pumpAndSettle();
+        expect(store.dismissedSlots, [
+          (slot: 3, fingerprint: 'bundle-fp-4slots'),
+        ]);
+      },
+    );
+
+    testWidgets(
+      'P1-1 regression: same-frame tapping export and checkpoint clear then cancelling leaves page actionable',
+      (tester) async {
+        final store = _Store()
+          ..set(_on)
+          ..checkpointBackupPresent = true
+          ..unverifiedCopyPresent = true
+          ..recoveryBundle = fourSlotBundle(partialPrimary: true);
+        addTearDown(store.dispose);
+        await tester.pumpWidget(
+          JournalScope(data: store, child: _app(CloudSyncScreen())),
+        );
+        await tester.pumpAndSettle();
+
+        Future<void> pumpDialog() async {
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 250));
+        }
+
+        // Order A: export then checkpoint clear in the same frame via synchronous pointer events.
+        await scrollToCardButton(tester, '已核对，清除检查点备份');
+        final exportCenterA = tester.getCenter(find.text('导出恢复副本'));
+        final clearCenterA = tester.getCenter(find.text('已核对，清除检查点备份'));
+        tester.binding.handlePointerEvent(
+          PointerDownEvent(pointer: 101, position: exportCenterA),
+        );
+        tester.binding.handlePointerEvent(
+          PointerUpEvent(pointer: 101, position: exportCenterA),
+        );
+        tester.binding.handlePointerEvent(
+          PointerDownEvent(pointer: 102, position: clearCenterA),
+        );
+        tester.binding.handlePointerEvent(
+          PointerUpEvent(pointer: 102, position: clearCenterA),
+        );
+        await pumpDialog();
+
+        // Only the first action's dialog opened.
+        expect(find.text('选择恢复副本'), findsOneWidget);
+        expect(find.text('清除检查点备份？'), findsNothing);
+        await tester.tap(find.text('关闭'));
+        await tester.pumpAndSettle();
+
+        expect(find.byType(LinearProgressIndicator), findsNothing);
+        expect(_buttonEnabled(tester, '导出恢复副本'), isTrue);
+        expect(_buttonEnabled(tester, '已核对，清除检查点备份'), isTrue);
+        expect(store.checkpointClearCalls, 0);
+        expect(store.dismissedSlots, isEmpty);
+
+        // Order B: checkpoint clear then export in the same frame via synchronous pointer events.
+        final clearCenterB = tester.getCenter(find.text('已核对，清除检查点备份'));
+        final exportCenterB = tester.getCenter(find.text('导出恢复副本'));
+        tester.binding.handlePointerEvent(
+          PointerDownEvent(pointer: 103, position: clearCenterB),
+        );
+        tester.binding.handlePointerEvent(
+          PointerUpEvent(pointer: 103, position: clearCenterB),
+        );
+        tester.binding.handlePointerEvent(
+          PointerDownEvent(pointer: 104, position: exportCenterB),
+        );
+        tester.binding.handlePointerEvent(
+          PointerUpEvent(pointer: 104, position: exportCenterB),
+        );
+        await pumpDialog();
+
+        expect(find.text('清除检查点备份？'), findsOneWidget);
+        expect(find.text('选择恢复副本'), findsNothing);
+        await tester.tap(find.text('取消'));
+        await tester.pumpAndSettle();
+
+        expect(find.byType(LinearProgressIndicator), findsNothing);
+        expect(_buttonEnabled(tester, '导出恢复副本'), isTrue);
+        expect(_buttonEnabled(tester, '已核对，清除检查点备份'), isTrue);
+        expect(store.checkpointClearCalls, 0);
+
+        // Subsequent normal dismiss still works.
+        await tester.tap(find.text('导出恢复副本'));
+        await pumpDialog();
+        await tester.tap(find.byTooltip('清理此待核对副本').first);
+        await pumpDialog();
+        await tester.tap(find.text('我确认不再需要这份副本'));
+        await pumpDialog();
+        await tester.tap(find.text('清理副本'));
+        await tester.pumpAndSettle();
+        expect(store.dismissedSlots, [
+          (slot: 0, fingerprint: 'bundle-fp-4slots'),
+        ]);
+      },
+    );
+
+    testWidgets(
       'account switch during confirmation and expired fingerprint perform zero writes',
       (tester) async {
         final store = _Store()
@@ -1324,11 +1476,22 @@ void main() {
           await tester.tap(find.byTooltip('清理此待核对副本').first);
           await pumpDialog();
           expect(tester.takeException(), isNull);
+          expect(_buttonEnabled(tester, '清理副本'), isFalse);
 
           await tester.tap(find.text('我确认不再需要这份副本'));
           await pumpDialog();
           expect(tester.takeException(), isNull);
+          expect(_buttonEnabled(tester, '清理副本'), isTrue);
 
+          await tester.tap(find.text('取消'));
+          await tester.pumpAndSettle();
+          expect(tester.takeException(), isNull);
+
+          await scrollToCardButton(tester, '已核对，清除检查点备份');
+          await tester.tap(find.text('已核对，清除检查点备份'));
+          await tester.pumpAndSettle();
+          expect(find.text('清除检查点备份？'), findsOneWidget);
+          expect(tester.takeException(), isNull);
           await tester.tap(find.text('取消'));
           await tester.pumpAndSettle();
           expect(tester.takeException(), isNull);
