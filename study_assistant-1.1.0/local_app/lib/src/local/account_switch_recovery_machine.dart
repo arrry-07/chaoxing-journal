@@ -115,6 +115,36 @@ abstract final class AccountSwitchRecoveryMachine {
     return false;
   }
 
+  static bool _hasPhysicalRecoveryMarker(ScopedPrefDriver d) =>
+      d.hasKey(_recoveryStateKey) ||
+      d.hasKey(_switchKey) ||
+      d.hasKey(_switchRecoveryKey) ||
+      d.hasKey(_switchRecoveryHistoryKey) ||
+      d.hasKey(_switchRecoveryOwnerKey) ||
+      d.hasKey(StorageKeyRegistry.journalAccountSwitchRecoveryScopes);
+
+  static bool _canBindLegacySingleAccount(ScopedPrefDriver d, String owner) {
+    if (_hasPhysicalRecoveryMarker(d) || !_hasAnyScopedBusinessData(d)) {
+      return false;
+    }
+    const defaultArchive = '$_archivePrefix$_unclaimed';
+    for (final key in d.allKeys()) {
+      if ((key.startsWith(_archivePrefix) && key != defaultArchive) ||
+          key.startsWith(_unverifiedActivePrefix) ||
+          key.startsWith(_unverifiedHistoryPrefix)) {
+        return false;
+      }
+    }
+    return AccountSwitchRecoveryCodec.isLegacyDefaultUnclaimedArchive(
+          d.readRaw(defaultArchive),
+        ) &&
+        AccountSwitchRecoveryCodec.legacyCloudBindingMatches(
+          owner,
+          d.readRaw(StorageKeyRegistry.cloudSyncMetaV1),
+          d.readRaw(StorageKeyRegistry.cloudSyncSettingsMetaV1),
+        );
+  }
+
   static bool _hasDoubtfulActiveData(ScopedPrefDriver d) {
     final decoded = tryDecodeState(d);
     if (decoded.corrupted) return true;
@@ -556,6 +586,14 @@ abstract final class AccountSwitchRecoveryMachine {
     required Future<void> Function() recoverSameAccountSyncCheckpoint,
   }) async {
     final target = _owner(account);
+    final normalizedPrev =
+        (previousAccount != null && previousAccount.trim().isNotEmpty)
+        ? _owner(previousAccount)
+        : null;
+    final enteredWithLegacyScope =
+        normalizedPrev == target &&
+        d.readRaw(_ownerKey) == target &&
+        _canBindLegacySingleAccount(d, target);
 
     // Fail closed if recovery_state_v1 is corrupted.
     var decodedState = tryDecodeState(d);
@@ -725,10 +763,6 @@ abstract final class AccountSwitchRecoveryMachine {
           );
     final targetArchiveUntrusted =
         rawTargetArchive != null && trustedTargetValues == null;
-    final normalizedPrev =
-        (previousAccount != null && previousAccount.trim().isNotEmpty)
-        ? _owner(previousAccount)
-        : null;
     final candidateOutgoingOwner = (current != null && current != target)
         ? current
         : (current == null && normalizedPrev != null && normalizedPrev != target
@@ -761,7 +795,12 @@ abstract final class AccountSwitchRecoveryMachine {
     final hasDoubtfulData =
         hasClassDDamagedSwitch ||
         w0DoubtfulBefore != null ||
-        _hasDoubtfulActiveData(d);
+        (_hasDoubtfulActiveData(d) &&
+            !(enteredWithLegacyScope &&
+                current == target &&
+                rawTargetArchive == null &&
+                !sourceNeedsProtection &&
+                _canBindLegacySingleAccount(d, target)));
     final unprovenEmptyActiveWithTargetArchive =
         !_hasAnyScopedBusinessData(d) &&
         trustedTargetValues != null &&

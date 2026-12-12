@@ -385,6 +385,55 @@ abstract final class AccountSwitchRecoveryCodec {
       StorageKeyRegistry.cloudSyncSettingsMetaV1;
   static const String _journalKey = StorageKeyRegistry.chaoxingJournalV2;
 
+  // Keep the original v2.6.0 insertion order, types, and values. Current
+  // reminder defaults can change independently of this physical format.
+  static const _legacyDefaultReminderValues = <String, Object>{
+    StorageKeyRegistry.autoSyncIntervalMinutes: 240,
+    StorageKeyRegistry.backgroundCheckEnabledV1: true,
+    StorageKeyRegistry.backgroundCheckIntervalMinutesV1: 240,
+    StorageKeyRegistry.notificationListenerEnabledV1: false,
+    StorageKeyRegistry.newAssignmentReminderEnabledV1: true,
+    StorageKeyRegistry.backgroundCheckLegacyMigrationV1: true,
+  };
+
+  static final _legacyDefaultUnclaimedArchive = jsonEncode({
+    'owner': null,
+    'values': {
+      _journalKey:
+          '{"schemaVersion":2,"records":[],"hidden":[],"lastSync":null}',
+      ..._legacyDefaultReminderValues,
+    },
+  });
+
+  static bool isLegacyDefaultUnclaimedArchive(Object? raw) =>
+      raw == _legacyDefaultUnclaimedArchive;
+
+  static bool legacyCloudBindingMatches(
+    String owner,
+    Object? rawCloud,
+    Object? rawSettings,
+  ) {
+    if (rawCloud == null && rawSettings == null) return true;
+    if (rawCloud is! String || rawSettings is! String) return false;
+    try {
+      final cloud = jsonDecode(rawCloud);
+      final settings = jsonDecode(rawSettings);
+      if (cloud is! Map<String, dynamic> || settings is! Map<String, dynamic>) {
+        return false;
+      }
+      final metadata = CloudSyncMetadata.fromJson(
+        cloud..remove('alternateKey'),
+      );
+      final vault = metadata.vaultId;
+      final seed = metadata.localWriterSeed;
+      return vault != null &&
+          seed != null &&
+          settings['binding'] == settingsBindingHash(owner, vault, seed);
+    } on FormatException {
+      return false;
+    }
+  }
+
   static String generateWriterSeed() {
     final random = Random.secure();
     return List<String>.generate(

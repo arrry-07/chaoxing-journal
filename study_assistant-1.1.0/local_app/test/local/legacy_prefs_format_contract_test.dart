@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:crypto/crypto.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:journal_core/journal_core.dart';
 import 'package:journal_data/journal_data.dart';
@@ -59,6 +60,367 @@ void main() {
     completedAt: completedAt,
     lastSyncedAt: DateTime.utc(2026, 12, 1, 8, 0),
   );
+
+  const legacyDefaultUnclaimed =
+      '{"owner":null,"values":{"chaoxing_journal_v2":'
+      '"{\\"schemaVersion\\":2,\\"records\\":[],\\"hidden\\":[],\\"lastSync\\":null}",'
+      '"auto_sync_interval_minutes":240,"background_check_enabled_v1":true,'
+      '"background_check_interval_minutes_v1":240,'
+      '"notification_listener_enabled_v1":false,'
+      '"new_assignment_reminder_enabled_v1":true,'
+      '"background_check_legacy_migration_v1":true}}';
+
+  Map<String, Object> legacyUpgradeScope() => <String, Object>{
+    'chaoxing_journal_v2': jsonEncode({
+      'schemaVersion': 2,
+      'records': [
+        sampleAssignment(
+          id: 'retained',
+          status: 'completed',
+          completedAt: DateTime.utc(2026, 12, 6),
+        ).toJson(),
+        sampleAssignment(id: 'hidden').toJson(),
+      ],
+      'hidden': ['hidden'],
+      'lastSync': '2026-12-07T08:00:00.000Z',
+    }),
+    'course_refs': jsonEncode([
+      const CourseRef(courseId: '77', clazzId: '88', name: '操作系统').toJson(),
+    ]),
+    'sync_watermarks_v1': SyncWatermarkState({
+      '77:88': CourseSyncWatermark(
+        lastSyncedAtUtc: DateTime.utc(2026, 12, 7, 8),
+        workListEntries: const {},
+        cachedDetails: const {},
+      ),
+    }).encode(),
+    'pinned_assignment_ids_v1': <String>['retained'],
+    'local_coursework_state_v1': LocalCourseworkState()
+        .withLocallyCompleted('retained', const <String>[], true)
+        .encode(),
+    'auto_sync_interval_minutes': 60,
+    'background_check_enabled_v1': true,
+    'background_check_interval_minutes_v1': 60,
+    'notification_listener_enabled_v1': true,
+    'new_assignment_reminder_enabled_v1': false,
+    'background_check_legacy_migration_v1': true,
+  };
+
+  test(
+    'Legacy default archive preserves the old single-account scope',
+    () async {
+      final hashA = AccountIdentity.hash('A');
+      final active = legacyUpgradeScope();
+      final fixture = await LegacyPrefsContractFixture.create(<String, Object>{
+        'journal_account_owner': hashA,
+        'journal_account_archive_unclaimed': legacyDefaultUnclaimed,
+        ...active,
+      });
+      addTearDown(fixture.dispose);
+
+      await expectLater(fixture.repository.loadJournal(), throwsStateError);
+      await fixture.repository.activateAccount('A', previousAccount: 'A');
+
+      Future<void> expectPreserved() async {
+        final journal = await fixture.repository.loadJournal();
+        expect(journal.map((record) => record.id), ['retained']);
+        expect(journal.single.isCompleted, isTrue);
+        expect(
+          (await fixture.repository.loadHiddenAssignments()).map(
+            (record) => record.id,
+          ),
+          ['hidden'],
+        );
+        expect(
+          (await fixture.repository.loadCourses(
+            account: 'A',
+          )).map((course) => course.key),
+          ['77:88'],
+        );
+        expect(
+          (await fixture.repository.loadSyncWatermarks('A')).courses.keys,
+          ['77:88'],
+        );
+        for (final field in active.entries) {
+          expect(
+            await fixture.readRaw(field.key),
+            field.value,
+            reason: field.key,
+          );
+        }
+        expect(
+          await fixture.readRawString('journal_account_archive_unclaimed'),
+          legacyDefaultUnclaimed,
+        );
+        expect(
+          await fixture.containsRaw('journal_account_unverified_active_$hashA'),
+          isFalse,
+        );
+        expect(
+          await fixture.containsRaw(
+            'journal_account_unverified_history_$hashA',
+          ),
+          isFalse,
+        );
+        expect(await fixture.containsRaw('journal_account_switch'), isFalse);
+        expect(fixture.repository.syncCheckpointNeedsRecovery, isFalse);
+        expect(fixture.repository.recoveryWarning, isNull);
+      }
+
+      await expectPreserved();
+      const stateKey = 'journal_account_switch_recovery_state_v1';
+      final state = await fixture.readRawString(stateKey);
+      expect(jsonDecode(state!)['activeScopeProvenanceOwner'], hashA);
+      for (var boot = 0; boot < 2; boot++) {
+        await fixture.reopenRepository();
+        fixture.store.armPhysicalInterrupt(
+          unprefixedKey: stateKey,
+          op: 'set',
+          occurrence: 1,
+          afterCommit: false,
+        );
+        await fixture.repository.activateAccount('A', previousAccount: 'A');
+        expect(fixture.store.takeCapturedPhysicalInterruptImage(), isNull);
+        expect(await fixture.readRawString(stateKey), state);
+        await expectPreserved();
+      }
+    },
+  );
+
+  group('Legacy default archive rejects alternate provenance', () {
+    final hashA = AccountIdentity.hash('A');
+    final hashB = AccountIdentity.hash('B');
+    const defaultKey = 'journal_account_archive_unclaimed';
+    const stateKey = 'journal_account_switch_recovery_state_v1';
+    final activeKey = 'journal_account_unverified_active_$hashA';
+    final historyKey = 'journal_account_unverified_history_$hashB';
+    final variantArchives = <String, Object>{
+      'alarm interval': legacyDefaultUnclaimed.replaceFirst(':240', ':245'),
+      'number type': legacyDefaultUnclaimed.replaceFirst(':240', ':240.0'),
+      'boolean type': legacyDefaultUnclaimed.replaceFirst(':true', ':"true"'),
+      'missing flag': legacyDefaultUnclaimed.replaceFirst(
+        ',"background_check_legacy_migration_v1":true',
+        '',
+      ),
+      'extra value': legacyDefaultUnclaimed.replaceFirst(
+        '"values":{',
+        '"values":{"notebook_v1":"{}",',
+      ),
+      'hidden record': legacyDefaultUnclaimed.replaceFirst(
+        r'\"hidden\":[]',
+        r'\"hidden\":[\"some-id\"]',
+      ),
+      'last sync': legacyDefaultUnclaimed.replaceFirst(
+        r'\"lastSync\":null',
+        r'\"lastSync\":\"2026-12-07T08:00:00Z\"',
+      ),
+      'nonempty coursework': legacyDefaultUnclaimed.replaceFirst(
+        r'\"records\":[]',
+        r'\"records\":[{}]',
+      ),
+      'extra outer field': legacyDefaultUnclaimed.replaceFirst(
+        '{',
+        '{"extra":true,',
+      ),
+      'non-null owner': legacyDefaultUnclaimed.replaceFirst('null', '"$hashB"'),
+      'missing owner': legacyDefaultUnclaimed.replaceFirst('"owner":null,', ''),
+      'duplicate owner': legacyDefaultUnclaimed.replaceFirst(
+        '{',
+        '{"owner":null,',
+      ),
+    };
+    for (final variant in variantArchives.entries) {
+      test(variant.key, () async {
+        expect(variant.value, isNot(legacyDefaultUnclaimed));
+        expect(jsonDecode(variant.value as String), isA<Map>());
+        final fixture =
+            await LegacyPrefsContractFixture.create(<String, Object>{
+              'journal_account_owner': hashA,
+              defaultKey: variant.value,
+              ...legacyUpgradeScope(),
+            });
+        addTearDown(fixture.dispose);
+        await fixture.repository.activateAccount('A', previousAccount: 'A');
+        expect(await fixture.repository.loadJournal(), isEmpty);
+        expect(await fixture.readRaw(defaultKey), variant.value);
+        expect(await fixture.containsRaw(activeKey), isTrue);
+        expect(fixture.repository.syncCheckpointNeedsRecovery, isTrue);
+      });
+    }
+
+    final markers = <String, Map<String, Object>>{
+      'default encoded recovery state': {stateKey: '{"version":1,"nextGen":0}'},
+      'different bound owner': {stateKey: cleanStateJson(hashB)},
+      'other empty archive': {'journal_account_archive_$hashB': ''},
+      'other untrusted archive': {
+        'journal_account_archive_$hashB': archiveJson(hashB, {
+          'notebook_v1': notebookWith('foreign').encode(),
+        }, trusted: false),
+      },
+      'other damaged retained archive': {
+        'journal_account_archive_retained_$hashB': 1,
+      },
+      'other unverified historical slot': {historyKey: '[]'},
+      'other unverified primary slot': {
+        'journal_account_unverified_active_$hashB': '',
+      },
+      'original backup': {'journal_account_switch_recovery_backup': ''},
+      'original backup history': {
+        'journal_account_switch_recovery_backups': '',
+      },
+      'legacy marker': {'journal_account_switch_recovery_owner': hashA},
+      'legacy marker scopes': {'journal_account_switch_recovery_scopes': ''},
+      'settings binding mismatch': {
+        'cloud_sync_meta_v1': CloudSyncMetadata(
+          vaultId: 'a' * 64,
+          localWriterSeed: 'b' * 64,
+        ).encode(),
+        'cloud_sync_settings_meta_v1': jsonEncode({
+          'binding': sha256
+              .convert(utf8.encode(jsonEncode([hashB, 'a' * 64, 'b' * 64])))
+              .toString(),
+        }),
+      },
+      'settings binding unverifiable': {
+        'cloud_sync_settings_meta_v1': '{"binding":"unverifiable"}',
+      },
+    };
+    for (final marker in markers.entries) {
+      test(marker.key, () async {
+        final fixture =
+            await LegacyPrefsContractFixture.create(<String, Object>{
+              'journal_account_owner': hashA,
+              defaultKey: legacyDefaultUnclaimed,
+              ...legacyUpgradeScope(),
+              ...marker.value,
+            });
+        addTearDown(fixture.dispose);
+        await fixture.repository.activateAccount('A', previousAccount: 'A');
+        expect(await fixture.repository.loadJournal(), isEmpty);
+        expect(await fixture.containsRaw(activeKey), isTrue);
+        expect(fixture.repository.syncCheckpointNeedsRecovery, isTrue);
+      });
+    }
+
+    for (final rawState in <Object>['', '{damaged', 0]) {
+      test(
+        'invalid state of type ${rawState.runtimeType}: $rawState',
+        () async {
+          final active = legacyUpgradeScope();
+          final fixture =
+              await LegacyPrefsContractFixture.create(<String, Object>{
+                'journal_account_owner': hashA,
+                defaultKey: legacyDefaultUnclaimed,
+                ...active,
+                stateKey: rawState,
+              });
+          addTearDown(fixture.dispose);
+          await expectLater(
+            fixture.repository.activateAccount('A', previousAccount: 'A'),
+            throwsA(isA<LocalStorageWriteException>()),
+          );
+          await expectLater(fixture.repository.loadJournal(), throwsStateError);
+          expect(await fixture.readRaw(stateKey), rawState);
+          expect(
+            await fixture.readRaw('chaoxing_journal_v2'),
+            active['chaoxing_journal_v2'],
+          );
+        },
+      );
+    }
+
+    for (final (label, owner, session, previous) in [
+      ('unowned', null, 'A', 'A'),
+      ('different previous identity', hashA, 'A', 'B'),
+      ('different session identity', hashB, 'A', 'B'),
+      ('no previous identity', hashA, 'A', null),
+    ]) {
+      test(label, () async {
+        final fixture =
+            await LegacyPrefsContractFixture.create(<String, Object>{
+              if (owner != null) 'journal_account_owner': owner,
+              defaultKey: legacyDefaultUnclaimed,
+              ...legacyUpgradeScope(),
+            });
+        addTearDown(fixture.dispose);
+        await fixture.repository.activateAccount(
+          session,
+          previousAccount: previous,
+        );
+        expect(await fixture.repository.loadJournal(), isEmpty);
+        expect(await fixture.readRaw(defaultKey), legacyDefaultUnclaimed);
+        final source = owner ?? hashA;
+        expect(
+          await fixture.containsRaw(
+            'journal_account_unverified_active_$source',
+          ),
+          isTrue,
+        );
+        final state = jsonDecode((await fixture.readRawString(stateKey))!);
+        expect(state['accounts'][source]['requiresRecoveryAck'], isTrue);
+      });
+    }
+  });
+
+  group('Legacy default archive source write interruption', () {
+    for (final (label, committed, reloadFails) in [
+      ('before write', false, false),
+      ('committed with missing receipt', true, false),
+      ('committed with missing receipt and reload failure', true, true),
+    ]) {
+      test(label, () async {
+        final hashA = AccountIdentity.hash('A');
+        const stateKey = 'journal_account_switch_recovery_state_v1';
+        final active = legacyUpgradeScope();
+        final fixture =
+            await LegacyPrefsContractFixture.create(<String, Object>{
+              'journal_account_owner': hashA,
+              'journal_account_archive_unclaimed': legacyDefaultUnclaimed,
+              ...active,
+            });
+        addTearDown(fixture.dispose);
+        fixture.store.armPhysicalInterrupt(
+          unprefixedKey: stateKey,
+          op: 'set',
+          afterCommit: committed,
+          failNextReload: reloadFails,
+        );
+        final result = fixture.repository.activateAccount(
+          'A',
+          previousAccount: 'A',
+        );
+        if (!committed || reloadFails) {
+          await expectLater(result, throwsA(isA<LocalStorageWriteException>()));
+        } else {
+          await result;
+        }
+        final snapshot = fixture.store.takeCapturedPhysicalInterruptImage();
+        expect(snapshot, isNotNull);
+        expect(snapshot!.containsKey('flutter.$stateKey'), committed);
+        await fixture.reopenFromImage(snapshot);
+        for (final entry in active.entries) {
+          expect(
+            await fixture.readRaw(entry.key),
+            entry.value,
+            reason: entry.key,
+          );
+        }
+        if (!committed) {
+          await expectLater(fixture.repository.loadJournal(), throwsStateError);
+        }
+        await fixture.repository.activateAccount('A', previousAccount: 'A');
+        expect(
+          (await fixture.repository.loadJournal()).map((record) => record.id),
+          ['retained'],
+        );
+        expect(
+          await fixture.containsRaw('journal_account_unverified_active_$hashA'),
+          isFalse,
+        );
+        expect(fixture.repository.syncCheckpointNeedsRecovery, isFalse);
+      });
+    }
+  });
 
   group('P2.3 Legacy SharedPreferences format contract suite', () {
     // CT-02 (R1-A1 / R2-Q1 / Astra B4)
