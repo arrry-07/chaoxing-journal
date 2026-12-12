@@ -2095,6 +2095,193 @@ void main() {
       expect(prefs.getInt('last_launched_app_version_code_v1'), 173);
     },
   );
+
+  test(
+    'automatic parallel refresh keeps 5h59m59s vs 6h00m00s formal detail TTL without renewing TTL',
+    () async {
+      TestStorageSeeder.empty();
+      var now = DateTime(2026, 11, 11, 10, 0, 0);
+      final requests = <String>[];
+      final dio = _formalSyncDio(
+        [for (var i = 1; i <= 5; i++) _formalCourse('$i')],
+        (request) async {
+          if (request.uri.path == '/mooc-ans/work/api/task') {
+            return (
+              200,
+              _formalWorkList(request, dated: false),
+              const <String, List<String>>{},
+            );
+          }
+          return (
+            200,
+            '截止时间：2026-11-15 20:00 <p class="status">待提交</p>',
+            const <String, List<String>>{},
+          );
+        },
+        requests,
+      );
+      final store = _formalSyncStore(dio, () => now);
+      addTearDown(store.dispose);
+      await store.restoreSession();
+
+      // Seed via automatic sync at 10:00.
+      await store.syncController.syncAssignmentsForTrigger(
+        BackgroundSyncTrigger.daytime,
+      );
+      expect(requests.where((p) => p.startsWith('/work/task')), hasLength(5));
+
+      // At +5h59m59s, automatic refresh reuses all 5 formal details and must NOT renew TTL.
+      requests.clear();
+      now = now.add(const Duration(hours: 5, minutes: 59, seconds: 59));
+      await store.syncController.syncAssignmentsForTrigger(
+        BackgroundSyncTrigger.daytime,
+      );
+      expect(requests.where((p) => p.startsWith('/work/task')), isEmpty);
+
+      // One second later (+6h00m00s from 10:00), watermark expires and re-reads all 5 details.
+      requests.clear();
+      now = now.add(const Duration(seconds: 1));
+      await store.syncController.syncAssignmentsForTrigger(
+        BackgroundSyncTrigger.daytime,
+      );
+      expect(requests.where((p) => p.startsWith('/work/task')), hasLength(5));
+    },
+  );
+
+  test(
+    'automatic parallel refresh isolates detail 401 while formal list 401 triggers single reauth and stops queued requests',
+    () async {
+      // Part A: detail 401 keeps list rows, stops queued details, and does not re-login.
+      TestStorageSeeder.empty();
+      final now = DateTime(2026, 11, 11, 10);
+      final detailRequests = <String>[];
+      var detail401Count = 0;
+      final dioA = _formalSyncDio(
+        [for (var i = 1; i <= 5; i++) _formalCourse('$i')],
+        (request) async {
+          if (request.uri.path == '/mooc-ans/work/api/task') {
+            return (
+              200,
+              _formalWorkList(request, dated: false),
+              const <String, List<String>>{},
+            );
+          }
+          detailRequests.add(request.uri.queryParameters['courseId']!);
+          if (request.uri.queryParameters['courseId'] == '1') {
+            detail401Count++;
+            return (401, 'unauthorized', const <String, List<String>>{});
+          }
+          return (
+            200,
+            '截止时间：2026-11-15 20:00 <p class="status">待提交</p>',
+            const <String, List<String>>{},
+          );
+        },
+        <String>[],
+      );
+      final storeA = _formalSyncStore(dioA, () => now);
+      addTearDown(storeA.dispose);
+      await storeA.restoreSession();
+      await storeA.runBackgroundAutomaticCheck(BackgroundSyncTrigger.daytime);
+      expect(detail401Count, 1);
+      expect(detailRequests, ['1']); // Course 0 serial blocked courses 2..5
+      expect(
+        storeA.sync.syncReport.issues.any(
+          (i) => i.kind == SyncIssueKind.authExpired,
+        ),
+        isTrue,
+      );
+
+      // Part B: formal list 401 in concurrent courses triggers single re-login and stops queued 4th course.
+      TestStorageSeeder.empty();
+      var failCourse2List = true;
+      final waveStarted = Completer<void>();
+      final gate = Completer<void>();
+      final listCourses = <String>[];
+      final dioB = _formalSyncDio(
+        [for (var i = 1; i <= 5; i++) _formalCourse('$i')],
+        (request) async {
+          if (request.uri.path == '/mooc-ans/work/api/task') {
+            final cid = request.uri.queryParameters['courseId']!;
+            listCourses.add(cid);
+            if (failCourse2List && cid != '1') {
+              if (listCourses.length == 4 && !waveStarted.isCompleted) {
+                waveStarted.complete();
+              }
+              await gate.future;
+              if (cid == '2') {
+                return (401, 'unauthorized', const <String, List<String>>{});
+              }
+            }
+            return (
+              200,
+              _formalWorkList(request, dated: true),
+              const <String, List<String>>{},
+            );
+          }
+          return (
+            200,
+            '截止时间：2026-11-15 20:00 <p class="status">待提交</p>',
+            const <String, List<String>>{},
+          );
+        },
+        <String>[],
+      );
+      final clientB = _ReauthCountingAutoClient(
+        dio: dioB,
+        clock: () => now,
+        onLogin: () {
+          failCourse2List = false;
+        },
+      );
+      final storeB = JournalTestHarness.createControllers(
+        sessionStore: FakeSecureSessionStore(
+          account: 'student',
+          password: 'pw',
+        ),
+        notificationService: _RecordingNotificationService(),
+        widgetSnapshotService: FakeWidgetSnapshotService(),
+        chaoxingClient: clientB,
+        clock: () => now,
+      );
+      addTearDown(storeB.dispose);
+      await storeB.restoreSession();
+      final bgFuture = storeB.runBackgroundAutomaticCheck(
+        BackgroundSyncTrigger.daytime,
+      );
+      await waveStarted.future.timeout(const Duration(seconds: 2));
+      await pumpEventQueue(times: 10);
+      expect(listCourses, ['1', '2', '3', '4']); // Course 5 queued, not sent
+      gate.complete();
+      final res = await bgFuture;
+      expect(res.success, isTrue);
+      expect(clientB.loginCalls, 1);
+    },
+  );
+}
+
+class _ReauthCountingAutoClient extends ChaoxingLocalClient {
+  _ReauthCountingAutoClient({
+    required super.dio,
+    required super.clock,
+    required this.onLogin,
+  }) : super(enableClassroomTasks: false, enableExams: false);
+
+  final void Function() onLogin;
+  int loginCalls = 0;
+
+  @override
+  bool get needsSessionInitialization => false;
+
+  @override
+  Future<ChaoxingLoginResult> login({
+    required String account,
+    required String password,
+  }) async {
+    loginCalls++;
+    onLogin();
+    return const ChaoxingLoginResult(success: true, displayName: '张同学');
+  }
 }
 
 class _MutableMemorySessionStore extends SecureSessionStore {

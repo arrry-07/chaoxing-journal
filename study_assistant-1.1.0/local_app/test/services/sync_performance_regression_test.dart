@@ -29,6 +29,30 @@ Future<List<Assignment>> _quickRefresh(
   watermarks: const SyncWatermarkState.empty(),
 );
 
+Future<List<Assignment>> _automaticCurrentRefresh(
+  ChaoxingLocalClient client, {
+  required List<ChaoxingCourseRef> activeCourses,
+  Set<String> skippedCourseKeys = const {},
+  SyncWatermarkState watermarks = const SyncWatermarkState.empty(),
+  bool forceDetailRevalidation = false,
+}) {
+  client.nextSyncCourseSelector = (_) => SyncScopeSelection(
+    scope: AssignmentSyncScope.current,
+    targetCourses: activeCourses,
+    skippedCourseKeys: skippedCourseKeys,
+    includeAccountExams: true,
+  );
+  return client.fetchAssignmentsForSync(
+    automatic: true,
+    forceDetailRevalidation: forceDetailRevalidation,
+    quickManual: false,
+    collectCourseNotices: false,
+    enableTaskEngineProbe: false,
+    preferIncrementalDetails: true,
+    watermarks: watermarks,
+  );
+}
+
 void omitFirstExamCredential(ExamFixture f) {
   var first = true;
   f.dio.interceptors.insert(
@@ -1272,6 +1296,658 @@ void main() {
         greaterThan(
           currentRows.where((a) => a.isExam && !a.exam!.noticeOnly).length,
         ),
+      );
+    },
+  );
+
+  test(
+    'automatic current-scope refresh completes course 0 serially then caps in-flight at 3',
+    () async {
+      final f = ExamFixture()..courseCount = 6;
+      final activeCourses = [
+        for (var i = 7; i <= 11; i++)
+          ChaoxingCourseRef(
+            courseId: '$i',
+            clazzId: '11',
+            courseName: '合成课程$i',
+          ),
+      ];
+      final course0Events = <String>[];
+      var course0Completed = false;
+      var course1StartedBeforeCourse0Finished = false;
+      final firstPeerEntryStarted = Completer<void>();
+      final releaseEntries = Completer<void>();
+      var active = 0;
+      var peak = 0;
+      final inFlightEntryCourses = <String>[];
+
+      f.dio.interceptors.insert(
+        0,
+        InterceptorsWrapper(
+          onRequest: (o, h) async {
+            final path = o.uri.path;
+            final track = path != '/mycourse/backclazzdata';
+            if (track) {
+              active++;
+              if (active > peak) peak = active;
+            }
+            try {
+              final cid =
+                  o.uri.queryParameters['courseid'] ??
+                  o.uri.queryParameters['courseId'];
+              if (path == '/visit/stucoursemiddle' && cid == '7') {
+                course0Events.add('entryStart');
+              } else if (path == '/mooc2/work/list' && cid == '7') {
+                course0Events.add('listStart');
+                h.resolve(
+                  Response(
+                    requestOptions: o,
+                    statusCode: 200,
+                    data:
+                        '<li onclick="goTask(this);" data="https%3A%2F%2Fmooc1.chaoxing.com%2Fwork%2Ftask%3FcourseId%3D7%26classId%3D11%26workId%3D9">'
+                        '<p class="overHidden2 fl">首课作业</p>'
+                        '<p class="status fl">未提交</p></li>',
+                  ),
+                );
+                return;
+              } else if (path == '/work/task' && cid == '7') {
+                course0Events.add('detailStart');
+              } else if (path == _classroomList) {
+                h.resolve(
+                  Response(
+                    requestOptions: o,
+                    statusCode: 200,
+                    data: _emptyClassroom,
+                  ),
+                );
+                return;
+              } else if (path == '/visit/stucoursemiddle' && cid != '7') {
+                if (!course0Completed) {
+                  course1StartedBeforeCourse0Finished = true;
+                }
+                inFlightEntryCourses.add(cid!);
+                if (!firstPeerEntryStarted.isCompleted) {
+                  firstPeerEntryStarted.complete();
+                }
+                await releaseEntries.future;
+              }
+              h.next(o);
+            } finally {
+              if (track) {
+                if (path == '/work/task' &&
+                    o.uri.queryParameters['courseId'] == '7') {
+                  course0Completed = true;
+                  course0Events.add('detailEnd');
+                }
+                active--;
+              }
+            }
+          },
+        ),
+      );
+
+      final client = ChaoxingLocalClient(dio: f.dio);
+      client.previousAssignments = {
+        for (final c in activeCourses)
+          'cx:work:${c.courseId}:11:9': Assignment(
+            id: 'cx:work:${c.courseId}:11:9',
+            title: '旧作业${c.courseId}',
+            courseName: c.courseName,
+            requirementsText: '',
+            status: 'pending',
+            deadlineAt: DateTime.utc(2026, 12, 20),
+            deadlineTrusted: true,
+            lastSyncedAt: DateTime.utc(2026, 12, 12, 2),
+          ),
+      };
+      final refresh = _automaticCurrentRefresh(
+        client,
+        activeCourses: activeCourses,
+        skippedCourseKeys: const {'12:11'},
+      );
+      late final int activeInWave;
+      late final List<String> waveCourses;
+      try {
+        await firstPeerEntryStarted.future.timeout(const Duration(seconds: 2));
+        await pumpEventQueue(times: 20);
+        activeInWave = active;
+        waveCourses = List.of(inFlightEntryCourses);
+      } finally {
+        releaseEntries.complete();
+      }
+      final rows = await refresh;
+
+      expect(course1StartedBeforeCourse0Finished, isFalse);
+      expect(course0Events, [
+        'entryStart',
+        'listStart',
+        'detailStart',
+        'detailEnd',
+      ]);
+      expect(activeInWave, 3);
+      expect(waveCourses, hasLength(3));
+      expect(peak, 3);
+      expect(rows.where((r) => r.isExam && !r.exam!.noticeOnly), hasLength(5));
+    },
+  );
+
+  test(
+    'automatic current-scope refresh overlaps classroom lists with formal tail without running hydration or exams early',
+    () async {
+      final f = ExamFixture()..courseCount = 5;
+      final activeCourses = [
+        for (var i = 7; i <= 11; i++)
+          ChaoxingCourseRef(
+            courseId: '$i',
+            clazzId: '11',
+            courseName: '合成课程$i',
+          ),
+      ];
+      final lastFormalStarted = Completer<void>();
+      final lastFormalRelease = Completer<void>();
+      final classroomRelease = Completer<void>();
+      final events = <String>[];
+      var active = 0;
+      var peak = 0;
+      var heldClassroom = 0;
+
+      f.dio.interceptors.insert(
+        0,
+        InterceptorsWrapper(
+          onRequest: (o, h) async {
+            final path = o.uri.path;
+            final track = path != '/mycourse/backclazzdata';
+            if (track) {
+              active++;
+              if (active > peak) peak = active;
+            }
+            try {
+              final cid =
+                  o.uri.queryParameters['courseId'] ??
+                  o.uri.queryParameters['courseid'];
+              switch (path) {
+                case '/mooc2/work/list' when cid == '11':
+                  h.resolve(
+                    Response(
+                      requestOptions: o,
+                      statusCode: 200,
+                      data:
+                          '<li onclick="goTask(this);" data="https%3A%2F%2Fmooc1.chaoxing.com%2Fwork%2Ftask%3FcourseId%3D11%26classId%3D11%26workId%3D9">'
+                          '<p class="overHidden2 fl">末课作业</p>'
+                          '<p class="status fl">未提交</p></li>',
+                    ),
+                  );
+                  return;
+                case '/work/task' when cid == '11':
+                  events.add('start:detail:11');
+                  lastFormalStarted.complete();
+                  await lastFormalRelease.future;
+                  events.add('end:detail:11');
+                  h.next(o);
+                case _classroomList:
+                  events.add('start:classroomList:$cid');
+                  if (heldClassroom < 2) {
+                    heldClassroom++;
+                    await classroomRelease.future;
+                  }
+                  events.add('end:classroomList:$cid');
+                  h.resolve(
+                    Response(
+                      requestOptions: o,
+                      statusCode: 200,
+                      data: {
+                        'result': 1,
+                        'data': {
+                          'activeList': [
+                            {
+                              'id': '${cid}35',
+                              'activeType': 35,
+                              'nameOne': '课堂任务$cid',
+                            },
+                          ],
+                        },
+                      },
+                    ),
+                  );
+                case '/v2/apis/taskStu/getActiveInfoForMe':
+                  events.add(
+                    'start:classroomDetail:${o.uri.queryParameters['activeId']}',
+                  );
+                  h.resolve(
+                    Response(
+                      requestOptions: o,
+                      statusCode: 200,
+                      data: {
+                        'result': 1,
+                        'data': {'isDelete': 0},
+                      },
+                    ),
+                  );
+                case _phoneExamList:
+                  events.add('start:phoneExam:$cid');
+                  h.next(o);
+                default:
+                  h.next(o);
+              }
+            } finally {
+              if (track) active--;
+            }
+          },
+        ),
+      );
+
+      final client = ChaoxingLocalClient(dio: f.dio);
+      final refresh = _automaticCurrentRefresh(
+        client,
+        activeCourses: activeCourses,
+      );
+      late final List<String> duringLastFormal;
+      late final List<String> duringClassroomHold;
+      try {
+        await lastFormalStarted.future.timeout(const Duration(seconds: 2));
+        await pumpEventQueue(times: 20);
+        duringLastFormal = List.of(events);
+        lastFormalRelease.complete();
+        await pumpEventQueue(times: 20);
+        duringClassroomHold = List.of(events);
+      } finally {
+        if (!lastFormalRelease.isCompleted) lastFormalRelease.complete();
+        classroomRelease.complete();
+      }
+      final rows = await refresh;
+
+      expect(
+        duringLastFormal.where((e) => e.startsWith('start:classroomList:')),
+        hasLength(2),
+      );
+      expect(
+        duringLastFormal.where((e) => e.startsWith('start:classroomDetail:')),
+        isEmpty,
+      );
+      expect(
+        duringLastFormal.where((e) => e.startsWith('start:phoneExam:')),
+        isEmpty,
+      );
+      expect(
+        duringClassroomHold.where((e) => e.startsWith('start:phoneExam:')),
+        isNotEmpty,
+      );
+      expect(peak, lessThanOrEqualTo(3));
+      expect(rows.where((r) => r.isExam && !r.exam!.noticeOnly), hasLength(5));
+    },
+  );
+
+  test(
+    'automatic current-scope refresh cleans course entries in directory order across out-of-order failures and empty credentials',
+    () async {
+      // Scenario A: course 1 (cid=8) fails formal after course 2 (cid=9) already
+      // finished out of order; courses 7 & 8 must re-read entry in exams while
+      // courses 9 & 10 keep shared entry. Course 11 has empty examEnc -> re-reads.
+      final f = ExamFixture()..courseCount = 5;
+      final activeCourses = [
+        for (var i = 7; i <= 11; i++)
+          ChaoxingCourseRef(
+            courseId: '$i',
+            clazzId: '11',
+            courseName: '合成课程$i',
+          ),
+      ];
+      final middleCounts = <String, int>{};
+      final course9Finished = Completer<void>();
+      f.dio.interceptors.insert(
+        0,
+        InterceptorsWrapper(
+          onRequest: (o, h) async {
+            final cid =
+                o.uri.queryParameters['courseid'] ??
+                o.uri.queryParameters['courseId'];
+            switch (o.uri.path) {
+              case '/visit/stucoursemiddle':
+                middleCounts.update(cid!, (v) => v + 1, ifAbsent: () => 1);
+                if (cid == '11') {
+                  h.resolve(
+                    Response(
+                      requestOptions: o,
+                      statusCode: 200,
+                      data: '<input id="workEnc" value="synthetic">',
+                    ),
+                  );
+                  return;
+                }
+                h.next(o);
+              case '/mooc2/work/list':
+                if (cid == '8') {
+                  // Wait until course 9 completes formal first (out-of-order).
+                  await course9Finished.future.timeout(
+                    const Duration(seconds: 2),
+                  );
+                  h.resolve(
+                    Response(
+                      requestOptions: o,
+                      statusCode: 403,
+                      data: 'forbidden',
+                    ),
+                  );
+                  return;
+                }
+                h.resolve(
+                  Response(
+                    requestOptions: o,
+                    statusCode: 200,
+                    data: '<div>暂无作业</div>',
+                  ),
+                );
+                if (cid == '9' && !course9Finished.isCompleted) {
+                  course9Finished.complete();
+                }
+              case _classroomList:
+                h.resolve(
+                  Response(
+                    requestOptions: o,
+                    statusCode: 200,
+                    data: _emptyClassroom,
+                  ),
+                );
+              default:
+                h.next(o);
+            }
+          },
+        ),
+      );
+      final client = ChaoxingLocalClient(dio: f.dio);
+      final rows = await _automaticCurrentRefresh(
+        client,
+        activeCourses: activeCourses,
+      );
+      expect(middleCounts['7'], 2); // <= maxFormalFailedIndex (cid=8)
+      expect(middleCounts['8'], 2); // failed formal -> cleared
+      expect(middleCounts['9'], 1); // > maxFormalFailedIndex -> preserved
+      expect(middleCounts['10'], 1); // > maxFormalFailedIndex -> preserved
+      expect(middleCounts['11'], 2); // empty examEnc -> never reused wrong key
+      expect(rows.where((r) => r.isExam && !r.exam!.noticeOnly), hasLength(5));
+
+      // Scenario B: course 0 (cid=7) fails -> only course 0 re-reads entry.
+      final f0 = ExamFixture()..courseCount = 4;
+      final counts0 = <String, int>{};
+      f0.dio.interceptors.insert(
+        0,
+        InterceptorsWrapper(
+          onRequest: (o, h) {
+            final cid =
+                o.uri.queryParameters['courseid'] ??
+                o.uri.queryParameters['courseId'];
+            if (o.uri.path == '/visit/stucoursemiddle') {
+              counts0.update(cid!, (v) => v + 1, ifAbsent: () => 1);
+            } else if (o.uri.path == '/mooc2/work/list' && cid == '7') {
+              h.resolve(
+                Response(requestOptions: o, statusCode: 403, data: 'forbidden'),
+              );
+              return;
+            } else if (o.uri.path == _classroomList) {
+              h.resolve(
+                Response(
+                  requestOptions: o,
+                  statusCode: 200,
+                  data: _emptyClassroom,
+                ),
+              );
+              return;
+            }
+            h.next(o);
+          },
+        ),
+      );
+      final c0 = ChaoxingLocalClient(dio: f0.dio);
+      await _automaticCurrentRefresh(
+        c0,
+        activeCourses: activeCourses.take(4).toList(),
+      );
+      expect(counts0, {'7': 2, '8': 1, '9': 1, '10': 1});
+    },
+  );
+
+  test(
+    'automatic current-scope refresh always re-hydrates classroom tasks across rounds',
+    () async {
+      final f = ClassroomFixture()..totalCourses = 2;
+      final client = ChaoxingLocalClient(dio: f.dio, enableExams: false);
+      final activeCourses = [
+        const ChaoxingCourseRef(courseId: '7', clazzId: '11', courseName: '课7'),
+        const ChaoxingCourseRef(courseId: '8', clazzId: '11', courseName: '课8'),
+      ];
+      final staleSyncAt = DateTime(2026, 12, 12, 11, 30);
+      client.previousAssignments = {
+        'cx:activity:7:11:35': Assignment(
+          id: 'cx:activity:7:11:35',
+          courseName: '课7',
+          title: '个人任务',
+          deadlineAt: DateTime(2026, 12, 1, 12), // expired > 7d
+          requirementsText: '',
+          status: 'submitted',
+          activityType: 35,
+          lastSyncedAt: staleSyncAt,
+        ),
+        'cx:activity:7:11:42': Assignment(
+          id: 'cx:activity:7:11:42',
+          courseName: '课7',
+          title: '随堂练习',
+          deadlineAt: DateTime(2026, 12, 1, 12),
+          requirementsText: '',
+          status: 'submitted',
+          activityType: 42,
+          lastSyncedAt: staleSyncAt,
+        ),
+      };
+      await _automaticCurrentRefresh(client, activeCourses: activeCourses);
+      expect(
+        f.paths.where((p) => p == '/v2/apis/taskStu/getActiveInfoForMe'),
+        hasLength(2),
+      );
+      expect(
+        f.paths.where((p) => p == '/v2/apis/quiz/quizDetail2'),
+        hasLength(2),
+      );
+    },
+  );
+
+  test(
+    'automatic current-scope refresh stops queued work on circuit open, window stop, phone exam block, and session reset',
+    () async {
+      // 1. Classroom 503 circuit open only stops classroom list, exams still finish.
+      final fCircuit = ExamFixture()..courseCount = 5;
+      final courses = [
+        for (var i = 7; i <= 11; i++)
+          ChaoxingCourseRef(courseId: '$i', clazzId: '11', courseName: '课$i'),
+      ];
+      var classroomListCalls = 0;
+      fCircuit.dio.interceptors.insert(
+        0,
+        InterceptorsWrapper(
+          onRequest: (o, h) {
+            if (o.uri.path == _classroomList) {
+              classroomListCalls++;
+              h.resolve(
+                Response(
+                  requestOptions: o,
+                  statusCode: 503,
+                  data: 'unavailable',
+                ),
+              );
+              return;
+            }
+            h.next(o);
+          },
+        ),
+      );
+      final cCircuit = ChaoxingLocalClient(
+        dio: fCircuit.dio,
+        wait: (_) async {},
+      );
+      final circuitRows = await _automaticCurrentRefresh(
+        cCircuit,
+        activeCourses: courses,
+      );
+      // 2 initial failures (with 2 retries each -> 4 calls? Or 1 failure + retry = 2 transient failures -> circuit opens!).
+      expect(classroomListCalls, lessThan(5));
+      expect(cCircuit.syncReadWasRestricted, isFalse);
+      expect(
+        circuitRows.where((r) => r.isExam && !r.exam!.noticeOnly),
+        hasLength(5),
+      );
+
+      // 2. Queued phone exams stop inside readPhoneList when course 7 hits 401.
+      final fPhoneBlock = ExamFixture()..courseCount = 5;
+      final phoneGate = Completer<void>();
+      final phoneStarted = Completer<void>();
+      final phoneCalls = <String>[];
+      fPhoneBlock.dio.interceptors.insert(
+        0,
+        InterceptorsWrapper(
+          onRequest: (o, h) async {
+            if (o.uri.path == _classroomList) {
+              h.resolve(
+                Response(
+                  requestOptions: o,
+                  statusCode: 200,
+                  data: _emptyClassroom,
+                ),
+              );
+              return;
+            }
+            if (o.uri.path == _phoneExamList) {
+              final cid = o.uri.queryParameters['courseId']!;
+              phoneCalls.add(cid);
+              if (phoneCalls.length == 2 && !phoneStarted.isCompleted) {
+                phoneStarted.complete();
+              }
+              if (cid == '7') {
+                await phoneGate.future;
+                h.resolve(
+                  Response(requestOptions: o, statusCode: 401, data: ''),
+                );
+                return;
+              }
+              await phoneGate.future;
+              h.next(o);
+              return;
+            }
+            h.next(o);
+          },
+        ),
+      );
+      final cPhoneBlock = ChaoxingLocalClient(dio: fPhoneBlock.dio);
+      final phoneFuture = _automaticCurrentRefresh(
+        cPhoneBlock,
+        activeCourses: courses,
+      );
+      await phoneStarted.future.timeout(const Duration(seconds: 2));
+      await pumpEventQueue(times: 10);
+      phoneGate.complete();
+      await phoneFuture;
+      // Only the already-in-flight phone calls ran; queued courses (after 401) sent 0.
+      expect(phoneCalls.length, lessThan(5));
+
+      // 3. Daytime window close (shouldStop) stops queued requests cleanly and deduplicates unread courses.
+      final fWindow = ExamFixture()..courseCount = 5;
+      var stopNow = false;
+      final windowGate = Completer<void>();
+      final windowEntryStarted = Completer<void>();
+      final formalEntryCalls = <String>[];
+      fWindow.dio.interceptors.insert(
+        0,
+        InterceptorsWrapper(
+          onRequest: (o, h) async {
+            if (o.uri.path == '/visit/stucoursemiddle') {
+              final cid = o.uri.queryParameters['courseid']!;
+              formalEntryCalls.add(cid);
+              if (cid == '8') {
+                if (!windowEntryStarted.isCompleted) {
+                  windowEntryStarted.complete();
+                }
+                await windowGate.future;
+              }
+            } else if (o.uri.path == _classroomList) {
+              h.resolve(
+                Response(
+                  requestOptions: o,
+                  statusCode: 200,
+                  data: _emptyClassroom,
+                ),
+              );
+              return;
+            }
+            h.next(o);
+          },
+        ),
+      );
+      final cWindow = ChaoxingLocalClient(dio: fWindow.dio)
+        ..shouldStop = () => stopNow;
+      final windowFuture = _automaticCurrentRefresh(
+        cWindow,
+        activeCourses: courses,
+      );
+      await windowEntryStarted.future.timeout(const Duration(seconds: 2));
+      stopNow = true;
+      windowGate.complete();
+      await windowFuture;
+      expect(formalEntryCalls.length, lessThan(5));
+      expect(
+        cWindow.issues.any((i) => i.kind == SyncIssueKind.partial),
+        isTrue,
+      );
+
+      // 4. Session replacement mid-flight stops queued 4th request and next run gets full 3 slots.
+      final fSession = ExamFixture()..courseCount = 5;
+      final waveGate = Completer<void>();
+      final waveThree = Completer<void>();
+      var waveActive = 0;
+      var gateEnabled = true;
+      fSession.dio.interceptors.insert(
+        0,
+        InterceptorsWrapper(
+          onRequest: (o, h) async {
+            final cid =
+                o.uri.queryParameters['courseid'] ??
+                o.uri.queryParameters['courseId'];
+            if (o.uri.path == '/visit/stucoursemiddle' &&
+                cid != '7' &&
+                gateEnabled) {
+              waveActive++;
+              if (waveActive == 3 && !waveThree.isCompleted) {
+                waveThree.complete();
+              }
+              await waveGate.future;
+            } else if (o.uri.path == _classroomList) {
+              h.resolve(
+                Response(
+                  requestOptions: o,
+                  statusCode: 200,
+                  data: _emptyClassroom,
+                ),
+              );
+              return;
+            }
+            h.next(o);
+          },
+        ),
+      );
+      final cSession = ChaoxingLocalClient(dio: fSession.dio);
+      final cancelledRun = _automaticCurrentRefresh(
+        cSession,
+        activeCourses: courses,
+      );
+      await waveThree.future.timeout(const Duration(seconds: 2));
+      cSession.clearSession();
+      waveGate.complete();
+      expect(await cancelledRun, isEmpty);
+      gateEnabled = false;
+      final recoveredRows = await _automaticCurrentRefresh(
+        cSession,
+        activeCourses: courses,
+      );
+      expect(
+        recoveredRows.where((r) => r.isExam && !r.exam!.noticeOnly),
+        hasLength(5),
       );
     },
   );

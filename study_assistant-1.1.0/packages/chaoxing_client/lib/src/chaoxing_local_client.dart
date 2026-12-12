@@ -260,6 +260,11 @@ class ChaoxingLocalClient {
   Future<Assignment?> fetchReturnedWork(Assignment target) =>
       _fetchReturnedWork(target);
 
+  /// Fetches ONLY the account-level exam list to verify a single account exam
+  /// target (`courseId == null && clazzId == null`) without scanning courses.
+  Future<Assignment?> fetchReturnedAccountExam(Assignment target) =>
+      _fetchReturnedAccountExam(target);
+
   Future<List<Assignment>> fetchAssignmentsWithOptions({
     bool collectCourseNotices = false,
     bool enableTaskEngineProbe = false,

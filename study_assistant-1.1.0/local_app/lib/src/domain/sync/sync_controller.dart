@@ -898,6 +898,19 @@ class SyncController extends ChangeNotifier {
     var confirmed = false;
     await _runSyncOperation(() async {
       if (!_session.isSessionStateCurrent(epoch: generation)) return;
+      final queuedTarget = _findVisibleAssignment(id);
+      if (queuedTarget == null) return;
+      final isAccountExam =
+          queuedTarget.hasExamIdentity &&
+          queuedTarget.reminderSourceKey == 'examAccount' &&
+          queuedTarget.courseId == null &&
+          queuedTarget.clazzId == null;
+      final isMalformedFormalExam =
+          queuedTarget.isExam &&
+          !isAccountExam &&
+          !queuedTarget.exam!.noticeOnly &&
+          (queuedTarget.courseId == null || queuedTarget.clazzId == null);
+      if (isMalformedFormalExam) return;
       if (chaoxingClient.needsSessionInitialization) {
         await _refreshChaoxingSession();
         if (!_session.isSessionStateCurrent(epoch: generation)) return;
@@ -906,34 +919,39 @@ class SyncController extends ChangeNotifier {
         for (final a in [..._assignments, ..._hiddenAssignments]) a.id: a,
       };
       late List<Assignment> incoming;
-      if (target.isExam) {
-        try {
-          incoming = target.courseId == null
+      if (queuedTarget.isExam) {
+        Future<List<Assignment>> readExam() async {
+          if (isAccountExam) {
+            final single = await chaoxingClient.fetchReturnedAccountExam(
+              queuedTarget,
+            );
+            return single == null ? const <Assignment>[] : [single];
+          }
+          return queuedTarget.courseId == null
               ? await chaoxingClient.fetchAssignments()
               : await chaoxingClient.fetchAssignmentsForCourse(
-                  courseId: target.courseId!,
-                  clazzId: target.clazzId!,
+                  courseId: queuedTarget.courseId!,
+                  clazzId: queuedTarget.clazzId!,
                 );
+        }
+
+        try {
+          incoming = await readExam();
         } on ChaoxingAuthenticationException {
           if (!_session.isSessionStateCurrent(epoch: generation)) return;
           await _refreshChaoxingSession();
           if (!_session.isSessionStateCurrent(epoch: generation)) return;
-          incoming = target.courseId == null
-              ? await chaoxingClient.fetchAssignments()
-              : await chaoxingClient.fetchAssignmentsForCourse(
-                  courseId: target.courseId!,
-                  clazzId: target.clazzId!,
-                );
+          incoming = await readExam();
         }
       } else {
         Assignment? single;
         try {
-          single = await chaoxingClient.fetchReturnedWork(target);
+          single = await chaoxingClient.fetchReturnedWork(queuedTarget);
         } on ChaoxingAuthenticationException {
           if (!_session.isSessionStateCurrent(epoch: generation)) return;
           await _refreshChaoxingSession();
           if (!_session.isSessionStateCurrent(epoch: generation)) return;
-          single = await chaoxingClient.fetchReturnedWork(target);
+          single = await chaoxingClient.fetchReturnedWork(queuedTarget);
         }
         incoming = single == null ? const <Assignment>[] : [single];
       }
@@ -942,20 +960,35 @@ class SyncController extends ChangeNotifier {
           .where(
             (a) =>
                 a.id == id ||
-                (target.courseTaskKey != null &&
-                    a.courseTaskKey == target.courseTaskKey),
+                (!isAccountExam &&
+                    queuedTarget.courseTaskKey != null &&
+                    a.courseTaskKey == queuedTarget.courseTaskKey),
           )
           .firstOrNull;
       final before = [..._assignments, ..._hiddenAssignments];
-      final accepted = incoming
-          .where(
-            (a) =>
-                a.isExam ||
-                a.isSupportedClassroomTask ||
-                a.id != id ||
-                a.statusLabel != '提交状态未知',
-          )
-          .toList();
+      final accepted = isAccountExam
+          ? <Assignment>[if (observed != null && observed.id == id) observed]
+          : incoming
+                .where(
+                  (a) =>
+                      a.isExam ||
+                      a.isSupportedClassroomTask ||
+                      a.id != id ||
+                      a.statusLabel != '提交状态未知',
+                )
+                .toList();
+      final latestBefore =
+          before.where((a) => a.id == id).firstOrNull ?? queuedTarget;
+      if (isAccountExam && accepted.isEmpty) {
+        returnCheckTracker.applyReturnObservation(
+          latestBefore: latestBefore,
+          observed: null,
+          identityConflictCount: courseworkRepository.identityConflictCount,
+          accountEpoch: _hooks.readAccountEpoch?.call() ?? _session.epoch,
+        );
+        confirmed = true;
+        return;
+      }
       await _hooks.markReminderMutationPending?.call();
       await courseworkRepository.mergeAndSave(
         accepted,
@@ -982,13 +1015,29 @@ class SyncController extends ChangeNotifier {
       if (!_session.isSessionStateCurrent(epoch: generation)) return;
       await reloadJournal();
       if (!_session.isSessionStateCurrent(epoch: generation)) return;
-      await _recordChanges(before, accepted);
+      final reloadedAfter = [
+        ..._assignments,
+        ..._hiddenAssignments,
+      ].where((a) => a.id == id).firstOrNull;
+      final persistedObserved = isAccountExam && observed != null
+          ? (reloadedAfter != null &&
+                    reloadedAfter.id == observed.id &&
+                    reloadedAfter.status == observed.status &&
+                    reloadedAfter.availability == observed.availability &&
+                    reloadedAfter.lastSyncedAt.isAtSameMomentAs(
+                      observed.lastSyncedAt,
+                    )
+                ? reloadedAfter
+                : null)
+          : observed;
+      await _recordChanges(
+        before,
+        isAccountExam && persistedObserved == null ? const [] : accepted,
+      );
       if (!_session.isSessionStateCurrent(epoch: generation)) return;
-      final latestBefore =
-          before.where((a) => a.id == id).firstOrNull ?? target;
       returnCheckTracker.applyReturnObservation(
         latestBefore: latestBefore,
-        observed: observed,
+        observed: persistedObserved,
         identityConflictCount: courseworkRepository.identityConflictCount,
         accountEpoch: _hooks.readAccountEpoch?.call() ?? _session.epoch,
       );

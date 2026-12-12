@@ -1518,4 +1518,264 @@ void main() {
       );
     },
   );
+
+  test(
+    'FB-005 Chaoxing source boundary audit keeps historical and ended items out while preserving 30-day exemption',
+    () {
+      // 2026-12-12 12:00 Beijing time (UTC+8).
+      final now = DateTime.utc(2026, 12, 12, 4);
+      // Sep 1 00:00 Beijing time = 2026-08-31 16:00 UTC.
+      final sepStart = DateTime.utc(2026, 8, 31, 16);
+      final beforeTerm = sepStart.subtract(const Duration(milliseconds: 1));
+      final exact30d = now.subtract(const Duration(days: 30));
+      final beyond30d = exact30d.subtract(const Duration(milliseconds: 1));
+
+      final pastNoRecentPublish = Assignment(
+        id: 'cx:work:1:2:past-old',
+        courseName: '高等数学',
+        title: '往期无近期发布作业',
+        deadlineAt: beforeTerm,
+        publishedAt: beforeTerm.subtract(const Duration(days: 1)),
+        deadlineTrusted: true,
+        requirementsText: '',
+        status: 'pending',
+        lastSyncedAt: now,
+      );
+      final pastExact30dPublish = Assignment(
+        id: 'cx:work:1:2:past-30d',
+        courseName: '高等数学',
+        title: '往期截止但30天内发布',
+        deadlineAt: beforeTerm,
+        publishedAt: exact30d,
+        deadlineTrusted: true,
+        requirementsText: '',
+        status: 'pending',
+        lastSyncedAt: now,
+      );
+      final pastBeyond30dPublish = Assignment(
+        id: 'cx:work:1:2:past-30d-1ms',
+        courseName: '高等数学',
+        title: '往期截止且超出30天1ms发布',
+        deadlineAt: beforeTerm,
+        publishedAt: beyond30d,
+        deadlineTrusted: true,
+        requirementsText: '',
+        status: 'pending',
+        lastSyncedAt: now,
+      );
+      final currentOverdue = Assignment(
+        id: 'cx:work:1:2:cur-over',
+        courseName: '高等数学',
+        title: '本学期真逾期作业',
+        deadlineAt: now.subtract(const Duration(days: 1)),
+        deadlineTrusted: true,
+        requirementsText: '',
+        status: 'pending',
+        lastSyncedAt: now,
+      );
+      final manualOldUntrusted = Assignment(
+        id: 'cx:work:1:2:manual-old',
+        courseName: '高等数学',
+        title: '官方不可信但手填旧截止',
+        deadlineAt: null,
+        deadlineTrusted: false,
+        requirementsText: '',
+        status: 'pending',
+        lastSyncedAt: now,
+      );
+      final coursework = LocalCourseworkState().withManualDeadline(
+        CourseworkDeadline.keyFor(manualOldUntrusted),
+        const [],
+        beforeTerm,
+      );
+      final classroomUnknownElapsed = Assignment(
+        id: 'cx:activity:1:2:act-unk',
+        courseName: '高等数学',
+        title: '历史未知课堂练习',
+        deadlineAt: now.subtract(const Duration(hours: 2)),
+        deadlineTrusted: true,
+        requirementsText: '',
+        status: 'unknown',
+        activityType: 42,
+        lastSyncedAt: now,
+      );
+      final classroomPendingPast = Assignment(
+        id: 'cx:activity:1:2:act-past',
+        courseName: '高等数学',
+        title: '往期未交课堂任务',
+        deadlineAt: beforeTerm,
+        deadlineTrusted: true,
+        requirementsText: '',
+        status: 'pending',
+        activityType: 35,
+        lastSyncedAt: now,
+      );
+      final classroomPendingCurrent = Assignment(
+        id: 'cx:activity:1:2:act-cur',
+        courseName: '高等数学',
+        title: '本学期未交课堂任务',
+        deadlineAt: now.subtract(const Duration(hours: 2)),
+        deadlineTrusted: true,
+        requirementsText: '',
+        status: 'pending',
+        activityType: 35,
+        lastSyncedAt: now,
+      );
+      final examEndedLifecycle = Assignment(
+        id: 'cx:exam:1:2:ex-ended',
+        courseName: '高等数学',
+        title: '已结束学习通考试',
+        deadlineAt: null,
+        requirementsText: '',
+        status: 'pending',
+        lastSyncedAt: now,
+        exam: ExamInfo(
+          examId: 'ex-ended',
+          courseId: '1',
+          clazzId: '2',
+          startAt: now.subtract(const Duration(hours: 3)),
+          endAt: now.subtract(const Duration(hours: 1)),
+          startTrusted: true,
+          endTrusted: true,
+          lifecycle: 'ended',
+        ),
+      );
+      final examCancelled = Assignment(
+        id: 'cx:exam:1:2:ex-cancel',
+        courseName: '高等数学',
+        title: '已取消学习通考试',
+        deadlineAt: null,
+        requirementsText: '',
+        status: 'pending',
+        lastSyncedAt: now,
+        exam: ExamInfo(
+          examId: 'ex-cancel',
+          courseId: '1',
+          clazzId: '2',
+          startAt: now.subtract(const Duration(hours: 3)),
+          endAt: now.add(const Duration(hours: 1)),
+          startTrusted: true,
+          endTrusted: true,
+          lifecycle: 'cancelled',
+        ),
+      );
+      final examEndEqNow = Assignment(
+        id: 'cx:exam:1:2:ex-eq-now',
+        courseName: '高等数学',
+        title: '恰在now结束考试',
+        deadlineAt: null,
+        requirementsText: '',
+        status: 'pending',
+        lastSyncedAt: now,
+        exam: ExamInfo(
+          examId: 'ex-eq-now',
+          courseId: '1',
+          clazzId: '2',
+          startAt: now.subtract(const Duration(hours: 2)),
+          endAt: now,
+          startTrusted: true,
+          endTrusted: true,
+          lifecycle: 'inProgress',
+        ),
+      );
+      final examStartOnly = Assignment(
+        id: 'cx:exam:1:2:ex-start-only',
+        courseName: '高等数学',
+        title: '仅开考时间学习通考试',
+        deadlineAt: null,
+        requirementsText: '',
+        status: 'pending',
+        lastSyncedAt: now,
+        exam: ExamInfo(
+          examId: 'ex-start-only',
+          courseId: '1',
+          clazzId: '2',
+          startAt: now.subtract(const Duration(hours: 1)),
+          startTrusted: true,
+          endTrusted: false,
+          lifecycle: 'inProgress',
+        ),
+      );
+
+      final all = [
+        pastNoRecentPublish,
+        pastExact30dPublish,
+        pastBeyond30dPublish,
+        currentOverdue,
+        manualOldUntrusted,
+        classroomUnknownElapsed,
+        classroomPendingPast,
+        classroomPendingCurrent,
+        examEndedLifecycle,
+        examCancelled,
+        examEndEqNow,
+        examStartOnly,
+      ];
+
+      final homeAll = AssignmentQuery.filterHome(
+        all,
+        now: now,
+        coursework: coursework,
+      );
+      expect(
+        homeAll.map((a) => a.id),
+        unorderedEquals([
+          pastExact30dPublish.id,
+          currentOverdue.id,
+          manualOldUntrusted.id,
+          classroomPendingCurrent.id,
+          examStartOnly.id,
+        ]),
+      );
+
+      final homeOverdue = AssignmentQuery.filterHome(
+        all,
+        deadline: AssignmentDeadlineFilter.overdue,
+        now: now,
+        coursework: coursework,
+      );
+      expect(
+        homeOverdue.map((a) => a.id),
+        unorderedEquals([
+          pastExact30dPublish.id,
+          currentOverdue.id,
+          manualOldUntrusted.id,
+          classroomPendingCurrent.id,
+        ]),
+      );
+      // Chaoxing exams never enter overdue even with startOnly.
+      expect(
+        AssignmentQuery.timelineBucketAt(examStartOnly, now),
+        AssignmentDeadlineBucket.notExpiredWithDeadline,
+      );
+      expect(
+        AssignmentQuery.timelineBucketAt(examEndEqNow, now),
+        AssignmentDeadlineBucket.unconfirmed,
+      );
+      // Past-term excluded items remain queryable in LocalRecordQuery (allTerms).
+      final groups = AssignmentGrouping.group(all);
+      final recordResult = LocalRecordQuery.query(
+        LocalRecordQuerySnapshot(
+          assignments: all,
+          localCourseTaskGroups: groups,
+          localRecordGroups: groups,
+          courseworkState: coursework,
+        ),
+        const LocalRecordFilterSpec(termScope: CourseTermScope.allTerms),
+        now,
+      );
+      expect(
+        recordResult.groups.map((g) => g.primary.id),
+        containsAll([
+          pastNoRecentPublish.id,
+          pastBeyond30dPublish.id,
+          classroomUnknownElapsed.id,
+          classroomPendingPast.id,
+          examEndedLifecycle.id,
+          examCancelled.id,
+          examEndEqNow.id,
+        ]),
+      );
+    },
+  );
 }

@@ -310,6 +310,16 @@ extension _TransportClient on ChaoxingLocalClient {
         return null;
       }
       readOptions?.throwIfRestricted();
+      if (readOptions?.parallelAutomatic == true &&
+          shouldStop?.call() == true) {
+        throw const SyncReadException(
+          SyncIssue(
+            SyncIssueKind.partial,
+            '检查窗口已结束，已停止后续课程请求',
+            stage: 'request',
+          ),
+        );
+      }
       // The exam collector stops the group immediately once its circuit opens.
       final reportExamCircuit =
           breakerKind == '课程考试' || breakerKind == '课程考试补充';

@@ -455,11 +455,581 @@ void main() {
       }
     },
   );
+
+  test(
+    'R4 account exam return check reads only account exam list without full sync and honors evidence boundaries',
+    () async {
+      TestStorageSeeder.empty();
+      var now = DateTime.utc(2026, 12, 12, 4, 0); // 12:00 CST
+      final requests = <String>[];
+      var pageMode = 'singleSubmitted';
+      String rowHtml(
+        String id,
+        String title,
+        String personal, {
+        String stateText = '未开始',
+        String timeText = '2026-12-21 14:00 至 2026-12-21 16:00',
+        String score = '--',
+        String? goCourseId,
+        String? goExamId,
+      }) {
+        final trAttr = id.isEmpty
+            ? 'class="dataTr"'
+            : 'class="dataTr" data-examid="$id"';
+        final op = goCourseId == null
+            ? '<a href="javascript:;">查看</a>'
+            : '<a href="javascript:;" onclick="go(\'https://mooc1-api.chaoxing.com/exam-ans/mycourse/transfer?moocId=$goCourseId&amp;clazzid=11&amp;refer=${Uri.encodeComponent('/exam-ans/exam/test/examcode/examnotes?courseId=$goCourseId&classId=11&examId=${goExamId ?? id}')}\', stopExam)">查看</a>';
+        return '''
+  <tr $trAttr>
+    <td>1</td><td>$title</td><td>$timeText</td><td>120</td><td>$stateText</td><td>$personal</td><td>$score</td><td>线上</td>
+    <td>$op</td>
+  </tr>''';
+      }
+
+      var return401Once = false;
+      final dio = Dio()
+        ..interceptors.add(
+          InterceptorsWrapper(
+            onRequest: (options, handler) {
+              requests.add('${options.uri.path}?${options.uri.query}');
+              if (options.uri.path != '/exam-ans/exam/test/examcode/examlist') {
+                throw StateError(
+                  'unexpected non-account-exam request: ${options.uri}',
+                );
+              }
+              if (return401Once) {
+                return401Once = false;
+                handler.resolve(
+                  Response(requestOptions: options, statusCode: 401, data: ''),
+                );
+                return;
+              }
+              final start = options.uri.queryParameters['start'] ?? '0';
+              final String html;
+              var statusCode = 200;
+              switch (pageMode) {
+                case 'singleSubmitted':
+                  html =
+                      '''
+<table class="dataTable">
+  <tr><th>序号</th><th>考试名称</th><th>时间</th><th>时长</th><th>考试状态</th><th>作答状态</th><th>分数</th><th>方式</th><th>操作</th></tr>
+  ${rowHtml('9999', '账号统考', '已交卷')}
+  ${rowHtml('8888', '另一场统考', '未交')}
+</table>
+<script>page.showPage(0/12+1,Math.ceil(2/12));</script>
+''';
+                case 'singlePending':
+                  html =
+                      '''
+<table class="dataTable">
+  <tr><th>序号</th><th>考试名称</th><th>时间</th><th>时长</th><th>考试状态</th><th>作答状态</th><th>分数</th><th>方式</th><th>操作</th></tr>
+  ${rowHtml('9999', '账号统考', '未交')}
+</table>
+<script>page.showPage(0/12+1,Math.ceil(1/12));</script>
+''';
+                case 'endedPending':
+                  html =
+                      '''
+<table class="dataTable">
+  <tr><th>序号</th><th>考试名称</th><th>时间</th><th>时长</th><th>考试状态</th><th>作答状态</th><th>分数</th><th>方式</th><th>操作</th></tr>
+  ${rowHtml('9999', '账号统考', '未交', stateText: '已结束', timeText: '2026-12-10 14:00 至 2026-12-10 16:00')}
+</table>
+<script>page.showPage(0/12+1,Math.ceil(1/12));</script>
+''';
+                case 'unknownEndedWithScore':
+                  html =
+                      '''
+<table class="dataTable">
+  <tr><th>序号</th><th>考试名称</th><th>时间</th><th>时长</th><th>考试状态</th><th>作答状态</th><th>分数</th><th>方式</th><th>操作</th></tr>
+  ${rowHtml('9999', '账号统考', '未知', stateText: '已结束', score: '88', timeText: '2026-12-10 14:00 至 2026-12-10 16:00')}
+</table>
+<script>page.showPage(0/12+1,Math.ceil(1/12));</script>
+''';
+                case 'page2Hit':
+                  html = start == '0'
+                      ? '''
+<table class="dataTable">
+  <tr><th>序号</th><th>考试名称</th><th>时间</th><th>时长</th><th>考试状态</th><th>作答状态</th><th>分数</th><th>方式</th><th>操作</th></tr>
+  ${[for (var i = 1; i <= 12; i++) rowHtml('${1000 + i}', '历史统考$i', '未交')].join('\n')}
+</table>
+<script>page.showPage(0/12+1,Math.ceil(13/12));</script>
+'''
+                      : '''
+<table class="dataTable">
+  <tr><th>序号</th><th>考试名称</th><th>时间</th><th>时长</th><th>考试状态</th><th>作答状态</th><th>分数</th><th>方式</th><th>操作</th></tr>
+  ${rowHtml('9999', '账号统考', '已交卷')}
+</table>
+<script>page.showPage(12/12+1,Math.ceil(13/12));</script>
+''';
+                case 'page1HitPage2Fails':
+                  if (start == '0') {
+                    html =
+                        '''
+<table class="dataTable">
+  <tr><th>序号</th><th>考试名称</th><th>时间</th><th>时长</th><th>考试状态</th><th>作答状态</th><th>分数</th><th>方式</th><th>操作</th></tr>
+  ${rowHtml('9999', '账号统考', '已交卷')}
+  ${[for (var i = 1; i <= 11; i++) rowHtml('${1000 + i}', '历史统考$i', '未交')].join('\n')}
+</table>
+<script>page.showPage(0/12+1,Math.ceil(13/12));</script>
+''';
+                  } else {
+                    statusCode = 500;
+                    html = 'server error';
+                  }
+                case 'repeatedId':
+                  html =
+                      '''
+<table class="dataTable">
+  <tr><th>序号</th><th>考试名称</th><th>时间</th><th>时长</th><th>考试状态</th><th>作答状态</th><th>分数</th><th>方式</th><th>操作</th></tr>
+  ${rowHtml('9999', '账号统考', '已交卷')}
+  ${rowHtml('9999', '账号统考', '未交')}
+</table>
+<script>page.showPage(0/12+1,Math.ceil(2/12));</script>
+''';
+                case 'disappearedClean':
+                  html =
+                      '''
+<table class="dataTable">
+  <tr><th>序号</th><th>考试名称</th><th>时间</th><th>时长</th><th>考试状态</th><th>作答状态</th><th>分数</th><th>方式</th><th>操作</th></tr>
+  ${rowHtml('8888', '另一场统考', '未交')}
+</table>
+<script>page.showPage(0/12+1,Math.ceil(1/12));</script>
+''';
+                case 'courseSameBareIdOnly':
+                  html =
+                      '''
+<table class="dataTable">
+  <tr><th>序号</th><th>考试名称</th><th>时间</th><th>时长</th><th>考试状态</th><th>作答状态</th><th>分数</th><th>方式</th><th>操作</th></tr>
+  ${rowHtml('', '账号统考', '已交卷', goCourseId: '7', goExamId: '9999')}
+</table>
+<script>page.showPage(0/12+1,Math.ceil(1/12));</script>
+''';
+                case 'skippedNoIdTargetMissing':
+                  html =
+                      '''
+<table class="dataTable">
+  <tr><th>序号</th><th>考试名称</th><th>时间</th><th>时长</th><th>考试状态</th><th>作答状态</th><th>分数</th><th>方式</th><th>操作</th></tr>
+  ${rowHtml('', '历史无标识考试', '已交卷')}
+</table>
+<script>page.showPage(0/12+1,Math.ceil(1/12));</script>
+''';
+                case 'skippedNoIdWithTargetHit':
+                  html =
+                      '''
+<table class="dataTable">
+  <tr><th>序号</th><th>考试名称</th><th>时间</th><th>时长</th><th>考试状态</th><th>作答状态</th><th>分数</th><th>方式</th><th>操作</th></tr>
+  ${rowHtml('', '历史无标识考试', '未交')}
+  ${rowHtml('9999', '账号统考', '已交卷')}
+</table>
+<script>page.showPage(0/12+1,Math.ceil(2/12));</script>
+''';
+                default:
+                  throw StateError('unknown pageMode: $pageMode');
+              }
+              handler.resolve(
+                Response(
+                  requestOptions: options,
+                  statusCode: statusCode,
+                  data: html,
+                ),
+              );
+            },
+          ),
+        );
+      final client = _MockAuthChaoxingClient(dio, clock: () => now);
+      final store = JournalTestHarness.createControllers(
+        sessionStore: f.Session()..account = 'return-r4-student',
+        notificationService: f.Notifications(),
+        widgetSnapshotService: f.WidgetService(),
+        chaoxingClient: client,
+        clock: () => now,
+      );
+      addTearDown(store.dispose);
+      await store.restoreSession();
+
+      final exam9999Pending = ChaoxingExamParser.make(
+        id: '9999',
+        title: '账号统考',
+        status: 'pending',
+        stateText: '未开始',
+        start: DateTime.utc(2026, 12, 21, 6, 0),
+        end: DateTime.utc(2026, 12, 21, 8, 0),
+        duration: 120,
+        now: now,
+      );
+      final exam8888Submitted = ChaoxingExamParser.make(
+        id: '8888',
+        title: '另一场统考',
+        status: 'submitted',
+        stateText: '未开始',
+        start: DateTime.utc(2026, 12, 22, 6, 0),
+        end: DateTime.utc(2026, 12, 22, 8, 0),
+        duration: 120,
+        now: now,
+      ).copyWith(completedAt: now);
+      final repo = store.accountSessionRepository as LocalAssignmentRepository;
+      await repo.mergeAndSave([
+        exam9999Pending,
+        exam8888Submitted,
+      ], completeSync: true);
+      await store.refreshAssignments();
+
+      // 1. Before leaving app: 0 requests.
+      store.sync.beginAssignmentVisit(exam9999Pending.id);
+      await store.sync.checkReturnedAssignment();
+      expect(requests, isEmpty);
+
+      // 2. Advance fixed clock 30 minutes, leave app, confirm 9999 submitted while 8888 stays submitted.
+      now = now.add(const Duration(minutes: 30));
+      store.sync.markAssignmentVisitLeftApp();
+      await store.sync.checkReturnedAssignment();
+      expect(requests, ['/exam-ans/exam/test/examcode/examlist?start=0']);
+      expect(
+        store.home.findAssignment(exam9999Pending.id)!.status,
+        'submitted',
+      );
+      expect(
+        store.home.findAssignment(exam8888Submitted.id)!.status,
+        'submitted',
+      );
+      expect(
+        store.sync.consumeReturnCheckConfirmation()?.assignmentId,
+        exam9999Pending.id,
+      );
+      expect(store.sync.consumeReturnCheckConfirmation(), isNull);
+      expect(store.sync.returnCheckMessage, '《账号统考》已确认提交');
+
+      // 3. Pending stays pending with exam statusLabel (no '作业').
+      requests.clear();
+      pageMode = 'singlePending';
+      await repo.mergeAndSave([
+        exam9999Pending.copyWith(lastSyncedAt: now),
+      ], completeSync: true);
+      await store.refreshAssignments();
+      now = now.add(const Duration(minutes: 5));
+      store.sync.beginAssignmentVisit(exam9999Pending.id);
+      store.sync.markAssignmentVisitLeftApp();
+      await store.sync.checkReturnedAssignment();
+      expect(requests, ['/exam-ans/exam/test/examcode/examlist?start=0']);
+      expect(store.home.findAssignment(exam9999Pending.id)!.status, 'pending');
+      expect(store.sync.consumeReturnCheckConfirmation(), isNull);
+      expect(store.sync.returnCheckMessage, contains('未开始'));
+      expect(store.sync.returnCheckMessage, isNot(contains('作业')));
+
+      // 4. Ended + pending must NOT promise reminders continue.
+      requests.clear();
+      pageMode = 'endedPending';
+      now = now.add(const Duration(minutes: 5));
+      store.sync.beginAssignmentVisit(exam9999Pending.id);
+      store.sync.markAssignmentVisitLeftApp();
+      await store.sync.checkReturnedAssignment();
+      expect(store.home.findAssignment(exam9999Pending.id)!.status, 'pending');
+      expect(store.sync.returnCheckMessage, contains('已结束'));
+      expect(store.sync.returnCheckMessage, isNot(contains('提醒继续保留')));
+
+      // 5. Unknown + ended + score clears completedAt and stays unconfirmed.
+      requests.clear();
+      pageMode = 'unknownEndedWithScore';
+      await repo.mergeAndSave([
+        exam9999Pending.copyWith(
+          status: 'submitted',
+          completedAt: now,
+          lastSyncedAt: now,
+        ),
+      ], completeSync: true);
+      await store.refreshAssignments();
+      now = now.add(const Duration(minutes: 5));
+      store.sync.beginAssignmentVisit(exam9999Pending.id);
+      store.sync.markAssignmentVisitLeftApp();
+      await store.sync.checkReturnedAssignment();
+      final afterUnknown = store.home.findAssignment(exam9999Pending.id)!;
+      expect(afterUnknown.status, 'unknown');
+      expect(afterUnknown.completedAt, isNull);
+      expect(store.sync.consumeReturnCheckConfirmation(), isNull);
+      expect(store.sync.returnCheckMessage, contains('待确认'));
+
+      // 6. Page 2 hit reads both pages and confirms submission (with 1 auth recovery).
+      requests.clear();
+      pageMode = 'page2Hit';
+      return401Once = true;
+      await repo.mergeAndSave([
+        exam9999Pending.copyWith(lastSyncedAt: now),
+      ], completeSync: true);
+      await store.refreshAssignments();
+      now = now.add(const Duration(minutes: 5));
+      store.sync.beginAssignmentVisit(exam9999Pending.id);
+      store.sync.markAssignmentVisitLeftApp();
+      await store.sync.checkReturnedAssignment();
+      expect(requests, [
+        '/exam-ans/exam/test/examcode/examlist?start=0', // 401 -> single reauth
+        '/exam-ans/exam/test/examcode/examlist?start=0',
+        '/exam-ans/exam/test/examcode/examlist?start=12',
+      ]);
+      expect(
+        store.home.findAssignment(exam9999Pending.id)!.status,
+        'submitted',
+      );
+      expect(
+        store.sync.consumeReturnCheckConfirmation()?.assignmentId,
+        exam9999Pending.id,
+      );
+
+      // 7. Page 1 hit followed by page 2 failure or repeated ID keeps old state without confirmation.
+      for (final failMode in ['page1HitPage2Fails', 'repeatedId']) {
+        requests.clear();
+        pageMode = failMode;
+        await repo.mergeAndSave([
+          exam9999Pending.copyWith(lastSyncedAt: now),
+        ], completeSync: true);
+        await store.refreshAssignments();
+        now = now.add(const Duration(minutes: 5));
+        store.sync.beginAssignmentVisit(exam9999Pending.id);
+        store.sync.markAssignmentVisitLeftApp();
+        await store.sync.checkReturnedAssignment();
+        expect(
+          store.home.findAssignment(exam9999Pending.id)!.status,
+          'pending',
+        );
+        expect(store.sync.consumeReturnCheckConfirmation(), isNull);
+      }
+
+      // 8. Skipped row without ID + target missing -> no new observation, keeps old pending row.
+      requests.clear();
+      pageMode = 'skippedNoIdTargetMissing';
+      now = now.add(const Duration(minutes: 5));
+      store.sync.beginAssignmentVisit(exam9999Pending.id);
+      store.sync.markAssignmentVisitLeftApp();
+      await store.sync.checkReturnedAssignment();
+      expect(store.home.findAssignment(exam9999Pending.id)!.status, 'pending');
+      expect(store.sync.consumeReturnCheckConfirmation(), isNull);
+      expect(store.sync.returnCheckMessage, contains('已保留原记录'));
+
+      // 9. Skipped unrelated row without ID does NOT block exact match for 9999.
+      requests.clear();
+      pageMode = 'skippedNoIdWithTargetHit';
+      now = now.add(const Duration(minutes: 5));
+      store.sync.beginAssignmentVisit(exam9999Pending.id);
+      store.sync.markAssignmentVisitLeftApp();
+      await store.sync.checkReturnedAssignment();
+      expect(
+        store.home.findAssignment(exam9999Pending.id)!.status,
+        'submitted',
+      );
+      expect(
+        store.sync.consumeReturnCheckConfirmation()?.assignmentId,
+        exam9999Pending.id,
+      );
+
+      // 10. Clean disappearance (no skipped IDs, different course same bare ID) -> target unknown, cleared completedAt.
+      for (final missMode in ['disappearedClean', 'courseSameBareIdOnly']) {
+        requests.clear();
+        pageMode = missMode;
+        await repo.mergeAndSave([
+          exam9999Pending.copyWith(
+            status: 'submitted',
+            completedAt: now,
+            lastSyncedAt: now,
+          ),
+        ], completeSync: true);
+        await store.refreshAssignments();
+        now = now.add(const Duration(minutes: 5));
+        store.sync.beginAssignmentVisit(exam9999Pending.id);
+        store.sync.markAssignmentVisitLeftApp();
+        await store.sync.checkReturnedAssignment();
+        final disappeared = store.home.findAssignment(exam9999Pending.id)!;
+        expect(disappeared.status, 'unknown');
+        expect(disappeared.availability, AssignmentAvailability.unknown);
+        expect(disappeared.completedAt, isNull);
+        expect(store.sync.consumeReturnCheckConfirmation(), isNull);
+      }
+
+      // 11. Another engine wrote a LATER pending state -> older return observation must NOT confirm.
+      requests.clear();
+      pageMode = 'singleSubmitted';
+      final olderBase = now.add(const Duration(minutes: 5));
+      final newerEngineAt = olderBase.add(const Duration(minutes: 10));
+      await repo.mergeAndSave([
+        exam9999Pending.copyWith(lastSyncedAt: olderBase),
+      ], completeSync: true);
+      await store.refreshAssignments();
+      // Simulate another engine saving newer pending state while UI has older target.
+      await repo.mergeAndSave([
+        exam9999Pending.copyWith(lastSyncedAt: newerEngineAt),
+      ], completeSync: false);
+      now = olderBase; // client observes at olderBase (< newerEngineAt)
+      store.sync.beginAssignmentVisit(exam9999Pending.id);
+      store.sync.markAssignmentVisitLeftApp();
+      await store.sync.checkReturnedAssignment();
+      final afterNewer = store.home.findAssignment(exam9999Pending.id)!;
+      expect(afterNewer.status, 'pending');
+      expect(afterNewer.lastSyncedAt.toUtc(), newerEngineAt.toUtc());
+      expect(store.sync.consumeReturnCheckConfirmation(), isNull);
+
+      // 12. Malformed formal exam (missing clazzId, not account exam / not noticeOnly) stays unconfirmed with 0 HTTP.
+      requests.clear();
+      final malformedExam = Assignment(
+        id: 'cx:exam:7:account:5555',
+        courseName: '畸形课程',
+        title: '缺半截身份考试',
+        deadlineAt: DateTime.utc(2026, 12, 22),
+        requirementsText: '',
+        status: 'pending',
+        lastSyncedAt: now,
+        source: AssignmentSource.exam,
+        exam: ExamInfo(
+          examId: '5555',
+          courseId: '7',
+          clazzId: null,
+          lifecycle: 'scheduled',
+          noticeOnly: false,
+        ),
+      );
+      await repo.mergeAndSave([malformedExam], completeSync: true);
+      await store.refreshAssignments();
+      store.sync.beginAssignmentVisit(malformedExam.id);
+      store.sync.markAssignmentVisitLeftApp();
+      await store.sync.checkReturnedAssignment();
+      expect(requests, isEmpty);
+      expect(store.sync.returnCheckMessage, contains('未能确认'));
+    },
+  );
+
+  test(
+    'R4 account exam return check discards late response on logout and allows subsequent due auto sync',
+    () async {
+      TestStorageSeeder.empty();
+      final now = DateTime.utc(2026, 12, 12, 4, 0);
+      final gate = Completer<void>();
+      final started = Completer<void>();
+      var autoSyncFetched = 0;
+      final dio = Dio()
+        ..interceptors.add(
+          InterceptorsWrapper(
+            onRequest: (options, handler) async {
+              if (options.uri.path == '/exam-ans/exam/test/examcode/examlist') {
+                if (!started.isCompleted) started.complete();
+                await gate.future;
+                handler.resolve(
+                  Response(
+                    requestOptions: options,
+                    statusCode: 200,
+                    data: '''
+<table class="dataTable">
+  <tr><th>序号</th><th>考试名称</th><th>时间</th><th>时长</th><th>考试状态</th><th>作答状态</th><th>分数</th><th>方式</th><th>操作</th></tr>
+  <tr class="dataTr" data-examid="9999">
+    <td>1</td><td>账号统考</td><td>2026-12-21 14:00 至 2026-12-21 16:00</td><td>120</td><td>未开始</td><td>已交卷</td><td>--</td><td>线上</td>
+    <td><a href="javascript:;">查看</a></td>
+  </tr>
+</table>
+<script>page.showPage(0/12+1,Math.ceil(1/12));</script>
+''',
+                  ),
+                );
+                return;
+              }
+              if (options.uri.path == '/mycourse/backclazzdata') {
+                autoSyncFetched++;
+                handler.resolve(
+                  Response(
+                    requestOptions: options,
+                    statusCode: 200,
+                    data: {'courses': <Object?>[]},
+                  ),
+                );
+                return;
+              }
+              if (options.uri.path == '/pc/notice/getNoticeList') {
+                handler.resolve(
+                  Response(
+                    requestOptions: options,
+                    statusCode: 200,
+                    data: {
+                      'status': true,
+                      'notices': {'list': <Object?>[]},
+                    },
+                  ),
+                );
+                return;
+              }
+              throw StateError('unexpected route: ${options.uri}');
+            },
+          ),
+        );
+      final client = _MockAuthChaoxingClient(dio, clock: () => now);
+      final store = JournalTestHarness.createControllers(
+        sessionStore: f.Session()..account = 'student-a',
+        notificationService: f.Notifications(),
+        widgetSnapshotService: f.WidgetService(),
+        chaoxingClient: client,
+        clock: () => now,
+      );
+      addTearDown(store.dispose);
+      await store.restoreSession();
+
+      final exam9999 = ChaoxingExamParser.make(
+        id: '9999',
+        title: '账号统考',
+        status: 'pending',
+        stateText: '未开始',
+        now: now,
+      );
+      await (store.accountSessionRepository as LocalAssignmentRepository)
+          .mergeAndSave([exam9999], completeSync: true);
+      await store.refreshAssignments();
+
+      // Account logout mid-flight must not confirm or leak.
+      store.sync.beginAssignmentVisit(exam9999.id);
+      store.sync.markAssignmentVisitLeftApp();
+      final pendingCheck = store.sync.checkReturnedAssignment();
+      await started.future.timeout(const Duration(seconds: 2));
+      final logoutFuture = store.session.logout();
+      gate.complete();
+      await pendingCheck;
+      await logoutFuture;
+      expect(store.session.isAuthenticated, isFalse);
+      expect(store.sync.consumeReturnCheckConfirmation(), isNull);
+      expect(store.sync.returnCheckMessage, isNull);
+
+      // Returning on authenticated session and then calling runDueAutoSync still executes due sync.
+      await TestStorageSeeder.seedThroughRepositories(
+        activeAccount: 'student-b',
+        autoSyncIntervalMinutes: 60,
+        syncAttemptAt: now.subtract(const Duration(hours: 2)),
+        syncDataAt: now.subtract(const Duration(hours: 2)),
+      );
+      final storeB = JournalTestHarness.createControllers(
+        sessionStore: f.Session()..account = 'student-b',
+        notificationService: f.Notifications(),
+        widgetSnapshotService: f.WidgetService(),
+        chaoxingClient: _MockAuthChaoxingClient(dio, clock: () => now),
+        clock: () => now,
+      );
+      addTearDown(storeB.dispose);
+      await storeB.restoreSession();
+      await (storeB.accountSessionRepository as LocalAssignmentRepository)
+          .mergeAndSave([exam9999]);
+      await storeB.refreshAssignments();
+      storeB.sync.beginAssignmentVisit(exam9999.id);
+      storeB.sync.markAssignmentVisitLeftApp();
+      await storeB.sync.checkReturnedAssignment();
+      expect(
+        storeB.sync.consumeReturnCheckConfirmation()?.assignmentId,
+        exam9999.id,
+      );
+      await storeB.sync.runDueAutoSync(now: now);
+      expect(autoSyncFetched, 1);
+    },
+  );
 }
 
 class _MockAuthChaoxingClient extends ChaoxingLocalClient {
-  _MockAuthChaoxingClient(Dio dio)
-    : super(enableExams: true, enableClassroomTasks: true, dio: dio);
+  _MockAuthChaoxingClient(Dio dio, {super.clock})
+    : super(
+        enableExams: true,
+        enableClassroomTasks: true,
+        dio: dio,
+        wait: (_) async {},
+      );
 
   @override
   bool get needsSessionInitialization => false;

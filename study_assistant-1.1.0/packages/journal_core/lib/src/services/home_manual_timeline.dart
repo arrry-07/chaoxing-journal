@@ -215,10 +215,20 @@ class HomeManualTimeline {
     required AssignmentTypeFilter type,
   }) {
     final needle = query.trim().toLowerCase();
+    final termStart = AssignmentQuery.semesterStartAt(now);
     return events.where((event) {
       final at = event.alertAt;
       if (event.completed || event.deepLinkId == null) {
         return false;
+      }
+      final end = event.endAt;
+      if (end != null) {
+        if (event.isExam && !end.isAfter(now)) return false;
+        if (event.eventKind == CampusEventKind.mooc &&
+            event.details['类别'] == '作业' &&
+            end.isBefore(termStart)) {
+          return false;
+        }
       }
       final matchesType = switch (type) {
         AssignmentTypeFilter.all => true,

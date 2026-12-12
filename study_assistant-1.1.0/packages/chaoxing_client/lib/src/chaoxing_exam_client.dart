@@ -186,11 +186,20 @@ extension _ExamCollection on ChaoxingLocalClient {
       }
       final observed = <Assignment>[];
       var phoneListFinished = false;
+      var phoneSkippedByBlock = false;
       var failureReason = 'examPhoneListFailed';
       Future<void> readPhoneList() async {
         if (!current()) return;
+        if (blocked || windowEnded) {
+          phoneSkippedByBlock = true;
+          return;
+        }
         final seen = <String>{};
         for (var page = 1; page <= 100; page++) {
+          if (blocked) {
+            phoneSkippedByBlock = true;
+            return;
+          }
           checkWindow();
           timing?.page(ExamReadSource.phone);
           final response = page == 1
@@ -237,6 +246,12 @@ extension _ExamCollection on ChaoxingLocalClient {
 
       try {
         await inReadSlot(ExamReadSource.phone, readPhoneList);
+        if (phoneSkippedByBlock) {
+          if (preceding != null) await preceding;
+          if (!current()) return;
+          skipCourse();
+          return;
+        }
         if (quickReads != null) {
           // Phone pages are independent. Apply the PC evidence in catalog
           // order so Vue capability discovery still governs later courses.
@@ -287,8 +302,13 @@ extension _ExamCollection on ChaoxingLocalClient {
           return;
         }
         // PC time evidence is supplemental. Failure retains phone identities.
+        var pcSkippedByBlock = false;
         Future<bool> readSupplement() async {
           if (!current()) return false;
+          if (blocked || windowEnded) {
+            pcSkippedByBlock = true;
+            return false;
+          }
           failureReason = 'examCourseEntryFailed';
           checkWindow();
           final middle =
@@ -395,9 +415,14 @@ extension _ExamCollection on ChaoxingLocalClient {
           ExamReadSource.pc,
           readSupplement,
         );
+        if (pcSkippedByBlock) {
+          skipCourse();
+          return;
+        }
         if (!supplemented) return;
         succeeded++;
       } catch (error) {
+        if (shouldStop?.call() == true) windowEnded = true;
         if (preceding != null) await preceding;
         if (!current()) return;
         if (quickReads != null && blocked) {
@@ -476,52 +501,19 @@ extension _ExamCollection on ChaoxingLocalClient {
       accountFailed = _verificationRequiredThisSync;
       var accountSkippedNoId = 0;
       final accountExtraReasons = <String>{};
+      final observedAt = _clock();
       try {
-        int? total;
-        final ids = <String>{};
-        for (var page = 0; !accountFailed && page < 100; page++) {
-          checkWindow();
-          final response = await inReadSlot(ExamReadSource.account, () {
-            if (generation != _sessionGeneration) return Future.value(null);
-            timing?.page(ExamReadSource.account);
-            return _examListGet(
-              Uri.https(
-                'mooc1-api.chaoxing.com',
-                '/exam-ans/exam/test/examcode/examlist',
-                {'start': '${page * 12}'},
-              ),
-              generation: generation,
-            );
-          });
-          if (!current()) return const [];
-          final parseWatch = timing == null ? null : (Stopwatch()..start());
-          final parsed = await ChaoxingExamParser.accountAsync(
-            response?.data?.toString() ?? '',
+        if (!accountFailed) {
+          accountSkippedNoId = await _readAccountExamPages(
+            generation: generation,
+            observedAt: observedAt,
+            rows: accountRows,
+            readSlot: (action) => inReadSlot(ExamReadSource.account, action),
+            beforePage: checkWindow,
+            onPage: () => timing?.page(ExamReadSource.account),
+            onParsed: (elapsedMs) =>
+                timing?.read(ExamReadSource.account, elapsedMs),
           );
-          if (parseWatch != null) {
-            timing!.read(
-              ExamReadSource.account,
-              parseWatch.elapsedMilliseconds,
-            );
-          }
-          if (!current()) return const [];
-          if (parsed == null || (total != null && total != parsed.total)) {
-            throw StateError('accountExamSchema');
-          }
-          total = parsed.total;
-          if (parsed.rows.any((a) => !ids.add(a.id))) {
-            throw StateError('accountExamRepeated');
-          }
-          accountRows.addAll(parsed.rows);
-          accountSkippedNoId += parsed.skippedWithoutId;
-          if (accountRows.length + accountSkippedNoId >= total) break;
-          if (parsed.rows.isEmpty && parsed.skippedWithoutId == 0) {
-            throw StateError('accountExamIncomplete');
-          }
-        }
-        if (!accountFailed &&
-            accountRows.length + accountSkippedNoId != total) {
-          throw StateError('accountExamIncomplete');
         }
       } catch (error) {
         if (!current()) return const [];
@@ -814,6 +806,130 @@ extension _ExamCollection on ChaoxingLocalClient {
 
   static bool _isVueExamCoursePath(String path) =>
       RegExp(r'^/mooc2-ans-vue/[A-Za-z0-9_-]+/stu$').hasMatch(path);
+
+  Future<int> _readAccountExamPages({
+    required int generation,
+    required DateTime observedAt,
+    required List<Assignment> rows,
+    Future<Response<dynamic>?> Function(
+      Future<Response<dynamic>?> Function() action,
+    )?
+    readSlot,
+    void Function()? beforePage,
+    void Function()? onPage,
+    void Function(int elapsedMs)? onParsed,
+  }) async {
+    bool isCurrent() {
+      if (_stopRequested) {
+        throw const SyncReadException(
+          SyncIssue(SyncIssueKind.cancelled, '本次同步已取消', stage: 'exam'),
+        );
+      }
+      return generation == _sessionGeneration;
+    }
+
+    int? total;
+    final ids = <String>{};
+    var skippedNoId = 0;
+    for (var page = 0; page < 100; page++) {
+      beforePage?.call();
+      Future<Response<dynamic>?> fetchPage() {
+        if (!isCurrent()) return Future.value(null);
+        onPage?.call();
+        return _examListGet(
+          Uri.https(
+            'mooc1-api.chaoxing.com',
+            '/exam-ans/exam/test/examcode/examlist',
+            {'start': '${page * 12}'},
+          ),
+          generation: generation,
+        );
+      }
+
+      final response = await (readSlot != null
+          ? readSlot(fetchPage)
+          : fetchPage());
+      if (!isCurrent()) return skippedNoId;
+      final parseWatch = onParsed == null ? null : (Stopwatch()..start());
+      final parsed = await ChaoxingExamParser.accountAsync(
+        response?.data?.toString() ?? '',
+        now: observedAt,
+      );
+      if (parseWatch != null) {
+        onParsed!(parseWatch.elapsedMilliseconds);
+      }
+      if (!isCurrent()) return skippedNoId;
+      if (parsed == null || (total != null && total != parsed.total)) {
+        throw StateError('accountExamSchema');
+      }
+      total = parsed.total;
+      if (parsed.rows.any((a) => !ids.add(a.id))) {
+        throw StateError('accountExamRepeated');
+      }
+      rows.addAll(parsed.rows);
+      skippedNoId += parsed.skippedWithoutId;
+      if (rows.length + skippedNoId >= total) break;
+      if (parsed.rows.isEmpty && parsed.skippedWithoutId == 0) {
+        throw StateError('accountExamIncomplete');
+      }
+    }
+    if (rows.length + skippedNoId != total) {
+      throw StateError('accountExamIncomplete');
+    }
+    return skippedNoId;
+  }
+
+  Future<Assignment?> _fetchReturnedAccountExam(Assignment target) async {
+    if (!enableExams ||
+        !target.hasExamIdentity ||
+        target.reminderSourceKey != 'examAccount' ||
+        target.courseId != null ||
+        target.clazzId != null) {
+      return null;
+    }
+    _startRequestToken();
+    final generation = _sessionGeneration;
+    _resetSyncTracking(clearRequestStats: true);
+    _verificationTarget = null;
+    _courseVerificationProbe = null;
+    final entryCache = _syncCourseEntries = <String, Response<dynamic>>{};
+    final examEntryCourses = _syncExamEntryCourses = <String>{};
+    issues = [];
+    sourceResults = const [];
+    _deadlineReadsBlockedBy = null;
+    detailUnconfirmedCount = 0;
+    _detailUnconfirmedCourseKeys.clear();
+    try {
+      final observedAt = _clock();
+      final accountRows = <Assignment>[];
+      final skippedNoId = await _readAccountExamPages(
+        generation: generation,
+        observedAt: observedAt,
+        rows: accountRows,
+      );
+      if (_stopRequested) {
+        throw const SyncReadException(
+          SyncIssue(SyncIssueKind.cancelled, '本次同步已取消', stage: 'exam'),
+        );
+      }
+      if (generation != _sessionGeneration) return null;
+      final matches = accountRows.where((a) => a.id == target.id).toList();
+      if (matches.length == 1) return matches.single;
+      if (skippedNoId > 0) return null;
+      final latestPrior = previousAssignments[target.id] ?? target;
+      return latestPrior.copyWith(
+        status: 'unknown',
+        availability: AssignmentAvailability.unknown,
+        clearCompletedAt: true,
+        lastSyncedAt: observedAt,
+      );
+    } finally {
+      if (identical(_syncCourseEntries, entryCache)) _syncCourseEntries = null;
+      if (identical(_syncExamEntryCourses, examEntryCourses)) {
+        _syncExamEntryCourses = null;
+      }
+    }
+  }
 
   Future<Response<dynamic>?> _examListGet(
     Uri uri, {
