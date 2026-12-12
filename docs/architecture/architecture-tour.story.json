@@ -3,7 +3,7 @@
   "kind": "story-choreography",
   "id": "architecture_tour",
   "title": "学习通课业手记 · 核心架构与防脏写提醒漫游",
-  "caption": "从四纯包与领域控制器入口、多源采集与 FB-005 时间信任隔离，到 Pigeon 两阶段版本提交、SQLite v11 7 文件单锁表结构与原生夜间静音窗二次校验投递。",
+  "caption": "从四纯包与领域控制器入口、多源采集与 FB-005 时间信任隔离，到 Pigeon 两阶段版本提交、SQLite v12 7 文件单锁表结构与原生夜间静音窗二次校验投递。",
   "locale": "zh-CN",
   "preset": "classic",
   "theme": "both",
@@ -25,7 +25,7 @@
     },
     {
       "id": "erd",
-      "title": "原生提醒状态库 SQLite v11",
+      "title": "原生提醒状态库 SQLite v12",
       "type": "erd",
       "input": "reminder-db.erd.json"
     }
@@ -50,7 +50,7 @@
         "title": "main.dart · 会话恢复挂载与无界面入口",
         "note": "前台先 controllers.restoreSession() 再 runApp；后台经 Pigeon 复用 JournalControllers",
         "path": "study_assistant-1.1.0/local_app/lib/main.dart",
-        "revision": "a62ba596ccb00682a807d6d1be8cf3d6b8234a50",
+        "revision": "3d144efcf6e081f0e36a8ce1c818c88ddc4067a1",
         "lines": [308, 309, 310, 311, 312, 313, 314, 315, 316, 317, 318, 319, 320, 321, 322, 323, 324, 325],
         "highlight": [311, 317, 321, 324]
       }
@@ -88,7 +88,7 @@
         "title": "journal_core · coursework_deadline.dart 官方优先投影",
         "note": "考试未确认时间与已被官方接管的旧手动截止不晋升为可信截止",
         "path": "study_assistant-1.1.0/packages/journal_core/lib/src/services/coursework_deadline.dart",
-        "revision": "a62ba596ccb00682a807d6d1be8cf3d6b8234a50",
+        "revision": "3d144efcf6e081f0e36a8ce1c818c88ddc4067a1",
         "lines": [86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 101, 102, 103, 104],
         "highlight": [86, 93, 101, 104]
       }
@@ -112,7 +112,7 @@
         "title": "background_reminder_gateway.dart · Pigeon 挂起与远程授权",
         "note": "经强类型 _hostApi 标记 pendingUpdate 并校验引擎前认领授权",
         "path": "study_assistant-1.1.0/local_app/lib/src/services/background_reminder_gateway.dart",
-        "revision": "a62ba596ccb00682a807d6d1be8cf3d6b8234a50",
+        "revision": "3d144efcf6e081f0e36a8ce1c818c88ddc4067a1",
         "lines": [464, 465, 466, 467, 468, 469, 470, 471, 472, 473, 474, 475, 476, 477, 478, 479, 480, 481, 482, 483],
         "highlight": [464, 470, 474, 479]
       }
@@ -131,18 +131,18 @@
           }
         ]
       },
-      "title": "SQLite v11 7 文件单锁表结构锁定账号代次",
-      "body": "ReminderDatabase 按表拆为 7 个 <=550 行同包单锁文件，accounts 持久化 pending_update、mutation_version、夜间紧急穿透与 v3 有声渠道，events 持久化 slot_kind 供跨时区重排。",
+      "title": "SQLite v12 7 文件单锁表结构锁定账号代次",
+      "body": "原生公共数据库入口共用一个监视器。accounts 保留 pending_update 和 mutation_version，events 保留 slot_kind，历史与裁剪水位按账号和代次一批一事务。",
       "focus": {
         "nodes": ["accounts", "snapshots", "events"],
         "area": "left"
       },
       "detail": {
         "nodes": ["accounts"],
-        "title": "ReminderDatabaseSchema.kt · accounts 核心门禁列 (SQLite v11)",
+        "title": "ReminderDatabaseSchema.kt · accounts 核心门禁列 (SQLite v12)",
         "note": "pending_update / mutation_version / allow_urgent_night_breakthrough / deadline_channel_id",
         "path": "study_assistant-1.1.0/local_app/android/app/src/main/kotlin/com/example/studyassistant/ReminderDatabaseSchema.kt",
-        "revision": "a62ba596ccb00682a807d6d1be8cf3d6b8234a50",
+        "revision": "3d144efcf6e081f0e36a8ce1c818c88ddc4067a1",
         "lines": [28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45],
         "highlight": [28, 29, 42, 43]
       }
@@ -176,7 +176,7 @@
         "title": "AssignmentNotificationPublisher.kt · 到期复核与静音策略",
         "note": "先校验 deadlineSource 与夜间静音窗，再决定投递、拦截或顺延",
         "path": "study_assistant-1.1.0/local_app/android/app/src/main/kotlin/com/example/studyassistant/AssignmentNotificationPublisher.kt",
-        "revision": "a62ba596ccb00682a807d6d1be8cf3d6b8234a50",
+        "revision": "3d144efcf6e081f0e36a8ce1c818c88ddc4067a1",
         "lines": [212, 213, 214, 215, 216, 217, 218, 219, 220, 221, 222, 223, 224, 225, 226, 227, 228, 229],
         "highlight": [212, 216, 217, 220, 222]
       }

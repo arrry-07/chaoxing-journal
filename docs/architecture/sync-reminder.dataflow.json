@@ -10,7 +10,7 @@
     "repository": {
       "url": "https://github.com/arrry-07/chaoxing-journal.git",
       "provider": "github",
-      "revision": "a62ba596ccb00682a807d6d1be8cf3d6b8234a50"
+      "revision": "3d144efcf6e081f0e36a8ce1c818c88ddc4067a1"
     }
   },
   "stages": [
@@ -217,16 +217,16 @@
       "id": "sqlite_reminder_db",
       "type": "database",
       "label": "原生提醒状态库",
-      "sublabel": "SQLite v11 · 7 文件单锁",
+      "sublabel": "SQLite v12 · 7 文件单锁",
       "tag": "mutationVersion",
       "stage": 3,
       "row": 2,
       "sources": [
         {
           "path": "study_assistant-1.1.0/local_app/android/app/src/main/kotlin/com/example/studyassistant/ReminderDatabaseSchema.kt",
-          "line": 189,
-          "end_line": 268,
-          "label": "v10 到 v11 档位迁移"
+          "line": 269,
+          "end_line": 273,
+          "label": "v11 到 v12 增加本机历史裁剪水位"
         },
         {
           "path": "study_assistant-1.1.0/local_app/android/app/src/main/kotlin/com/example/studyassistant/ReminderSnapshotsAndEventsTable.kt",
@@ -502,6 +502,7 @@
       "items": [
         "写盘前先经 BackgroundRemindersHostApi 标 pendingUpdate，再写入领域仓储",
         "随后凭读取期 mutationVersion 与 sessionEpoch 提交至单锁 7 文件 ReminderDatabase",
+        "系统设闹钟完成后按阶段记录原生历史，每批历史与裁剪水位在独立事务中提交",
         "FlutterCheckWorker 拉起引擎前先认领信号，仅 outsideWindow 允许回滚；取消经 ShutdownCoordinator 先停后毁"
       ]
     },
