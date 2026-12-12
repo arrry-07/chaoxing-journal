@@ -112,7 +112,9 @@ class _InMemoryDeviceSettings implements DeviceSettingsAndFenceRepository {
   Future<void> saveLastLaunchedVersionCode(int versionCode) async {}
 
   @override
-  Future<NotificationPrivacyFenceState> loadPrivacyState() async => (
+  Future<NotificationPrivacyFenceState> loadPrivacyState({
+    bool reload = false,
+  }) async => (
     showDetails: true,
     verifiedHidden: false,
     privacyCleanupPending: false,
@@ -128,15 +130,27 @@ class _InMemoryDeviceSettings implements DeviceSettingsAndFenceRepository {
   }) async {}
 
   @override
-  Future<void> markPrivacyVerifiedHiddenIfDetailsDisabled() async {}
+  Future<void> markPrivacyVerifiedHiddenIfDetailsDisabled({
+    bool Function()? isCurrent,
+  }) async {}
 
   @override
-  Future<void> setPrivacyCleanupPending(bool pending) async {}
+  Future<void> setPrivacyCleanupPending(
+    bool pending, {
+    bool Function()? isCurrent,
+  }) async {}
 
   @override
   Future<void> savePendingNativeCleanupAccounts(
-    Set<String> accountHashes,
-  ) async {}
+    Set<String> accountHashes, {
+    bool Function()? isCurrent,
+  }) async {}
+
+  @override
+  Future<Set<String>> addPendingNativeCleanupAccount(
+    String accountHash, {
+    required bool Function() isCurrent,
+  }) async => {accountHash};
 
   @override
   Future<bool> markLegacyScheduleCleanupDone() async => true;

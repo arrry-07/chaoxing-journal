@@ -6532,7 +6532,12 @@ class _NativeSession extends BackgroundReminderGateway {
   Future<int> ensureActiveAccount(String accountHash) async => epoch;
 
   @override
-  Future<void> cancelAssignmentDeliveryKeepEvents(String accountHash) async {}
+  Future<void> cancelAssignmentDeliveryKeepEvents(
+    String accountHash, {
+    required String? activeHash,
+    required int activeEpoch,
+    required bool clearOldAccount,
+  }) async {}
 
   @override
   Future<bool> acquireWriteLease(String owner) async {

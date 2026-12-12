@@ -79,7 +79,10 @@ class FakeBackgroundReminderGateway extends BackgroundReminderGateway {
   }
 
   @override
-  Future<int> clearActiveAccount(String accountHash) async {
+  Future<int> clearActiveAccount(
+    String accountHash, {
+    required int expectedSessionEpoch,
+  }) async {
     if (activeAccountHash == accountHash) {
       activeAccountHash = null;
     }
@@ -253,7 +256,20 @@ class FakeBackgroundReminderGateway extends BackgroundReminderGateway {
   }
 
   @override
-  Future<void> cancelAssignmentDeliveryKeepEvents(String accountHash) async {
+  Future<void> verifyAnonymousReminderPrivacy() async {
+    if (activeAccountHash != null) throw StateError('Native account is active');
+  }
+
+  @override
+  Future<void> cancelAssignmentDeliveryKeepEvents(
+    String accountHash, {
+    required String? activeHash,
+    required int activeEpoch,
+    required bool clearOldAccount,
+  }) async {
+    if (clearOldAccount) {
+      await clearActiveAccount(accountHash, expectedSessionEpoch: activeEpoch);
+    }
     cancelledAccounts.add(accountHash);
   }
 }

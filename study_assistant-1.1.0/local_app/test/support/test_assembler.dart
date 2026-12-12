@@ -493,7 +493,7 @@ class JournalTestHarness {
   }) => assembleLocalJournalControllers(
     sessionStore: sessionStore ?? FakeSecureSessionStore(),
     notificationService: notificationService ?? FakeNotificationService(),
-    cancelCampusDetails: cancelCampusDetails,
+    cancelCampusDetails: cancelCampusDetails ?? () async {},
     widgetSnapshotService: widgetSnapshotService ?? FakeWidgetSnapshotService(),
     personalFileService: personalFileService,
     manualAttachmentService: manualAttachmentService,
@@ -711,6 +711,7 @@ class JournalTestHarness {
         const BackgroundReminderGateway(),
     Future<void> Function()? cancelCampusDetails,
     bool manageBackgroundSchedule = true,
+    bool nativeReminderDeliveryEnabled = false,
     String? nativeLeaseOwner,
     NotificationRemoteStartContext? notificationRemoteStart,
     int? backgroundSignalVersion,
@@ -745,8 +746,9 @@ class JournalTestHarness {
       widgetSnapshotService:
           widgetSnapshotService ?? FakeWidgetSnapshotService(),
       backgroundReminderGateway: backgroundReminderGateway,
-      cancelCampusDetails: cancelCampusDetails,
+      cancelCampusDetails: cancelCampusDetails ?? () async {},
       manageBackgroundSchedule: manageBackgroundSchedule,
+      nativeReminderDeliveryEnabled: nativeReminderDeliveryEnabled,
       nativeLeaseOwner: nativeLeaseOwner,
       notificationRemoteStart: notificationRemoteStart,
       backgroundSignalVersion: backgroundSignalVersion,

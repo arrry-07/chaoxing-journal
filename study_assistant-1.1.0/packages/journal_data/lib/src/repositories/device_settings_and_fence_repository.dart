@@ -39,7 +39,7 @@ abstract interface class DeviceSettingsAndFenceRepository {
 
   Future<void> saveLastLaunchedVersionCode(int versionCode);
 
-  Future<NotificationPrivacyFenceState> loadPrivacyState();
+  Future<NotificationPrivacyFenceState> loadPrivacyState({bool reload = false});
 
   Future<void> saveNotificationDetailsSetting({
     required bool showDetails,
@@ -48,11 +48,24 @@ abstract interface class DeviceSettingsAndFenceRepository {
     Future<bool> Function()? canCommit,
   });
 
-  Future<void> markPrivacyVerifiedHiddenIfDetailsDisabled();
+  Future<void> markPrivacyVerifiedHiddenIfDetailsDisabled({
+    bool Function()? isCurrent,
+  });
 
-  Future<void> setPrivacyCleanupPending(bool pending);
+  Future<void> setPrivacyCleanupPending(
+    bool pending, {
+    bool Function()? isCurrent,
+  });
 
-  Future<void> savePendingNativeCleanupAccounts(Set<String> accountHashes);
+  Future<void> savePendingNativeCleanupAccounts(
+    Set<String> accountHashes, {
+    bool Function()? isCurrent,
+  });
+
+  Future<Set<String>> addPendingNativeCleanupAccount(
+    String accountHash, {
+    required bool Function() isCurrent,
+  });
 
   Future<bool> markLegacyScheduleCleanupDone();
 

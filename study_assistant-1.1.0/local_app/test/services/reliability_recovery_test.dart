@@ -8,7 +8,10 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:shared_preferences_platform_interface/shared_preferences_platform_interface.dart';
 import 'package:chaoxing_client/chaoxing_client.dart';
 import 'package:study_assistant_mobile/src/local/local_assignment_repository.dart';
+import 'package:study_assistant_mobile/src/local/shared_prefs_device_settings_repository.dart';
+import 'package:study_assistant_mobile/src/services/local_notification_service.dart';
 import 'package:journal_core/journal_core.dart';
+import 'package:journal_data/journal_data.dart';
 import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
 import 'package:study_assistant_mobile/src/services/widget_snapshot_service.dart';
 
@@ -26,6 +29,159 @@ Assignment item() => Assignment(
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  const detailsKey = StorageKeyRegistry.notificationDetailsV1;
+  const verifiedKey = StorageKeyRegistry.notificationPrivacyVerifiedHiddenV1;
+
+  test(
+    'a rejected hidden verification is observable and remains unverified',
+    () async {
+      TestStorageSeeder.seedRaw({detailsKey: false});
+      final prefs = await SharedPreferences.getInstance();
+      _installFailingStore(prefs, {'flutter.$verifiedKey'});
+      const repository = SharedPrefsDeviceSettingsRepository();
+
+      await expectLater(
+        repository.markPrivacyVerifiedHiddenIfDetailsDisabled(),
+        throwsStateError,
+      );
+      expect((await repository.loadPrivacyState()).verifiedHidden, isFalse);
+    },
+  );
+
+  test(
+    'a saved hidden verification with lost acknowledgement is accepted',
+    () async {
+      TestStorageSeeder.seedRaw({detailsKey: false});
+      final prefs = await SharedPreferences.getInstance();
+      _installWriteThenRejectStore(
+        prefs,
+        {},
+        throwKeys: {'flutter.$verifiedKey'},
+      );
+      const repository = SharedPrefsDeviceSettingsRepository();
+
+      await repository.markPrivacyVerifiedHiddenIfDetailsDisabled();
+      expect((await repository.loadPrivacyState()).verifiedHidden, isTrue);
+    },
+  );
+
+  test(
+    'a failed verification readback cannot certify the cached write',
+    () async {
+      await TestStorageSeeder.seedThroughRepositories(
+        showNotificationDetails: false,
+      );
+      final prefs = await SharedPreferences.getInstance();
+      final platform = _VerifyWriteThenLoseReadback(_prefsSnapshot(prefs));
+      SharedPreferencesStorePlatform.instance = platform;
+      const repository = SharedPrefsDeviceSettingsRepository();
+
+      await expectLater(
+        repository.markPrivacyVerifiedHiddenIfDetailsDisabled(),
+        throwsStateError,
+      );
+      expect(platform.failedReads, 1);
+      platform.blockReadback = false;
+      expect(
+        (await repository.loadPrivacyState(reload: true)).verifiedHidden,
+        isFalse,
+      );
+    },
+  );
+
+  test(
+    'next cold restore repeats cleanup when clearing pending failed after verification',
+    () async {
+      await TestStorageSeeder.seedThroughRepositories(
+        showNotificationDetails: false,
+      );
+      final prefs = await SharedPreferences.getInstance();
+      final platform = _FailSelectedRemovals(_prefsSnapshot(prefs), {
+        'flutter.notification_privacy_cleanup_pending_v1',
+      });
+      SharedPreferencesStorePlatform.instance = platform;
+      var campusCleanups = 0;
+      for (var boot = 0; boot < 3; boot++) {
+        final store = JournalTestHarness.createControllers(
+          sessionStore: FakeSecureSessionStore(),
+          notificationService: _NoopPrivacyNotificationService(),
+          cancelCampusDetails: () async {
+            campusCleanups++;
+          },
+        );
+        try {
+          await store.restoreSession();
+          expect(prefs.getBool(verifiedKey), isTrue);
+          expect(store.reminders.notificationPrivacyPending, boot == 0);
+          if (boot == 0) {
+            expect(
+              prefs.getBool('notification_privacy_cleanup_pending_v1'),
+              isTrue,
+            );
+            platform.enabled = false;
+            campusCleanups = 0;
+          } else {
+            expect(
+              prefs.getBool('notification_privacy_cleanup_pending_v1'),
+              isNull,
+            );
+            expect(campusCleanups, 1);
+          }
+        } finally {
+          store.dispose();
+        }
+      }
+    },
+  );
+
+  test(
+    'explicit hiding stays pending if verification fails after saving false',
+    () async {
+      TestStorageSeeder.seedRaw({detailsKey: true});
+      final prefs = await SharedPreferences.getInstance();
+      _installFailingStore(prefs, {'flutter.$verifiedKey'});
+      final store = JournalTestHarness.createControllers(
+        sessionStore: FakeSecureSessionStore(),
+        notificationService: _NoopPrivacyNotificationService(),
+        cancelCampusDetails: () async {},
+      );
+      addTearDown(store.dispose);
+      await store.restoreSession();
+      await store.reminders.saveNotificationDetails(false);
+
+      expect(prefs.getBool(detailsKey), isFalse);
+      expect(prefs.getBool(verifiedKey), isNull);
+      expect(prefs.getBool('notification_privacy_cleanup_pending_v1'), isTrue);
+      expect(store.reminders.notificationDetails, isFalse);
+      expect(store.reminders.notificationPrivacyPending, isTrue);
+    },
+  );
+
+  test(
+    'enabling details preserves hidden state when verification removal fails',
+    () async {
+      TestStorageSeeder.seedRaw({detailsKey: false, verifiedKey: true});
+      final prefs = await SharedPreferences.getInstance();
+      SharedPreferencesStorePlatform.instance = _FailSelectedRemovals(
+        _prefsSnapshot(prefs),
+        {'flutter.$verifiedKey'},
+      );
+      final local = LocalAssignmentRepository();
+      addTearDown(local.dispose);
+      final repository = SharedPrefsDeviceSettingsRepository(repository: local);
+
+      await expectLater(
+        repository.saveNotificationDetailsSetting(
+          showDetails: true,
+          verifiedHidden: false,
+        ),
+        throwsStateError,
+      );
+      expect((await repository.loadPrivacyState()).showDetails, isFalse);
+      expect((await repository.loadPrivacyState()).verifiedHidden, isTrue);
+    },
+  );
+
   test('a second damaged journal is backed up before replacement', () async {
     SharedPreferences.setMockInitialValues({'chaoxing_journal_v2': '{first'});
     final repo = LocalAssignmentRepository();
@@ -774,6 +930,44 @@ class _FailSelectedWrites extends InMemorySharedPreferencesStore {
     if (enabled && failingKeys.contains(key)) return false;
     return super.setValue(valueType, key, value);
   }
+}
+
+class _FailSelectedRemovals extends InMemorySharedPreferencesStore {
+  _FailSelectedRemovals(super.data, this.failingKeys) : super.withData();
+
+  final Set<String> failingKeys;
+  bool enabled = true;
+
+  @override
+  Future<bool> remove(String key) async =>
+      enabled && failingKeys.contains(key) ? false : super.remove(key);
+}
+
+class _VerifyWriteThenLoseReadback extends InMemorySharedPreferencesStore {
+  _VerifyWriteThenLoseReadback(super.data) : super.withData();
+
+  bool blockReadback = true;
+  int failedReads = 0;
+
+  @override
+  Future<bool> setValue(String valueType, String key, Object value) async =>
+      key == 'flutter.${StorageKeyRegistry.notificationPrivacyVerifiedHiddenV1}'
+      ? false
+      : super.setValue(valueType, key, value);
+
+  @override
+  Future<Map<String, Object>> getAll() async {
+    if (blockReadback) {
+      failedReads++;
+      throw StateError('synthetic verification readback unavailable');
+    }
+    return super.getAll();
+  }
+}
+
+class _NoopPrivacyNotificationService extends LocalNotificationService {
+  @override
+  Future<void> cancelPrivateSchedules() async {}
 }
 
 /// Mirrors a platform that stores the value but still reports a failed write.

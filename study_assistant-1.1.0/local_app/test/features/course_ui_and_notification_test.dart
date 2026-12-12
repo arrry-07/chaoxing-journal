@@ -1230,7 +1230,12 @@ class _DummyNativeGateway extends BackgroundReminderGateway {
   Future<void> releaseWriteLease(String owner) async {}
 
   @override
-  Future<void> cancelAssignmentDeliveryKeepEvents(String accountHash) async {}
+  Future<void> cancelAssignmentDeliveryKeepEvents(
+    String accountHash, {
+    required String? activeHash,
+    required int activeEpoch,
+    required bool clearOldAccount,
+  }) async {}
 
   @override
   Future<void> cancelAssignmentReminders(String accountHash) async {}

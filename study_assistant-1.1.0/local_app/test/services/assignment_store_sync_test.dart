@@ -1809,7 +1809,10 @@ class _SyncTestGateway extends _GatedWriteLeaseGateway {
   Future<int> ensureActiveAccount(String accountHash) async => 1;
 
   @override
-  Future<int> clearActiveAccount(String accountHash) async => 2;
+  Future<int> clearActiveAccount(
+    String accountHash, {
+    required int expectedSessionEpoch,
+  }) async => 2;
 
   @override
   Future<bool> isSessionCurrent(String accountHash, int sessionEpoch) async =>

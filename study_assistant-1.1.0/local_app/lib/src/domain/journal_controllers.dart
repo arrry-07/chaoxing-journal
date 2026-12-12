@@ -146,6 +146,7 @@ class JournalControllers implements JournalScopeData {
       backgroundReminderGateway: backgroundReminderGateway,
       cancelCampusDetails: cancelCampusDetails,
       manageBackgroundSchedule: manageBackgroundSchedule,
+      nativeReminderDeliveryEnabled: nativeReminderDeliveryEnabled,
       nativeLeaseOwner: nativeLeaseOwner,
       notificationRemoteStart: notificationRemoteStart,
       backgroundSignalVersion: backgroundSignalVersion,
@@ -707,6 +708,7 @@ class JournalControllers implements JournalScopeData {
     await stage(
       '通知隐私',
       () => reminderController.restorePrivacyStage(
+        deviceGlobalOnly: deviceGlobalOnly,
         onPrivacyCleanupWarning: sessionController.addRecoveryWarning,
       ),
     );

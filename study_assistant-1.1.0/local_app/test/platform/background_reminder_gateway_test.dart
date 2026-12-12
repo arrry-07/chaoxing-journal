@@ -126,13 +126,52 @@ void main() {
       showDetails: false,
     );
     await gateway.markPendingUpdate(accountHash: 'hash', sessionEpoch: 1);
-    await gateway.cancelAssignmentDeliveryKeepEvents('hash');
+    await gateway.cancelAssignmentDeliveryKeepEvents(
+      'hash',
+      activeHash: 'hash',
+      activeEpoch: 1,
+      clearOldAccount: false,
+    );
     await gateway.reconcileDaytimeSchedule(
       targetAt: null,
       enabled: false,
       intervalMinutes: 240,
     );
   });
+
+  test(
+    'privacy cleanup keeps the old target separate from its authorizing session',
+    () async {
+      final requests = <List<Object?>>[];
+      PigeonMockRegistry.mockBackgroundReminders((method, args) {
+        requests.add([method, ...args]);
+        return method == 'clearActiveAccount' ? 10 : null;
+      });
+      const gateway = BackgroundReminderGateway();
+      await gateway.cancelAssignmentDeliveryKeepEvents(
+        'old-target',
+        activeHash: 'new-active',
+        activeEpoch: 9,
+        clearOldAccount: true,
+      );
+      await gateway.verifyAnonymousReminderPrivacy();
+      expect(
+        await gateway.clearActiveAccount('new-active', expectedSessionEpoch: 9),
+        10,
+      );
+      expect(requests, [
+        [
+          'cancelAssignmentDeliveryKeepEvents',
+          'old-target',
+          'new-active',
+          9,
+          true,
+        ],
+        ['cancelAssignmentDeliveryKeepEvents', null, null, 0, false],
+        ['clearActiveAccount', 'new-active', 9],
+      ]);
+    },
+  );
 
   test(
     'background restore can mirror settings without reconciling schedules',
@@ -165,9 +204,14 @@ void main() {
       () => gateway.ensureActiveAccount('hash'),
       () =>
           gateway.switchAccount(previousAccountHash: null, accountHash: 'hash'),
-      () => gateway.clearActiveAccount('hash'),
+      () => gateway.clearActiveAccount('hash', expectedSessionEpoch: 1),
       () => gateway.markPendingUpdate(accountHash: 'hash', sessionEpoch: 1),
-      () => gateway.cancelAssignmentDeliveryKeepEvents('hash'),
+      () => gateway.cancelAssignmentDeliveryKeepEvents(
+        'hash',
+        activeHash: 'hash',
+        activeEpoch: 1,
+        clearOldAccount: false,
+      ),
       () => gateway.reconcileDaytimeSchedule(
         targetAt: null,
         enabled: false,
@@ -328,7 +372,12 @@ void main() {
       showDetails: false,
     );
     await gateway.markPendingUpdate(accountHash: 'hash', sessionEpoch: 1);
-    await gateway.cancelAssignmentDeliveryKeepEvents('hash');
+    await gateway.cancelAssignmentDeliveryKeepEvents(
+      'hash',
+      activeHash: 'hash',
+      activeEpoch: 1,
+      clearOldAccount: false,
+    );
     await gateway.reconcileDaytimeSchedule(
       targetAt: null,
       enabled: false,
@@ -342,7 +391,7 @@ void main() {
       () => gateway.ensureActiveAccount('hash'),
       () =>
           gateway.switchAccount(previousAccountHash: null, accountHash: 'hash'),
-      () => gateway.clearActiveAccount('hash'),
+      () => gateway.clearActiveAccount('hash', expectedSessionEpoch: 1),
       () => gateway.updateSettings(
         'hash',
         1,
@@ -356,7 +405,12 @@ void main() {
         showDetails: false,
       ),
       () => gateway.markPendingUpdate(accountHash: 'hash', sessionEpoch: 1),
-      () => gateway.cancelAssignmentDeliveryKeepEvents('hash'),
+      () => gateway.cancelAssignmentDeliveryKeepEvents(
+        'hash',
+        activeHash: 'hash',
+        activeEpoch: 1,
+        clearOldAccount: false,
+      ),
       () => gateway.reconcileDaytimeSchedule(
         targetAt: null,
         enabled: false,

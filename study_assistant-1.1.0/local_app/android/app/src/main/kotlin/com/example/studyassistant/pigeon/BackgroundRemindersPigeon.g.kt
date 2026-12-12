@@ -1915,7 +1915,7 @@ interface BackgroundRemindersHostApi {
   fun ensureActiveAccount(accountHash: String, callback: (Result<Long>) -> Unit)
   fun switchAccount(accountHash: String, previousAccountHash: String?, callback: (Result<Long>) -> Unit)
   fun rotateSessionEpoch(accountHash: String, callback: (Result<Long>) -> Unit)
-  fun clearActiveAccount(accountHash: String, callback: (Result<Long>) -> Unit)
+  fun clearActiveAccount(accountHash: String, expectedSessionEpoch: Long, callback: (Result<Long>) -> Unit)
   fun isSessionCurrent(accountHash: String, sessionEpoch: Long, callback: (Result<Boolean>) -> Unit)
   fun updateSettings(settings: ReminderSettingsUpdateDto, callback: (Result<Unit>) -> Unit)
   fun reconcileDaytimeSchedule(targetAt: String?, enabled: Boolean, intervalMinutes: Long, callback: (Result<Unit>) -> Unit)
@@ -1934,7 +1934,7 @@ interface BackgroundRemindersHostApi {
   fun recordAttempt(request: RecordReminderAttemptDto, callback: (Result<Unit>) -> Unit)
   fun inspectHealth(accountHash: String, sessionEpoch: Long, callback: (Result<BackgroundReminderHealthDto>) -> Unit)
   fun cancelAssignmentReminders(accountHash: String, callback: (Result<Unit>) -> Unit)
-  fun cancelAssignmentDeliveryKeepEvents(accountHash: String, callback: (Result<Unit>) -> Unit)
+  fun cancelAssignmentDeliveryKeepEvents(targetHash: String?, expectedActiveHash: String?, expectedActiveEpoch: Long, clearOldAccount: Boolean, callback: (Result<Unit>) -> Unit)
   fun getReminderHistoryControl(accountHash: String?, sessionEpoch: Long?, callback: (Result<ReminderHistoryControlDto>) -> Unit)
   fun acquireReminderObservationContext(accountHash: String, sessionEpoch: Long, callback: (Result<ReminderObservationContextDto>) -> Unit)
   fun appendReminderObservation(context: ReminderObservationContextDto, observation: ReminderObservationDto, callback: (Result<String>) -> Unit)
@@ -2037,7 +2037,8 @@ interface BackgroundRemindersHostApi {
           channel.setMessageHandler { message, reply ->
             val args = message as List<Any?>
             val accountHashArg = args[0] as String
-            api.clearActiveAccount(accountHashArg) { result: Result<Long> ->
+            val expectedSessionEpochArg = args[1] as Long
+            api.clearActiveAccount(accountHashArg, expectedSessionEpochArg) { result: Result<Long> ->
               val error = result.exceptionOrNull()
               if (error != null) {
                 reply.reply(BackgroundRemindersPigeonUtils.wrapError(error))
@@ -2415,8 +2416,11 @@ interface BackgroundRemindersHostApi {
         if (api != null) {
           channel.setMessageHandler { message, reply ->
             val args = message as List<Any?>
-            val accountHashArg = args[0] as String
-            api.cancelAssignmentDeliveryKeepEvents(accountHashArg) { result: Result<Unit> ->
+            val targetHashArg = args[0] as String?
+            val expectedActiveHashArg = args[1] as String?
+            val expectedActiveEpochArg = args[2] as Long
+            val clearOldAccountArg = args[3] as Boolean
+            api.cancelAssignmentDeliveryKeepEvents(targetHashArg, expectedActiveHashArg, expectedActiveEpochArg, clearOldAccountArg) { result: Result<Unit> ->
               val error = result.exceptionOrNull()
               if (error != null) {
                 reply.reply(BackgroundRemindersPigeonUtils.wrapError(error))
