@@ -384,6 +384,7 @@ abstract final class AccountSwitchRecoveryCodec {
   static const String _cloudSettingsMetaKey =
       StorageKeyRegistry.cloudSyncSettingsMetaV1;
   static const String _journalKey = StorageKeyRegistry.chaoxingJournalV2;
+  static const String _syncWatermarkKey = StorageKeyRegistry.syncWatermarksV1;
 
   // Keep the original v2.6.0 insertion order, types, and values. Current
   // reminder defaults can change independently of this physical format.
@@ -407,6 +408,152 @@ abstract final class AccountSwitchRecoveryCodec {
 
   static bool isLegacyDefaultUnclaimedArchive(Object? raw) =>
       raw == _legacyDefaultUnclaimedArchive;
+
+  static bool isUnchangedLegacyReminder(
+    String key,
+    Object? active,
+    Map<String, dynamic> archive,
+  ) {
+    final expected = _legacyDefaultReminderValues[key];
+    return expected != null &&
+        active.runtimeType == expected.runtimeType &&
+        active == expected &&
+        archive[key].runtimeType == expected.runtimeType &&
+        archive[key] == expected;
+  }
+
+  static final _restorableScopedKinds = <String, StorageValueKind>{
+    for (final spec in StorageKeyRegistry.allSpecs)
+      if (spec.scopedOrder != null && !spec.isRetired) spec.key: spec.valueKind,
+  };
+
+  static bool _hasValidArchiveScope(Map<String, dynamic> values) {
+    for (final entry in values.entries) {
+      final value = entry.value;
+      final valid = switch (_restorableScopedKinds[entry.key]) {
+        StorageValueKind.string => value is String,
+        StorageValueKind.integer => value is int,
+        StorageValueKind.boolean => value is bool,
+        StorageValueKind.stringList =>
+          value is List && value.every((item) => item is String),
+        _ => false,
+      };
+      if (!valid) return false;
+    }
+    final journalRaw = values[_journalKey];
+    if (journalRaw != null) {
+      final journal = jsonDecode(journalRaw as String);
+      if (journal is! Map<String, dynamic> ||
+          journal['schemaVersion'] is! int ||
+          !{1, 2}.contains(journal['schemaVersion']) ||
+          journal['records'] is! List ||
+          journal['hidden'] is! List ||
+          (journal['hidden'] as List).any((id) => id is! String)) {
+        return false;
+      }
+      final lastSync = journal['lastSync'];
+      if (lastSync != null &&
+          (lastSync is! String || DateTime.tryParse(lastSync) == null)) {
+        return false;
+      }
+      final ids = <String>{};
+      for (final raw in journal['records'] as List) {
+        final row = raw as Map<String, dynamic>;
+        final assignment = Assignment.fromJson(row);
+        final task = row['courseTaskKey'];
+        if (assignment.id.trim().isEmpty ||
+            !ids.add(assignment.id) ||
+            (task != null &&
+                !BackupSnapshot.isValidCourseTaskKey(assignment, task))) {
+          return false;
+        }
+      }
+    }
+    final courseRaw = values[StorageKeyRegistry.courseRefs];
+    if (courseRaw != null) {
+      final ids = <String>{};
+      for (final row in jsonDecode(courseRaw as String) as List) {
+        final course = CourseRef.fromJson(row as Map<String, dynamic>);
+        if (course.courseId.trim().isEmpty ||
+            course.clazzId.trim().isEmpty ||
+            !ids.add(course.key)) {
+          return false;
+        }
+      }
+    }
+    return true;
+  }
+
+  static bool matchesTrustedQuarantinedScope({
+    required String owner,
+    required Object rawArchive,
+    required Map<String, dynamic> archive,
+    required Object? rawPrimary,
+    required Object? rawHistory,
+  }) {
+    if (rawArchive is! String ||
+        rawArchive.length > maxRecoveryValueBytes ||
+        utf8.encode(rawArchive).length > maxRecoveryValueBytes ||
+        (rawHistory is String &&
+            rawHistory.length >
+                (2 * maxRecoveryValueBytes + 3) * maxAdditionalRecoveryBackups +
+                    2)) {
+      return false;
+    }
+    final history = decodeUnverifiedHistory(rawHistory);
+    if (history == null || history.length > maxAdditionalRecoveryBackups) {
+      return false;
+    }
+    final slots = [if (rawPrimary != null) rawPrimary, ...history];
+    if (slots.isEmpty || slots.length > maxAdditionalRecoveryBackups) {
+      return false;
+    }
+    try {
+      final decodedArchive = jsonDecode(rawArchive) as Map<String, dynamic>;
+      if (decodedArchive.length != 3 ||
+          decodedArchive[trustedProvenanceKey] is! int ||
+          decodedArchive[trustedProvenanceKey] != trustedProvenanceVersion ||
+          jsonEncode(decodedArchive) != rawArchive ||
+          !isTrustedWellFormedArchiveRaw(rawArchive, owner) ||
+          !_hasValidArchiveScope(archive)) {
+        return false;
+      }
+      validateScope(owner, decodedArchive);
+      final journal = archive[_journalKey];
+      if (journal is! String ||
+          (jsonDecode(journal)['records'] as List).isEmpty) {
+        return false;
+      }
+      final comparableArchive = Map.of(archive)..remove(_syncWatermarkKey);
+      final seen = <String>{};
+      var matches = 0;
+      for (final raw in slots) {
+        if (raw is! String ||
+            raw.length > maxRecoveryValueBytes ||
+            utf8.encode(raw).length > maxRecoveryValueBytes ||
+            !seen.add(raw)) {
+          return false;
+        }
+        final slot = jsonDecode(raw) as Map<String, dynamic>;
+        if (slot.length != 2 ||
+            slot['owner'] != owner ||
+            jsonEncode(slot) != raw) {
+          return false;
+        }
+        final values = validateScope(owner, slot).values;
+        if (!_hasValidArchiveScope(values)) return false;
+        final compared = Map.of(values)..remove(_syncWatermarkKey);
+        if (valuesEqual(compared, comparableArchive)) matches++;
+      }
+      return matches == 1;
+    } on FormatException {
+      return false;
+    } on TypeError {
+      return false;
+    } on ArgumentError {
+      return false;
+    }
+  }
 
   static bool legacyCloudBindingMatches(
     String owner,

@@ -13,6 +13,7 @@ import 'package:shared_preferences_platform_interface/types.dart';
 import 'package:study_assistant_mobile/src/domain/domain_warning_logger.dart';
 import 'package:study_assistant_mobile/src/local/local_assignment_repository.dart';
 import 'package:journal_core/journal_core.dart';
+import 'package:journal_data/journal_data.dart' show StorageKeyRegistry;
 import 'package:study_assistant_mobile/src/services/background_reminder_gateway.dart';
 import 'package:study_assistant_mobile/src/services/cloud_sync_transport.dart';
 import 'package:study_assistant_mobile/src/services/manual_cloud_sync_engine.dart';
@@ -132,6 +133,352 @@ void main() {
         password: 'fixture',
         agreementAccepted: true,
       );
+
+  group('Upgrade preservation', () {
+    const defaultJournal =
+        '{"schemaVersion":2,"records":[],"hidden":[],"lastSync":null}';
+    const defaults = <String, Object>{
+      'chaoxing_journal_v2': defaultJournal,
+      'auto_sync_interval_minutes': 240,
+      'background_check_enabled_v1': true,
+      'background_check_interval_minutes_v1': 240,
+      'notification_listener_enabled_v1': false,
+      'new_assignment_reminder_enabled_v1': true,
+      'background_check_legacy_migration_v1': true,
+    };
+    final oldArchive = jsonEncode({'owner': null, 'values': defaults});
+    const journalKey = StorageKeyRegistry.chaoxingJournalV2;
+    const courseKey = 'course_refs';
+    const watermarkKey = 'sync_watermarks_v1';
+    const stateKey = 'journal_account_switch_recovery_state_v1';
+    final slotKey = '$unverifiedPrefix$a';
+    final courseRows = [
+      for (var i = 1; i <= 18; i++)
+        CourseRef(courseId: '$i', clazzId: '2', name: '合成课程 $i').toJson(),
+    ];
+    final work = [
+      for (var i = 0; i < 92; i++)
+        core
+            .sample('upgrade-$i')
+            .copyWith(
+              deadlineAt: _now.add(Duration(days: 3, minutes: i)),
+              deadlineTrusted: true,
+            ),
+    ];
+    final journal = jsonEncode({
+      'schemaVersion': 2,
+      'records': work.map((row) => row.toJson()).toList(),
+      'hidden': [work.last.id],
+      'lastSync': _now.toIso8601String(),
+    });
+    final watermarks = SyncWatermarkState({
+      '1:2': CourseSyncWatermark(
+        lastSyncedAtUtc: _now,
+        workListEntries: const {},
+        cachedDetails: const {},
+      ),
+    }).encode();
+
+    Future<SharedPreferences> prepareLegacy() async {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(ownerKey, a);
+      await prefs.setString('journal_account_archive_unclaimed', oldArchive);
+      for (final field in defaults.entries) {
+        switch (field.value) {
+          case final int value:
+            await prefs.setInt(field.key, value);
+          case final bool value:
+            await prefs.setBool(field.key, value);
+        }
+      }
+      await prefs.setString(journalKey, journal);
+      await prefs.setString(courseKey, jsonEncode(courseRows));
+      await prefs.setString(watermarkKey, watermarks);
+      return prefs;
+    }
+
+    JournalControllers controller(
+      _TrackingNative native,
+      _CountingClient client, {
+      required bool background,
+    }) {
+      final result = JournalTestHarness.createControllers(
+        sessionStore: SecureSessionStore(),
+        notificationService: notifications,
+        widgetSnapshotService: core.WidgetService(),
+        manualAttachmentService: attachments,
+        chaoxingClient: client,
+        backgroundReminderGateway: native,
+        cloudSyncTransport: server,
+        clock: () => _now,
+        nativeReminderDeliveryEnabled: true,
+        manageBackgroundSchedule: !background,
+        nativeLeaseOwner: background
+            ? 'upgrade-background'
+            : 'upgrade-foreground',
+      );
+      addTearDown(result.dispose);
+      return result;
+    }
+
+    for (final backgroundFirst in [false, true]) {
+      test(
+        'same-account cold restore with background first=$backgroundFirst',
+        () async {
+          final prefs = await prepareLegacy();
+          final native = _TrackingNative();
+          final client = _CountingClient();
+          final first = controller(native, client, background: backgroundFirst);
+          final followup = controller(
+            native,
+            client,
+            background: !backgroundFirst,
+          );
+          for (final store in [first, followup]) {
+            await store.restoreSession();
+            expect(store.session.isAuthenticated, isTrue);
+            expect(store.home.assignments.length, 91);
+            expect(
+              store.syncController.hiddenAssignments.single.id,
+              work.last.id,
+            );
+            expect(store.home.courses.length, 18);
+            expect(store.sessionController.journalRestoreFailed, isFalse);
+            expect(store.accountSessionRepository.recoveryWarning, isNull);
+            expect(prefs.getString(journalKey), journal);
+            expect(prefs.getString(watermarkKey), watermarks);
+            expect(prefs.getString(slotKey), isNull);
+          }
+          expect(native.appliedPlans, isNotEmpty);
+          expect(
+            native.appliedPlans.every((plan) => plan.snapshots.isNotEmpty),
+            isTrue,
+          );
+          expect(native.appliedPlans.last.deadlineEvents, isNotEmpty);
+          expect(client.fetchCalls, 0);
+          expect(
+            jsonDecode(
+              prefs.getString(stateKey)!,
+            )['activeScopeProvenanceOwner'],
+            a,
+          );
+        },
+      );
+    }
+
+    test(
+      'unproven copies survive repeated cold restores and ordinary refresh',
+      () async {
+        final prefs = await prepareLegacy();
+        await prefs.remove(journalKey);
+        await prefs.remove(courseKey);
+        await prefs.remove(watermarkKey);
+        final quarantined = jsonEncode({
+          'owner': a,
+          'values': {
+            journalKey: journal,
+            courseKey: jsonEncode(courseRows),
+            watermarkKey: watermarks,
+          },
+        });
+        await prefs.setString(slotKey, quarantined);
+        await prefs.setString(
+          stateKey,
+          jsonEncode({
+            'version': 1,
+            'nextGen': 1,
+            'activeScopeProvenanceOwner': a,
+            'settledOwner': a,
+            'settledGen': 1,
+            'accounts': {
+              a: {'requiresRecoveryAck': true},
+            },
+          }),
+        );
+        String? fingerprint;
+        for (final background in [true, false, true]) {
+          final client = _CountingClient();
+          final store = controller(
+            _TrackingNative(),
+            client,
+            background: background,
+          );
+          await store.restoreSession();
+          expect(prefs.getString(slotKey), quarantined);
+          expect(
+            prefs.containsKey('journal_account_unverified_history_$a'),
+            isFalse,
+          );
+          expect(
+            store.home.assignments.any((item) => item.id == work.first.id),
+            isFalse,
+          );
+          expect(store.session.hasUnverifiedCheckpointCopy, isTrue);
+          final current = store.session.cloudCheckpointRecoveryFingerprint;
+          expect(current, isNotNull);
+          fingerprint ??= current;
+          expect(current, fingerprint);
+          if (background) {
+            await store.runBackgroundAutomaticCheck(
+              BackgroundSyncTrigger.daytime,
+            );
+          } else {
+            await store.sync.syncAssignments();
+          }
+          expect(prefs.getString(slotKey), quarantined);
+          expect(
+            prefs.containsKey('journal_account_unverified_history_$a'),
+            isFalse,
+          );
+        }
+      },
+    );
+
+    test(
+      'overlapping restores reread the upgraded scope through the lease',
+      () async {
+        final prefs = await prepareLegacy();
+        final native = _WaitingUpgradeNative();
+        final client = _CountingClient();
+        final entered = Completer<void>();
+        final unblock = Completer<void>();
+        native.beforeWriteLease = () async {
+          entered.complete();
+          await unblock.future;
+        };
+        final foreground = controller(native, client, background: false);
+        final background = controller(native, client, background: true);
+        final first = foreground.restoreSession();
+        await entered.future;
+        final second = background.restoreSession();
+        try {
+          await native.contended.future;
+        } finally {
+          unblock.complete();
+        }
+        await Future.wait([first, second]);
+
+        expect(foreground.home.assignments.length, 91);
+        expect(background.home.assignments.length, 91);
+        expect(
+          foreground.syncController.hiddenAssignments.single.id,
+          work.last.id,
+        );
+        expect(
+          background.syncController.hiddenAssignments.single.id,
+          work.last.id,
+        );
+        expect(prefs.getString(journalKey), journal);
+        expect(prefs.getString(watermarkKey), watermarks);
+        expect(prefs.getString(slotKey), isNull);
+        expect(client.fetchCalls, 0);
+      },
+    );
+  });
+
+  test(
+    'Settled archive settings reconcile after a failed first write',
+    () async {
+      final settings = SettingsServer();
+      final original = await openStore(settings: settings);
+      final repo =
+          original.accountSessionRepository as LocalAssignmentRepository;
+      final hidden = core.sample('upgrade-shared-hidden');
+      final edited = core.sample('upgrade-new-hidden');
+      final newCloudPin = AssignmentPersonalStateCoordinator.pinKeyOf(hidden);
+      await repo.mergeAndSave([hidden, edited]);
+      await original.syncController.reloadJournal();
+      await original.cloudSync.enableCloudSyncWithNewKey();
+      expect(
+        (await original.cloudSync.syncManualEntriesNow()).status,
+        CloudSyncStatus.synced,
+      );
+      final code = (await original.cloudSync.exportCloudSyncRecoveryCode())!;
+      await settings.seedPins(
+        await _keys(code),
+        PinnedAssignments(keys: [newCloudPin]),
+        version: 1,
+      );
+      expect(
+        await original.home.setAssignmentsHidden([hidden.id], true),
+        isTrue,
+      );
+
+      final prefs = await SharedPreferences.getInstance();
+      const journalKey = StorageKeyRegistry.chaoxingJournalV2;
+      const stateKey = 'journal_account_switch_recovery_state_v1';
+      final oldJournal = prefs.getString(journalKey)!;
+      final archiveKey = '$archivePrefix$a';
+      final slotKey = '$unverifiedPrefix$a';
+      await repo.activateAccount('B', previousAccount: 'A');
+      final archive = prefs.getString(archiveKey)!;
+      final values = jsonDecode(archive)['values'];
+      expect(values[journalKey], oldJournal);
+      expect(prefs.containsKey(journalKey), isFalse);
+      expect(prefs.containsKey(_checkpoint), isFalse);
+      final slot = jsonEncode({'owner': a, 'values': values});
+      await prefs.setString(slotKey, slot);
+      await prefs.setString(ownerKey, a);
+      await prefs.setString(
+        stateKey,
+        jsonEncode({
+          'version': 1,
+          'nextGen': 1,
+          'activeScopeProvenanceOwner': a,
+          'pendingOwner': null,
+          'pendingGen': null,
+          'settledOwner': a,
+          'settledGen': 1,
+          'settledLegacyMarkerOwner': null,
+          'rawBackupPendingOwners': const <String>[],
+          'accounts': {
+            a: {'requiresRecoveryAck': true},
+          },
+        }),
+      );
+
+      final failingRepo = _FailAfterStageIRepo()..throwOnCommit = true;
+      final recovered = await openStore(
+        settings: settings,
+        repository: failingRepo,
+      );
+      expect(prefs.getString(journalKey), oldJournal);
+      expect(prefs.getString(slotKey), slot);
+      expect(recovered.session.hasUnverifiedCheckpointCopy, isTrue);
+      expect(
+        await recovered.home.setAssignmentsHidden([edited.id], true),
+        isTrue,
+      );
+      expect(
+        await recovered.session.clearCloudCheckpointRecoveryBackup(
+          recovered.session.accountEpoch,
+          recovered.session.cloudCheckpointRecoveryFingerprint!,
+        ),
+        isTrue,
+      );
+      await recovered.cloudSync.syncManualEntriesNow();
+      expect(failingRepo.commitAttempts, 1);
+      expect(
+        recovered.syncController.hiddenAssignments.map((record) => record.id),
+        unorderedEquals([hidden.id, edited.id]),
+      );
+      final cold = await openStore(settings: settings);
+      expect(
+        cold.syncController.hiddenAssignments.map((record) => record.id),
+        unorderedEquals([hidden.id, edited.id]),
+      );
+      expect(
+        (await cold.cloudSync.syncManualEntriesNow()).status,
+        CloudSyncStatus.synced,
+      );
+      expect(cold.home.pinnedAssignments.keys, contains(newCloudPin));
+      expect(cold.syncController.hiddenAssignments.map((record) => record.id), [
+        edited.id,
+      ]);
+      expect(prefs.getString(slotKey), slot);
+      expect(prefs.getString(archiveKey), archive);
+    },
+  );
 
   for (final editAfterReturn in [false, true]) {
     test(
@@ -6436,6 +6783,7 @@ class _TrackingNative extends _SwitchingNative {
   int reconcileDaytimeCalls = 0;
   int applyPlanCalls = 0;
   int syncLeaseCalls = 0;
+  final appliedPlans = <AssignmentReminderPlan>[];
 
   @override
   Future<void> releaseSyncLease({
@@ -6477,6 +6825,7 @@ class _TrackingNative extends _SwitchingNative {
     required int expectedMutationVersion,
   }) async {
     applyPlanCalls++;
+    appliedPlans.add(plan);
     return const ReminderPlanApplyResult(
       scheduledDeadlineCount: 0,
       pendingNewCount: 0,
@@ -6545,6 +6894,29 @@ class _TrackingNative extends _SwitchingNative {
     migrationPending: false,
     lastFailure: null,
   );
+}
+
+class _WaitingUpgradeNative extends _TrackingNative {
+  final contended = Completer<void>();
+  Completer<void>? _released;
+
+  @override
+  Future<bool> acquireWriteLease(String owner) async {
+    while (_released != null) {
+      if (!contended.isCompleted) contended.complete();
+      await _released!.future;
+    }
+    _released = Completer<void>();
+    return super.acquireWriteLease(owner);
+  }
+
+  @override
+  Future<void> releaseWriteLease(String owner) async {
+    await super.releaseWriteLease(owner);
+    final release = _released!;
+    _released = null;
+    release.complete();
+  }
 }
 
 class _TrackingWidgetService extends core.WidgetService {

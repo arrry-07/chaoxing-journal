@@ -1,12 +1,76 @@
 import 'dart:convert';
 
 import 'package:crypto/crypto.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:journal_core/journal_core.dart';
 import 'package:journal_data/journal_data.dart';
 import 'package:journal_data/testing.dart';
+import 'package:study_assistant_mobile/src/local/account_switch_recovery_machine.dart';
 
 import '../support/shared_prefs_contract_harness.dart';
+
+class _StepCPreferenceDriver implements ScopedPrefDriver {
+  _StepCPreferenceDriver(Map<String, Object> initial) : values = {...initial};
+
+  final Map<String, Object> values;
+
+  @override
+  Object? readRaw(String key) => values[key];
+
+  @override
+  String? readString(String key) => values[key] as String?;
+
+  @override
+  bool hasKey(String key) => values.containsKey(key);
+
+  @override
+  Set<String> allKeys() => values.keys.toSet();
+
+  @override
+  Future<bool> putString(String key, String value) async {
+    values[key] = value;
+    return true;
+  }
+
+  @override
+  Future<bool> deleteKey(String key) async {
+    values.remove(key);
+    return true;
+  }
+
+  @override
+  Future<void> writeVerified(String key, String value, String message) async {
+    await putString(key, value);
+  }
+
+  @override
+  Future<void> removeVerified(String key) async {
+    await deleteKey(key);
+  }
+
+  @override
+  Future<void> restoreScope(Map<String, dynamic> snapshot) async {
+    final scope = snapshot['values'] as Map<String, dynamic>;
+    for (final key in StorageKeyRegistry.scopedKeys) {
+      values.remove(key);
+      final value = scope[key];
+      if (value != null) values[key] = value as Object;
+    }
+    values['journal_account_owner'] = snapshot['owner'] as String;
+  }
+
+  @override
+  Future<void> backupDamagedSwitchRaw(Object pending) async {
+    throw StateError('Unexpected damaged checkpoint');
+  }
+
+  @override
+  void refreshCheckpointRecovery({bool includePending = false}) {}
+
+  @override
+  void clearVerifiedCache() {}
+}
 
 /// Legacy SharedPreferences physical-format contract suite (P2.3 Layer 2) and
 /// existing baseline issue-b probe test (ruling P2-7).
@@ -419,6 +483,547 @@ void main() {
         );
         expect(fixture.repository.syncCheckpointNeedsRecovery, isFalse);
       });
+    }
+  });
+
+  const recoveryStateKey = 'journal_account_switch_recovery_state_v1';
+  final settledOwner = AccountIdentity.hash('A');
+  final settledArchiveKey = 'journal_account_archive_$settledOwner';
+  final settledSlotKey = 'journal_account_unverified_active_$settledOwner';
+  final settledHistoryKey = 'journal_account_unverified_history_$settledOwner';
+
+  String settledState({Map<String, Object> reconciliation = const {}}) =>
+      jsonEncode(<String, Object?>{
+        'version': 1,
+        'nextGen': 1,
+        'activeScopeProvenanceOwner': settledOwner,
+        'pendingOwner': null,
+        'pendingGen': null,
+        'settledOwner': settledOwner,
+        'settledGen': 1,
+        'settledLegacyMarkerOwner': null,
+        'rawBackupPendingOwners': const <String>[],
+        'accounts': {
+          settledOwner: {'requiresRecoveryAck': true, ...reconciliation},
+        },
+      });
+
+  Future<String> archiveBySwitchingOutOfA(Map<String, Object> scope) async {
+    final original = await LegacyPrefsContractFixture.create({
+      'journal_account_owner': settledOwner,
+      recoveryStateKey: cleanStateJson(settledOwner),
+      ...scope,
+    });
+    try {
+      await original.repository.activateAccount('B', previousAccount: 'A');
+      final raw = (await original.readRawString(settledArchiveKey))!;
+      final decoded = jsonDecode(raw);
+      expect(decoded['owner'], settledOwner);
+      expect(decoded['trustedProvenance'], 1);
+      expect(decoded['values'], Map.of(scope)..remove('sync_watermarks_v1'));
+      return raw;
+    } finally {
+      await original.dispose();
+    }
+  }
+
+  Map<String, Object> emptySettledScope(String archive, String slot) => {
+    'journal_account_owner': settledOwner,
+    'journal_account_archive_unclaimed': legacyDefaultUnclaimed,
+    recoveryStateKey: settledState(),
+    settledArchiveKey: archive,
+    settledSlotKey: slot,
+  };
+
+  String rawDigest(String raw) => sha256.convert(utf8.encode(raw)).toString();
+
+  test(
+    'Settled archive evidence rejects reconciliation present on entry',
+    () async {
+      final scope = legacyUpgradeScope();
+      final archive = await archiveBySwitchingOutOfA(scope);
+      final slot = archiveJson(settledOwner, scope, trusted: false);
+      final fixture = await LegacyPrefsContractFixture.create({
+        ...emptySettledScope(archive, slot),
+        recoveryStateKey: settledState(
+          reconciliation: {
+            'awaitingSettingsReconcileGen': 1,
+            'rollbackBaseline': const SettingsRollbackBaseline().toJson(),
+            'pendingPinReconcileIntent': PendingPinReconcileIntent(
+              gen: 1,
+              stagedGen: 1,
+              stagedPreCommitDigest: sha256
+                  .convert(utf8.encode('["before",null,null]'))
+                  .toString(),
+              stagedCommitDigest: sha256
+                  .convert(utf8.encode('[null,null,null]'))
+                  .toString(),
+            ).toJson(),
+          },
+        ),
+      });
+      addTearDown(fixture.dispose);
+      await fixture.repository.activateAccount('A', previousAccount: 'A');
+
+      expect(await fixture.readRawString('chaoxing_journal_v2'), isNull);
+      final state = jsonDecode(
+        (await fixture.readRawString(recoveryStateKey))!,
+      );
+      expect(state['accounts'][settledOwner], {'requiresRecoveryAck': true});
+      expect(state['nextGen'], 1);
+      expect(await fixture.containsRaw('journal_account_switch'), isFalse);
+      expect(await fixture.readRawString(settledSlotKey), slot);
+      expect(await fixture.readRawString(settledArchiveKey), archive);
+    },
+  );
+
+  test(
+    'Settled archive evidence rejects reconciliation added during Step C',
+    () async {
+      final scope = legacyUpgradeScope();
+      final archive = await archiveBySwitchingOutOfA(scope);
+      final slot = archiveJson(settledOwner, scope, trusted: false);
+      final driver = _StepCPreferenceDriver(emptySettledScope(archive, slot));
+      final duringStepC = settledState(
+        reconciliation: {
+          'awaitingSettingsReconcileGen': 1,
+          'rollbackBaseline': const SettingsRollbackBaseline().toJson(),
+        },
+      );
+      await AccountSwitchRecoveryMachine.activateAccount(
+        driver,
+        'A',
+        previousAccount: 'A',
+        recoverSameAccountSyncCheckpoint: () async {
+          expect(driver.readRaw(recoveryStateKey), settledState());
+          driver.values[recoveryStateKey] = duringStepC;
+        },
+      );
+
+      expect(driver.readRaw('chaoxing_journal_v2'), isNull);
+      expect(driver.readRaw(recoveryStateKey), duringStepC);
+      expect(driver.hasKey('journal_account_switch'), isFalse);
+      expect(driver.readRaw(settledSlotKey), slot);
+      expect(driver.readRaw(settledArchiveKey), archive);
+    },
+  );
+
+  group('Settled archive evidence', () {
+    for (final fromHistory in [false, true]) {
+      final slotLabel = fromHistory ? 'historical' : 'primary';
+      test(
+        'restores trusted coursework with a $slotLabel matching slot',
+        () async {
+          final original = legacyUpgradeScope();
+          final journal = original['chaoxing_journal_v2']! as String;
+          final archive = await archiveBySwitchingOutOfA(original);
+          final matching = archiveJson(settledOwner, original, trusted: false);
+          final other = archiveJson(settledOwner, {
+            ...original,
+            'chaoxing_journal_v2': journal.replaceFirst('作业-retained', '另一份记录'),
+          }, trusted: false);
+          final slot = fromHistory ? other : matching;
+          final history = jsonEncode([if (fromHistory) matching else other]);
+          final fixture = await LegacyPrefsContractFixture.create({
+            ...emptySettledScope(archive, slot),
+            settledHistoryKey: history,
+            'background_check_enabled_v1': true,
+          });
+          addTearDown(fixture.dispose);
+          expect(await fixture.containsRaw('chaoxing_journal_v2'), isFalse);
+
+          await fixture.repository.activateAccount('A', previousAccount: 'A');
+
+          Future<void> expectRestored() async {
+            expect(
+              (await fixture.repository.loadJournal()).map(
+                (record) => record.id,
+              ),
+              ['retained'],
+            );
+            expect(
+              rawDigest((await fixture.readRawString('chaoxing_journal_v2'))!),
+              rawDigest(journal),
+            );
+            expect(
+              rawDigest((await fixture.readRawString(settledSlotKey))!),
+              rawDigest(slot),
+            );
+            expect(
+              rawDigest((await fixture.readRawString(settledHistoryKey))!),
+              rawDigest(history),
+            );
+            expect(await fixture.readRawString(settledArchiveKey), archive);
+            expect(await fixture.readRawString('sync_watermarks_v1'), isNull);
+            expect(
+              await fixture.containsRaw('journal_account_switch'),
+              isFalse,
+            );
+            for (final entry in original.entries) {
+              if (entry.key != 'sync_watermarks_v1') {
+                expect(
+                  await fixture.readRaw(entry.key),
+                  entry.value,
+                  reason: entry.key,
+                );
+              }
+            }
+            expect(fixture.repository.syncCheckpointNeedsRecovery, isTrue);
+          }
+
+          await expectRestored();
+          final settled = (await fixture.readRawString(recoveryStateKey))!;
+          expect(
+            jsonDecode(
+              settled,
+            )['accounts'][settledOwner]['requiresRecoveryAck'],
+            isTrue,
+          );
+          expect(
+            jsonDecode(settled)['accounts'][settledOwner]['sanitizedGen'],
+            2,
+          );
+          await fixture.reopenRepository();
+          await fixture.repository.activateAccount('A', previousAccount: 'A');
+          await expectRestored();
+          expect(await fixture.readRawString(recoveryStateKey), settled);
+        },
+      );
+    }
+
+    test(
+      'keeps both indistinguishable old images when independent evidence is absent',
+      () async {
+        // Frozen from the identical durable results on c8c09659, once with a
+        // missing active provenance and once with a foreign active provenance.
+        final original = legacyUpgradeScope();
+        final primary = archiveJson(settledOwner, original, trusted: false);
+        final history = jsonEncode([
+          archiveJson(settledOwner, {
+            'notebook_v1': notebookWith('older').encode(),
+          }, trusted: false),
+        ]);
+        final frozen = {
+          'journal_account_owner': settledOwner,
+          'journal_account_archive_unclaimed': legacyDefaultUnclaimed,
+          recoveryStateKey: settledState(),
+          settledSlotKey: primary,
+          settledHistoryKey: history,
+        };
+        for (final source in ['missing', 'foreign']) {
+          final fixture = await LegacyPrefsContractFixture.create(frozen);
+          try {
+            final image = await fixture.store.snapshotAllPrefixed();
+            for (var boot = 0; boot < 2; boot++) {
+              await fixture.repository.activateAccount(
+                'A',
+                previousAccount: 'A',
+              );
+              expect(
+                await fixture.repository.loadJournal(),
+                isEmpty,
+                reason: source,
+              );
+              expect(
+                await fixture.store.snapshotAllPrefixed(),
+                image,
+                reason: source,
+              );
+              expect(fixture.repository.syncCheckpointNeedsRecovery, isTrue);
+              await fixture.reopenRepository();
+            }
+          } finally {
+            await fixture.dispose();
+          }
+        }
+      },
+    );
+  });
+
+  test(
+    'Settled archive evidence rejects malformed or ambiguous snapshots',
+    () async {
+      final scope = legacyUpgradeScope();
+      final journal = scope['chaoxing_journal_v2']! as String;
+      final archive = await archiveBySwitchingOutOfA(scope);
+      final foreignOwner = AccountIdentity.hash('B');
+      String slotWith(Map<String, Object> values) =>
+          archiveJson(settledOwner, values, trusted: false);
+      final slot = slotWith(scope);
+      final withoutWatermark = slotWith(
+        Map.of(scope)..remove('sync_watermarks_v1'),
+      );
+      final badInputs = <String, Map<String, Object>>{
+        'not the same coursework': {
+          settledSlotKey: slotWith({
+            ...scope,
+            'chaoxing_journal_v2': journal.replaceFirst('作业-retained', '另一份课业'),
+          }),
+        },
+        'unknown coursework version': {
+          settledSlotKey: slotWith({
+            ...scope,
+            'chaoxing_journal_v2': journal.replaceFirst(
+              '"schemaVersion":2',
+              '"schemaVersion":3',
+            ),
+          }),
+        },
+        'missing business value': {
+          settledSlotKey: slotWith(Map.of(scope)..remove('course_refs')),
+        },
+        'unexpected business value': {
+          settledSlotKey: slotWith({...scope, 'synthetic_unknown': true}),
+        },
+        'wrong registered type': {
+          settledSlotKey: slotWith({
+            ...scope,
+            'auto_sync_interval_minutes': 60.0,
+          }),
+        },
+        'foreign slot owner': {
+          settledSlotKey: archiveJson(foreignOwner, scope, trusted: false),
+        },
+        'duplicate envelope field': {
+          settledSlotKey: slot.replaceFirst('{', '{"owner":"$settledOwner",'),
+        },
+        'extra envelope field': {
+          settledSlotKey: slot.replaceFirst('{', '{"extra":1,'),
+        },
+        'damaged history': {settledHistoryKey: '['},
+        'duplicate string': {
+          settledHistoryKey: jsonEncode([slot]),
+        },
+        'two matches with different watermarks': {
+          settledHistoryKey: jsonEncode([withoutWatermark]),
+        },
+        'oversize slot': {
+          settledHistoryKey: jsonEncode([
+            slotWith({...scope, 'notebook_v1': 'x' * (4 * 1024 * 1024)}),
+          ]),
+        },
+        'full slots': {
+          settledHistoryKey: jsonEncode([
+            for (var number = 0; number < 3; number++)
+              slotWith({...scope, 'auto_sync_interval_minutes': number}),
+          ]),
+        },
+        'overflow slots': {
+          settledHistoryKey: jsonEncode([
+            for (var number = 0; number < 4; number++)
+              slotWith({...scope, 'auto_sync_interval_minutes': number}),
+          ]),
+        },
+        'retained archive': {
+          'journal_account_archive_retained_$settledOwner': archive,
+        },
+        'foreign archive': {'journal_account_archive_$foreignOwner': ''},
+      };
+      for (final variant in badInputs.entries) {
+        final fixture = await LegacyPrefsContractFixture.create({
+          ...emptySettledScope(archive, slot),
+          ...variant.value,
+        });
+        try {
+          final image = await fixture.store.snapshotAllPrefixed();
+          await fixture.repository.activateAccount('A', previousAccount: 'A');
+          expect(
+            await fixture.repository.loadJournal(),
+            isEmpty,
+            reason: variant.key,
+          );
+          expect(
+            await fixture.store.snapshotAllPrefixed(),
+            image,
+            reason: variant.key,
+          );
+        } finally {
+          await fixture.dispose();
+        }
+      }
+    },
+  );
+
+  test(
+    'Settled archive evidence keeps 72 refreshed records and new edits',
+    () async {
+      final old = legacyUpgradeScope();
+      final archive = await archiveBySwitchingOutOfA(old);
+      final oldSlot = archiveJson(settledOwner, old, trusted: false);
+      final newJournal = jsonEncode({
+        'schemaVersion': 2,
+        'records': [
+          for (var i = 1; i <= 72; i++) sampleAssignment(id: 'new-$i').toJson(),
+        ],
+        'hidden': ['new-1'],
+        'lastSync': '2026-12-07T11:00:00Z',
+      });
+      for (final independentlySupported in [true, false]) {
+        final scope = emptySettledScope(archive, oldSlot);
+        if (!independentlySupported) scope.remove(settledArchiveKey);
+        final fixture = await LegacyPrefsContractFixture.create({
+          ...scope,
+          'chaoxing_journal_v2': newJournal,
+          'pinned_assignment_ids_v1': <String>[],
+          'local_coursework_state_v1': LocalCourseworkState()
+              .withLocallyCompleted('new-2', const <String>[], true)
+              .encode(),
+        });
+        try {
+          final image = await fixture.store.snapshotAllPrefixed();
+          await fixture.repository.activateAccount('A', previousAccount: 'A');
+          expect(
+            rawDigest((await fixture.readRawString('chaoxing_journal_v2'))!),
+            rawDigest(newJournal),
+          );
+          expect(
+            rawDigest((await fixture.readRawString(settledSlotKey))!),
+            rawDigest(oldSlot),
+          );
+          expect((await fixture.repository.loadJournal()).length, 71);
+          expect(
+            (await fixture.repository.loadHiddenAssignments()).single.id,
+            'new-1',
+          );
+          expect(await fixture.store.snapshotAllPrefixed(), image);
+        } finally {
+          await fixture.dispose();
+        }
+      }
+    },
+  );
+
+  test(
+    'Settled archive evidence preserves physical edits in an empty journal',
+    () async {
+      final original = legacyUpgradeScope();
+      final archive = await archiveBySwitchingOutOfA(original);
+      final slot = archiveJson(settledOwner, original, trusted: false);
+      final existing = <String, Object>{
+        'chaoxing_journal_v2':
+            '{"schemaVersion":2,"records":[],"hidden":[],"lastSync":null}',
+        'local_assignments': '[]',
+        'pinned_assignment_ids_v1': <String>[],
+        'notebook_v1': notebookWith('new').encode(),
+        'local_last_sync_at': '2026-12-07T11:00:00Z',
+        'sync_watermarks_v1': original['sync_watermarks_v1']!,
+        'course_refs': '[]',
+        'chaoxing_journal_v2_recovery_backup': '',
+        'auto_sync_interval_minutes': 240,
+      };
+      for (final field in existing.entries) {
+        final fixture = await LegacyPrefsContractFixture.create({
+          ...emptySettledScope(archive, slot),
+          field.key: field.value,
+        });
+        try {
+          final image = await fixture.store.snapshotAllPrefixed();
+          await fixture.repository.activateAccount('A', previousAccount: 'A');
+          expect(
+            await fixture.store.snapshotAllPrefixed(),
+            image,
+            reason: field.key,
+          );
+        } finally {
+          await fixture.dispose();
+        }
+      }
+    },
+  );
+
+  group('Settled archive interruption', () {
+    const switchKey = 'journal_account_switch';
+    final writes = [
+      ('reserve generation', recoveryStateKey, 'set', 1),
+      ('W5 checkpoint', switchKey, 'set', 1),
+      (
+        'W6 coursework first key',
+        StorageKeyRegistry.chaoxingJournalV2,
+        'set',
+        1,
+      ),
+      ('W6 courses', 'course_refs', 'set', 1),
+      ('W6 owner', 'journal_account_owner', 'set', 1),
+      ('W7 settlement', recoveryStateKey, 'set', 2),
+      ('W8 checkpoint removal', switchKey, 'remove', 1),
+    ];
+    for (final (label, key, op, occurrence) in writes) {
+      for (final afterCommit in [false, true]) {
+        final side = afterCommit ? 'after' : 'before';
+        test('$side $label', () async {
+          final original = legacyUpgradeScope();
+          final archive = await archiveBySwitchingOutOfA(original);
+          final slot = archiveJson(settledOwner, original, trusted: false);
+          final fixture = await LegacyPrefsContractFixture.create(
+            emptySettledScope(archive, slot),
+          );
+          addTearDown(fixture.dispose);
+          fixture.store.armPhysicalInterrupt(
+            unprefixedKey: key,
+            op: op,
+            occurrence: occurrence,
+            afterCommit: afterCommit,
+          );
+          try {
+            await fixture.repository.activateAccount('A', previousAccount: 'A');
+          } on LocalStorageWriteException {
+            // A verified write may propagate the injected interruption.
+          } on PlatformException {
+            // W6 performs scoped preference writes under the durable W5 fence.
+          }
+          final image = fixture.store.takeCapturedPhysicalInterruptImage();
+          expect(image, isNotNull, reason: '$side $label must interrupt');
+          await fixture.reopenFromImage(image!);
+          expect(await fixture.readRawString(settledSlotKey), slot);
+          expect(await fixture.readRawString(settledArchiveKey), archive);
+          expect(
+            await fixture.containsRaw('journal_account_switch_recovery_backup'),
+            isFalse,
+          );
+          final state = jsonDecode(
+            (await fixture.readRawString(recoveryStateKey))!,
+          );
+          final ack = state['accounts'][settledOwner];
+          expect(ack['requiresRecoveryAck'], isTrue);
+          final checkpoint = await fixture.readRawString(switchKey);
+          if (checkpoint != null) {
+            await expectLater(
+              fixture.repository.loadJournal(),
+              throwsStateError,
+            );
+          } else if (label == 'W8 checkpoint removal' && afterCommit) {
+            expect(
+              (await fixture.repository.loadJournal()).single.id,
+              'retained',
+            );
+          } else {
+            expect(await fixture.repository.loadJournal(), isEmpty);
+            expect(await fixture.containsRaw('chaoxing_journal_v2'), isFalse);
+          }
+
+          await fixture.repository.activateAccount('A', previousAccount: 'A');
+          final restored = await fixture.readRawString('chaoxing_journal_v2');
+          expect(restored, original['chaoxing_journal_v2']);
+          expect(await fixture.readRawString(settledSlotKey), slot);
+          expect(await fixture.readRawString(settledArchiveKey), archive);
+          expect(await fixture.containsRaw(switchKey), isFalse);
+          expect(await fixture.containsRaw('sync_watermarks_v1'), isFalse);
+          expect(fixture.repository.syncCheckpointNeedsRecovery, isTrue);
+          final completed = (await fixture.readRawString(recoveryStateKey))!;
+          final completedEntry = jsonDecode(
+            completed,
+          )['accounts'][settledOwner];
+          expect(completedEntry['requiresRecoveryAck'], isTrue);
+          final expectedGen = checkpoint != null || ack['sanitizedGen'] != null
+              ? state['nextGen']
+              : (state['nextGen'] as int) + 1;
+          expect(completedEntry['sanitizedGen'], expectedGen);
+          await fixture.reopenRepository();
+          await fixture.repository.activateAccount('A', previousAccount: 'A');
+          expect(await fixture.readRawString(recoveryStateKey), completed);
+          expect(await fixture.readRawString('chaoxing_journal_v2'), restored);
+        });
+      }
     }
   });
 

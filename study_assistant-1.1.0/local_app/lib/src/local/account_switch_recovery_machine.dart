@@ -116,7 +116,9 @@ abstract final class AccountSwitchRecoveryMachine {
   }
 
   static bool _hasPhysicalRecoveryMarker(ScopedPrefDriver d) =>
-      d.hasKey(_recoveryStateKey) ||
+      d.hasKey(_recoveryStateKey) || _hasPhysicalSwitchMarker(d);
+
+  static bool _hasPhysicalSwitchMarker(ScopedPrefDriver d) =>
       d.hasKey(_switchKey) ||
       d.hasKey(_switchRecoveryKey) ||
       d.hasKey(_switchRecoveryHistoryKey) ||
@@ -143,6 +145,82 @@ abstract final class AccountSwitchRecoveryMachine {
           d.readRaw(StorageKeyRegistry.cloudSyncMetaV1),
           d.readRaw(StorageKeyRegistry.cloudSyncSettingsMetaV1),
         );
+  }
+
+  static bool _canConsiderSettledArchive(
+    ScopedPrefDriver d,
+    AccountSwitchRecoveryState state,
+    String target,
+    String? previous,
+  ) {
+    final entry = state.accounts[target];
+    final settledGen = state.settledGen;
+    return previous == target &&
+        d.readRaw(_ownerKey) == target &&
+        state.activeScopeProvenanceOwner == target &&
+        state.settledOwner == target &&
+        settledGen != null &&
+        settledGen <= state.nextGen &&
+        state.pendingOwner == null &&
+        state.pendingGen == null &&
+        state.quarantinedGen == null &&
+        state.pendingPurgeArchiveOwner == null &&
+        state.blockedSlotOwner == null &&
+        state.settledLegacyMarkerOwner == null &&
+        state.rawBackupPendingOwners.isEmpty &&
+        state.accounts.length == 1 &&
+        entry != null &&
+        entry.requiresRecoveryAck &&
+        entry.pendingSanitizeGen == null &&
+        entry.sanitizedGen == null &&
+        entry.awaitingSettingsReconcileGen == null &&
+        entry.rollbackBaseline == null &&
+        entry.pendingPinReconcileIntent == null &&
+        !_hasPhysicalSwitchMarker(d) &&
+        d.readRaw(_recoveryStateKey) == state.encode();
+  }
+
+  static bool _provenSettledArchiveForEmptyScope(
+    ScopedPrefDriver d,
+    String target,
+    Object archiveRaw,
+    Map<String, dynamic> archive,
+  ) {
+    for (final key in _scopedKeys) {
+      if (d.hasKey(key) &&
+          !AccountSwitchRecoveryCodec.isUnchangedLegacyReminder(
+            key,
+            d.readRaw(key),
+            archive,
+          )) {
+        return false;
+      }
+    }
+    const defaultArchive = '$_archivePrefix$_unclaimed';
+    final archiveKey = '$_archivePrefix$target';
+    final primaryKey = '$_unverifiedActivePrefix$target';
+    final historyKey = '$_unverifiedHistoryPrefix$target';
+    for (final key in d.allKeys()) {
+      if (key.startsWith(_archivePrefix) && key != archiveKey) {
+        if (key != defaultArchive ||
+            !AccountSwitchRecoveryCodec.isLegacyDefaultUnclaimedArchive(
+              d.readRaw(key),
+            )) {
+          return false;
+        }
+      }
+      if ((key.startsWith(_unverifiedActivePrefix) && key != primaryKey) ||
+          (key.startsWith(_unverifiedHistoryPrefix) && key != historyKey)) {
+        return false;
+      }
+    }
+    return AccountSwitchRecoveryCodec.matchesTrustedQuarantinedScope(
+      owner: target,
+      rawArchive: archiveRaw,
+      archive: archive,
+      rawPrimary: d.readRaw(primaryKey),
+      rawHistory: d.readRaw(historyKey),
+    );
   }
 
   static bool _hasDoubtfulActiveData(ScopedPrefDriver d) {
@@ -579,6 +657,41 @@ abstract final class AccountSwitchRecoveryMachine {
     d.refreshCheckpointRecovery();
   }
 
+  static Future<void> _restoreTrustedEmptyScope(
+    ScopedPrefDriver d,
+    AccountSwitchRecoveryState state,
+    String target,
+    Map<String, dynamic> values,
+  ) async {
+    final gen = state.nextGen + 1;
+    final baseline = AccountSwitchRecoveryCodec.extractRollbackBaseline(values);
+    final sanitized = AccountSwitchRecoveryCodec.sanitizeRolledBackScopeOnce(
+      values,
+      ownerHash: target,
+    );
+    await d.writeVerified(
+      _recoveryStateKey,
+      state.copyWith(nextGen: gen).encode(),
+      '恢复代次保存失败',
+    );
+    final forwardJson = AccountSwitchRecoveryCodec.buildQuarantineCheckpoint(
+      gen: gen,
+      targetOwner: target,
+      sourceOwner: target,
+      rollbackTargets: <String>[target],
+      sanitizedTarget: true,
+      targetRollbackBaseline: baseline,
+      purgeUnprovenArchiveOwners: const <String>[],
+      cleanSanitizeSwitch: true,
+      values: sanitized,
+    );
+    await d.writeVerified(_switchKey, forwardJson, '前向恢复检查点保存失败');
+    await _completeForwardQuarantine(
+      d,
+      jsonDecode(forwardJson) as Map<String, dynamic>,
+    );
+  }
+
   static Future<void> activateAccount(
     ScopedPrefDriver d,
     String account, {
@@ -605,6 +718,15 @@ abstract final class AccountSwitchRecoveryMachine {
       d.refreshCheckpointRecovery(includePending: true);
       throw const LocalStorageWriteException('恢复状态记录已损坏，已冻结当前活跃域以保护原数据');
     }
+
+    // Step C may settle a pending settings commit; keep the entry eligibility
+    // so the same activation cannot then start an unrelated archive restore.
+    final enteredWithSettledScope = _canConsiderSettledArchive(
+      d,
+      decodedState.state,
+      target,
+      normalizedPrev,
+    );
 
     // Step B: Resume S3_FORWARD_RESTORING if W5 quarantineRestore is on disk.
     final initialPending = d.readRaw(_switchKey);
@@ -813,6 +935,24 @@ abstract final class AccountSwitchRecoveryMachine {
     // --- CLEAN NORMAL PATH ---
     if (!doubtfulActive && !targetArchiveUntrusted && !sourceNeedsProtection) {
       if (current == target) {
+        if (enteredWithSettledScope &&
+            _canConsiderSettledArchive(d, state, target, normalizedPrev) &&
+            rawTargetArchive != null &&
+            trustedTargetValues != null &&
+            _provenSettledArchiveForEmptyScope(
+              d,
+              target,
+              rawTargetArchive,
+              trustedTargetValues,
+            )) {
+          await _restoreTrustedEmptyScope(
+            d,
+            state,
+            target,
+            trustedTargetValues,
+          );
+          return;
+        }
         if (state.activeScopeProvenanceOwner != target ||
             state.blockedSlotOwner != null) {
           state = state.copyWith(
@@ -984,32 +1124,7 @@ abstract final class AccountSwitchRecoveryMachine {
         !hasDoubtfulData &&
         !targetArchiveUntrusted &&
         !sourceNeedsProtection) {
-      final gen = state.nextGen + 1;
-      final baseline = AccountSwitchRecoveryCodec.extractRollbackBaseline(
-        trustedTargetValues,
-      );
-      final sanitized = AccountSwitchRecoveryCodec.sanitizeRolledBackScopeOnce(
-        trustedTargetValues,
-        ownerHash: target,
-      );
-      state = state.copyWith(nextGen: gen);
-      await d.writeVerified(_recoveryStateKey, state.encode(), '恢复代次保存失败');
-      final forwardJson = AccountSwitchRecoveryCodec.buildQuarantineCheckpoint(
-        gen: gen,
-        targetOwner: target,
-        sourceOwner: target,
-        rollbackTargets: <String>[target],
-        sanitizedTarget: true,
-        targetRollbackBaseline: baseline,
-        purgeUnprovenArchiveOwners: const <String>[],
-        cleanSanitizeSwitch: true,
-        values: sanitized,
-      );
-      await d.writeVerified(_switchKey, forwardJson, '前向恢复检查点保存失败');
-      await _completeForwardQuarantine(
-        d,
-        jsonDecode(forwardJson) as Map<String, dynamic>,
-      );
+      await _restoreTrustedEmptyScope(d, state, target, trustedTargetValues);
       return;
     }
 
