@@ -134,7 +134,7 @@ class TestJournalScope implements JournalScopeData {
            sessionStore: sessionStore ?? FakeSecureSessionStore(),
            notificationService:
                notificationService ?? FakeNotificationService(),
-           cancelCampusDetails: cancelCampusDetails,
+           cancelCampusDetails: cancelCampusDetails ?? () async {},
            widgetSnapshotService:
                widgetSnapshotService ?? FakeWidgetSnapshotService(),
            personalFileService: personalFileService,
