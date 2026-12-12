@@ -11,6 +11,8 @@ import 'package:chaoxing_client/chaoxing_client.dart';
 import 'package:journal_core/journal_core.dart';
 import 'package:study_assistant_mobile/src/services/interaction_feedback_service.dart';
 import '../support/core_test_fakes.dart' as f;
+import '../support/chaoxing_sync_fixtures.dart'
+    show ExamFixture, accountGoRow, accountEmpty;
 
 import '../support/pigeon_test_helper.dart';
 import '../support/test_assembler.dart';
@@ -56,6 +58,108 @@ class ClassroomTargetClient extends TargetClient {
 }
 
 void main() {
+  final nowForReturn = DateTime.utc(2026, 12, 12, 4);
+  final accountTarget = ChaoxingExamParser.make(
+    id: '9999',
+    title: '统考',
+    status: 'pending',
+    now: nowForReturn,
+  );
+  for (final courseExam in ['9999', '8888']) {
+    test(
+      'R4-1 course evidence with data-examid never confirms account $courseExam',
+      () async {
+        TestStorageSeeder.empty();
+        final fixture = ExamFixture()
+          ..accountHtml = accountGoRow(
+            title: '课程考试',
+            time: '2026-12-10 08:00 至 2026-12-10 10:00',
+            examId: courseExam,
+            personal: '已交卷',
+          ).replaceFirst('class="dataTr"', 'class="dataTr" data-examid="9999"');
+        final store = JournalTestHarness.createControllers(
+          sessionStore: f.Session()..account = 'student',
+          notificationService: f.Notifications(),
+          widgetSnapshotService: f.WidgetService(),
+          chaoxingClient: _MockAuthChaoxingClient(
+            fixture.dio,
+            clock: () => nowForReturn,
+          ),
+          clock: () => nowForReturn,
+        );
+        addTearDown(store.dispose);
+        await store.restoreSession();
+        final repo =
+            store.accountSessionRepository as LocalAssignmentRepository;
+        await repo.mergeAndSave([accountTarget]);
+        await store.refreshAssignments();
+        store.sync.beginAssignmentVisit(accountTarget.id);
+        store.sync.markAssignmentVisitLeftApp();
+        await store.sync.checkReturnedAssignment();
+        expect(store.sync.consumeReturnCheckConfirmation(), isNull);
+        final saved = (await repo.loadJournal()).single;
+        expect(saved.id, accountTarget.id);
+        expect(saved.status, courseExam == '9999' ? 'unknown' : 'pending');
+        final parsed = ChaoxingExamParser.account(fixture.accountHtml)!;
+        expect(
+          parsed.rows.map((row) => row.id),
+          courseExam == '9999' ? ['cx:exam:7:11:9999'] : isEmpty,
+        );
+        final relative = fixture.accountHtml.replaceFirst(
+          'https://mooc1-api.chaoxing.com/',
+          '',
+        );
+        expect(
+          ChaoxingExamParser.account(relative)!.rows.map((row) => row.id),
+          parsed.rows.map((row) => row.id),
+        );
+      },
+    );
+  }
+
+  const accountPath = '/exam-ans/exam/test/examcode/examlist';
+  for (final location in [
+    '/exam/test?courseId=7&classId=11',
+    '$accountPath?start=12',
+    '$accountPath?start=0&start=12',
+    '$accountPath?start=0&start=',
+    '$accountPath?START=0',
+    '$accountPath?start=0&courseId=7',
+    'https://mooc1.chaoxing.com$accountPath?start=0',
+    '$accountPath?start=0&token=synthetic',
+  ]) {
+    test('R4-2 account redirect stays on same page $location', () async {
+      final paths = <Uri>[];
+      final dio = Dio()
+        ..interceptors.add(
+          InterceptorsWrapper(
+            onRequest: (request, handler) {
+              paths.add(request.uri);
+              handler.resolve(
+                Response(
+                  requestOptions: request,
+                  statusCode: paths.length == 1 ? 302 : 200,
+                  headers: Headers.fromMap({
+                    'location': [location],
+                  }),
+                  data: paths.length == 1 ? '' : accountEmpty,
+                ),
+              );
+            },
+          ),
+        );
+      final client = _MockAuthChaoxingClient(dio, clock: () => nowForReturn);
+      final request = client.fetchReturnedAccountExam(accountTarget);
+      if (location.endsWith('token=synthetic')) {
+        expect((await request)?.status, 'unknown');
+        expect(paths, hasLength(2));
+      } else {
+        await expectLater(request, throwsStateError);
+        expect(paths, hasLength(1));
+      }
+    });
+  }
+
   TestWidgetsFlutterBinding.ensureInitialized();
   setUp(() => TestStorageSeeder.empty());
   test(

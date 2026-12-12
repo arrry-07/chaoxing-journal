@@ -35,6 +35,9 @@ extension ChaoxingScopedSync on ChaoxingLocalClient {
         preferIncrementalDetails: preferIncrementalDetails,
         watermarks: watermarks,
       );
+    } on ChaoxingAuthenticationException {
+      if (generation == _sessionGeneration) options.throwIfRestricted();
+      rethrow;
     } finally {
       if (identical(_syncReadOptions[this], options)) {
         if (generation == _sessionGeneration) {
@@ -69,17 +72,38 @@ class _SyncReadOptions {
   final Set<String>? knownNoticeIds;
   Object? restriction;
   bool parallelAutomatic = false;
+  final _authFailures = <String, ChaoxingAuthenticationException>{};
 
   bool get strictParallelRead => quickManual || initialAllTerms;
 
   bool get stopOnThrottling => automatic || strictParallelRead;
 
+  bool get drainingAuth =>
+      parallelAutomatic && restriction is ChaoxingAuthenticationException;
+
   void throwIfRestricted() {
     if (restriction case final error?) throw error;
   }
 
-  void stopOnAuth(ChaoxingAuthenticationException error) {
+  void checkRequest(String kind) {
+    throwIfRestricted();
+    if (_authFailures[kind] case final error?) throw error;
+  }
+
+  void stopOnAuth(ChaoxingAuthenticationException error, String kind) {
     if (strictParallelRead) restriction ??= error;
+    if (!parallelAutomatic) return;
+    switch (kind) {
+      case '课程入口' || '课程导航' || '作业列表':
+        restriction ??= error;
+      case '课程考试' || '课程考试补充':
+        _authFailures['课程考试'] = _authFailures['课程考试补充'] = error;
+      case '个人分组任务' || '随堂练习' || 'AI实践':
+        _authFailures['个人分组任务'] = _authFailures['随堂练习'] =
+            _authFailures['AI实践'] = error;
+      case '课堂活动列表' || '作业详情':
+        _authFailures[kind] = error;
+    }
   }
 
   void stopOnRestriction(SyncIssue issue) {
@@ -87,6 +111,7 @@ class _SyncReadOptions {
             (issue.kind == SyncIssueKind.rateLimited ||
                 issue.kind == SyncIssueKind.verificationRequired)) ||
         (strictParallelRead && issue.circuitOpen)) {
+      if (drainingAuth) restriction = null;
       throw (restriction ??= SyncReadException(issue));
     }
   }
@@ -1447,7 +1472,7 @@ extension _CourseworkClient on ChaoxingLocalClient {
         final issue = _classroomIssue(e);
         issues.add(issue);
         if (blocks(issue.kind)) listBlockedBy = issue.kind;
-        if (shouldStop?.call() == true) stopClassroomWorkers = true;
+        if (shouldStop?.call() == true) markStoppedCourses();
         for (final type in [35, 42, 77]) {
           failedTypeCourseKeys[type]!.add(courseKey);
           reasons[type]!.add('activityListFailed');

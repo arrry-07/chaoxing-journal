@@ -79,6 +79,255 @@ void omitFirstExamCredential(ExamFixture f) {
 }
 
 void main() {
+  final reviewCourses = [
+    for (var id = 7; id < 12; id++)
+      ChaoxingCourseRef(courseId: '$id', clazzId: '11', courseName: '课$id'),
+  ];
+
+  test('R3-2 phone 401 blocks queue before preceding PC finishes', () async {
+    final fixture = ExamFixture()..courseCount = 5;
+    final release = Completer<void>();
+    final started = Completer<void>();
+    final phones = <String>[];
+    fixture.dio.interceptors.insert(
+      0,
+      InterceptorsWrapper(
+        onRequest: (request, handler) async {
+          if (request.uri.path == _phoneExamList) {
+            final course = request.uri.queryParameters['courseId']!;
+            phones.add(course);
+            if (phones.length == 3) started.complete();
+            if (course == '8') {
+              await started.future;
+              handler.resolve(
+                Response(requestOptions: request, statusCode: 401),
+              );
+              return;
+            }
+            await release.future;
+          }
+          handler.next(request);
+        },
+      ),
+    );
+    final client = fixture.client();
+    final pending = _automaticCurrentRefresh(
+      client,
+      activeCourses: reviewCourses,
+    );
+    await started.future.timeout(const Duration(seconds: 3));
+    await pumpEventQueue();
+    release.complete();
+    final rows = await pending;
+    expect(phones, ['7', '8', '9']);
+    expect(
+      client.issues.map((issue) => issue.kind),
+      contains(SyncIssueKind.authExpired),
+    );
+    expect(rows.any((row) => row.courseId == '7' && row.isCompleted), isTrue);
+    expect(
+      fixture.requests.any((request) => request.uri.path == _accountExamList),
+      isTrue,
+    );
+  });
+
+  test('R3-2 personal 401 stops sibling hydration after metadata', () async {
+    final fixture = ClassroomFixture()..includeQuiz = false;
+    final release = Completer<void>();
+    final started = Completer<void>();
+    fixture.dio.interceptors.insert(
+      0,
+      InterceptorsWrapper(
+        onRequest: (request, handler) async {
+          if (request.uri.path == '/v2/apis/taskStu/getActiveInfoForMe') {
+            if (request.queryParameters['courseId'] == '7') {
+              await started.future;
+              handler.resolve(
+                Response(requestOptions: request, statusCode: 401),
+              );
+              return;
+            }
+            started.complete();
+            await release.future;
+          }
+          handler.next(request);
+        },
+      ),
+    );
+    final client = ChaoxingLocalClient(dio: fixture.dio, enableExams: false);
+    final run = _automaticCurrentRefresh(
+      client,
+      activeCourses: reviewCourses.take(2).toList(),
+    );
+    await started.future.timeout(const Duration(seconds: 3));
+    await pumpEventQueue();
+    release.complete();
+    await run;
+    expect(
+      client.issues.map((issue) => issue.kind),
+      contains(SyncIssueKind.authExpired),
+    );
+    expect(fixture.paths, isNot(contains('/v2/apis/taskStu/getMyGroupInfo')));
+    expect(fixture.paths, isNot(contains('/v2/apis/task/getTaskActiveInfo')));
+  });
+
+  test('R3-3 classroom retry window marks all unclaimed courses', () async {
+    final fixture = ClassroomFixture()..totalCourses = 5;
+    var closed = false;
+    final wave = Completer<void>();
+    final release = Completer<void>();
+    var lists = 0;
+    fixture.dio.interceptors.insert(
+      0,
+      InterceptorsWrapper(
+        onRequest: (request, handler) async {
+          if (request.uri.path != _classroomList) return handler.next(request);
+          lists++;
+          if (lists == 3) wave.complete();
+          final fails = request.queryParameters['courseId'] == '7';
+          await (fails ? wave.future : release.future);
+          handler.resolve(
+            Response(
+              requestOptions: request,
+              statusCode: fails ? 503 : 200,
+              data: fails ? 'unavailable' : _emptyClassroom,
+            ),
+          );
+        },
+      ),
+    );
+    final client = ChaoxingLocalClient(
+      dio: fixture.dio,
+      enableExams: false,
+      wait: (_) async {
+        closed = true;
+        release.complete();
+      },
+    )..shouldStop = () => closed;
+    await _automaticCurrentRefresh(client, activeCourses: reviewCourses);
+    expect(lists, 3);
+    expect(client.lastFailedCourseKeys, {'7:11', '10:11', '11:11'});
+    for (final source in client.sourceResults.where(
+      (item) => item.source.startsWith('classroomActivity:'),
+    )) {
+      expect(source.succeededCourses, 2);
+      expect(source.failedCourses, 3);
+    }
+  });
+
+  test('R3-3 window preserves phone rows waiting for PC evidence', () async {
+    final fixture = ExamFixture()..courseCount = 3;
+    final pc = Completer<void>();
+    final release = Completer<void>();
+    var closed = false;
+    fixture.dio.interceptors.insert(
+      0,
+      InterceptorsWrapper(
+        onRequest: (request, handler) async {
+          if (request.uri.path == '/exam/test') {
+            if (!pc.isCompleted) pc.complete();
+            await release.future;
+          }
+          handler.next(request);
+        },
+      ),
+    );
+    final client = fixture.client()..shouldStop = () => closed;
+    final run = _automaticCurrentRefresh(
+      client,
+      activeCourses: reviewCourses.take(3).toList(),
+    );
+    await pc.future.timeout(const Duration(seconds: 3));
+    await pumpEventQueue();
+    closed = true;
+    release.complete();
+    final rows = await run;
+    expect(
+      rows
+          .where((row) => row.isExam && row.isCompleted)
+          .map((row) => row.courseId),
+      unorderedEquals(['7', '8', '9']),
+    );
+    expect(client.lastFailedCourseKeys, {'8:11', '9:11'});
+    expect(
+      fixture.requests.where((request) => request.uri.path == '/exam/test'),
+      hasLength(1),
+    );
+  });
+
+  test(
+    'R3-4 session replacement during account page leaves sources empty',
+    () async {
+      final fixture = ExamFixture();
+      final started = Completer<void>();
+      final release = Completer<void>();
+      fixture.dio.interceptors.insert(
+        0,
+        InterceptorsWrapper(
+          onRequest: (request, handler) async {
+            if (request.uri.path == _accountExamList) {
+              started.complete();
+              await release.future;
+            }
+            handler.next(request);
+          },
+        ),
+      );
+      final client = fixture.client();
+      final run = _automaticCurrentRefresh(
+        client,
+        activeCourses: [reviewCourses.first],
+      );
+      await started.future.timeout(const Duration(seconds: 3));
+      client.clearSession();
+      release.complete();
+      expect(await run, isEmpty);
+      expect(client.sourceResults, isEmpty);
+      expect(client.issues, isEmpty);
+      expect(
+        fixture.requests.any(
+          (request) => request.uri.path == _courseNoticeList,
+        ),
+        isFalse,
+      );
+    },
+  );
+
+  test(
+    'R3-4 failed account tail preserves first page skipped reason',
+    () async {
+      final fixture = ExamFixture()
+        ..accountHtml = accountGoRow(title: '历史', time: '')
+            .replaceFirst(RegExp(r'<a .*?</a>'), '无编号')
+            .replaceFirst('Math.ceil(1/12)', 'Math.ceil(13/12)');
+      fixture.dio.interceptors.insert(
+        0,
+        InterceptorsWrapper(
+          onRequest: (request, handler) {
+            if (request.uri.path == _accountExamList &&
+                request.uri.queryParameters['start'] == '12') {
+              handler.resolve(
+                Response(requestOptions: request, statusCode: 403),
+              );
+              return;
+            }
+            handler.next(request);
+          },
+        ),
+      );
+      final client = fixture.client();
+      await _automaticCurrentRefresh(
+        client,
+        activeCourses: [reviewCourses.first],
+      );
+      final source = client.sourceResults.singleWhere(
+        (item) => item.source == 'examAccount',
+      );
+      expect(source.failedCourses, 1);
+      expect(source.reasonCodes, contains('accountExamRowSkippedNoId'));
+    },
+  );
+
   for (final (status, kind) in [
     (429, SyncIssueKind.rateLimited),
     (200, SyncIssueKind.verificationRequired),

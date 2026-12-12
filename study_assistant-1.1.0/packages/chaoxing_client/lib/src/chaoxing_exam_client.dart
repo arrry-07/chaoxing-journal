@@ -174,17 +174,18 @@ extension _ExamCollection on ChaoxingLocalClient {
       if (!current()) return;
       final courseKey = '${course.courseId}:${course.clazzId}';
       final courseProbe = _courseVerificationEntry(course);
+      final observed = <Assignment>[];
       void skipCourse() {
         failed++;
         _lastExamFailedCourseKeys.add(courseKey);
         preservePriorExamCourses.add(courseKey);
+        if (windowEnded) rows.addAll(observed);
       }
 
       if (blocked || windowEnded) {
         skipCourse();
         return;
       }
-      final observed = <Assignment>[];
       var phoneListFinished = false;
       var phoneSkippedByBlock = false;
       var failureReason = 'examPhoneListFailed';
@@ -499,21 +500,23 @@ extension _ExamCollection on ChaoxingLocalClient {
     if (includeAccount) {
       final accountRows = <Assignment>[];
       accountFailed = _verificationRequiredThisSync;
-      var accountSkippedNoId = 0;
       final accountExtraReasons = <String>{};
       final observedAt = _clock();
       try {
         if (!accountFailed) {
-          accountSkippedNoId = await _readAccountExamPages(
+          await _readAccountExamPages(
             generation: generation,
             observedAt: observedAt,
             rows: accountRows,
             readSlot: (action) => inReadSlot(ExamReadSource.account, action),
             beforePage: checkWindow,
             onPage: () => timing?.page(ExamReadSource.account),
+            onSkipped: () =>
+                accountExtraReasons.add('accountExamRowSkippedNoId'),
             onParsed: (elapsedMs) =>
                 timing?.read(ExamReadSource.account, elapsedMs),
           );
+          if (!current()) return const [];
         }
       } catch (error) {
         if (!current()) return const [];
@@ -548,10 +551,7 @@ extension _ExamCollection on ChaoxingLocalClient {
           accountFailed ? 0 : 1,
           accountFailed ? 1 : 0,
           accountRows,
-          extraReasons: {
-            if (accountSkippedNoId > 0) 'accountExamRowSkippedNoId',
-            ...accountExtraReasons,
-          }.toList(),
+          extraReasons: accountExtraReasons.toList(),
         ),
       ];
       final notices = <Assignment>[];
@@ -817,7 +817,9 @@ extension _ExamCollection on ChaoxingLocalClient {
     readSlot,
     void Function()? beforePage,
     void Function()? onPage,
+    void Function()? onSkipped,
     void Function(int elapsedMs)? onParsed,
+    bool accountOnly = false,
   }) async {
     bool isCurrent() {
       if (_stopRequested) {
@@ -843,6 +845,7 @@ extension _ExamCollection on ChaoxingLocalClient {
             {'start': '${page * 12}'},
           ),
           generation: generation,
+          accountPageStart: accountOnly ? page * 12 : null,
         );
       }
 
@@ -868,6 +871,7 @@ extension _ExamCollection on ChaoxingLocalClient {
       }
       rows.addAll(parsed.rows);
       skippedNoId += parsed.skippedWithoutId;
+      if (parsed.skippedWithoutId > 0) onSkipped?.call();
       if (rows.length + skippedNoId >= total) break;
       if (parsed.rows.isEmpty && parsed.skippedWithoutId == 0) {
         throw StateError('accountExamIncomplete');
@@ -906,6 +910,7 @@ extension _ExamCollection on ChaoxingLocalClient {
         generation: generation,
         observedAt: observedAt,
         rows: accountRows,
+        accountOnly: true,
       );
       if (_stopRequested) {
         throw const SyncReadException(
@@ -936,6 +941,7 @@ extension _ExamCollection on ChaoxingLocalClient {
     required int generation,
     Uri? verificationProbe,
     bool supplementEntry = false,
+    int? accountPageStart,
   }) async {
     final initial = uri.queryParameters.map(
       (k, v) => MapEntry(k.toLowerCase(), v),
@@ -944,6 +950,20 @@ extension _ExamCollection on ChaoxingLocalClient {
     final expectedClass = initial['classid'] ?? initial['clazzid'];
     for (var i = 0; i < 5; i++) {
       if (generation != _sessionGeneration) return null;
+      if (accountPageStart != null &&
+          (uri.host != 'mooc1-api.chaoxing.com' ||
+              uri.path != '/exam-ans/exam/test/examcode/examlist' ||
+              uri.queryParametersAll['start']?.singleOrNull !=
+                  '$accountPageStart' ||
+              uri.queryParametersAll.keys.any((key) {
+                final name = key.toLowerCase();
+                return (name == 'start' && key != 'start') ||
+                    ChaoxingParamHelper.courseIdKeys.contains(name) ||
+                    ChaoxingParamHelper.moocIdKeys.contains(name) ||
+                    ChaoxingParamHelper.clazzIdKeys.contains(name);
+              }))) {
+        throw StateError('unsafeExamRedirect');
+      }
       final isVueCoursePage = _isVueExamCoursePath(uri.path);
       if (uri.scheme != 'https' ||
           uri.userInfo.isNotEmpty ||

@@ -16,6 +16,88 @@ import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
 import '../support/test_assembler.dart';
 
 void main() {
+  for (final status in [429, 9010]) {
+    for (final authFirst in [true, false]) {
+      test('R3-1 concurrent $status beats 401 authFirst=$authFirst', () async {
+        TestStorageSeeder.empty();
+        final now = DateTime(2026, 11, 11, 10);
+        final gates = [
+          for (var index = 0; index < 3; index++) Completer<void>(),
+        ];
+        final started = Completer<void>();
+        final calls = <String>[];
+        final dio = _formalSyncDio(
+          [for (var index = 1; index <= 5; index++) _formalCourse('$index')],
+          (request) async {
+            final course = request.uri.queryParameters['courseId']!;
+            calls.add(course);
+            if (calls.length == 4) started.complete();
+            if (course != '1' && calls.length <= 4) {
+              await gates[int.parse(course) - 2].future;
+              if (course == '2') {
+                return (401, '', const <String, List<String>>{});
+              }
+              if (course == '3') {
+                return (
+                  status == 429 ? 429 : 200,
+                  status == 429 ? '请重新登录' : {'code': 9010},
+                  const <String, List<String>>{},
+                );
+              }
+            }
+            return (
+              200,
+              _formalWorkList(request, dated: true),
+              const <String, List<String>>{},
+            );
+          },
+          [],
+        );
+        final client = _ReauthCountingAutoClient(
+          dio: dio,
+          clock: () => now,
+          onLogin: () {},
+        );
+        final store = JournalTestHarness.createControllers(
+          sessionStore: FakeSecureSessionStore(
+            account: 'student',
+            password: 'pw',
+          ),
+          notificationService: _RecordingNotificationService(),
+          widgetSnapshotService: FakeWidgetSnapshotService(),
+          chaoxingClient: client,
+          clock: () => now,
+        );
+        addTearDown(store.dispose);
+        await store.restoreSession();
+        final run = store.runBackgroundAutomaticCheck(
+          BackgroundSyncTrigger.daytime,
+        );
+        await started.future.timeout(const Duration(seconds: 3));
+        gates[authFirst ? 0 : 1].complete();
+        await pumpEventQueue();
+        gates[authFirst ? 1 : 0].complete();
+        gates[2].complete();
+        await run;
+        expect(client.loginCalls, 0);
+        expect(calls, ['1', '2', '3', '4']);
+        expect(
+          store.sync.syncReport.issues.map((issue) => issue.kind),
+          contains(
+            status == 429
+                ? SyncIssueKind.rateLimited
+                : SyncIssueKind.verificationRequired,
+          ),
+        );
+        final prefs = await SharedPreferences.getInstance();
+        expect(
+          prefs.getString('background_server_backoff_until_v1'),
+          now.add(const Duration(hours: 4)).toUtc().toIso8601String(),
+        );
+      });
+    }
+  }
+
   test('cold session authenticates before requesting courses', () async {
     TestStorageSeeder.empty();
     final client = _ColdClient();
