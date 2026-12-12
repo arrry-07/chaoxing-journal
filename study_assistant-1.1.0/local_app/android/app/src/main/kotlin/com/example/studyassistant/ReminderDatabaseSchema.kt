@@ -111,6 +111,7 @@ internal fun createReminderSchema(db: SQLiteDatabase) {
     createNotificationAttempts(db)
     createReminderHistory(db)
     createReminderScheduleEvidence(db)
+    createReminderHistoryWatermarks(db)
     ensureV7Indices(db)
 }
 
@@ -266,6 +267,9 @@ internal fun upgradeReminderSchema(
             }
         }
     }
+    if (oldVersion < 12 && newVersion >= 12) {
+        createReminderHistoryWatermarks(db)
+    }
 }
 
 private fun readConfiguredReminderOffsets(appContext: Context): Set<Int> = runCatching {
@@ -362,6 +366,19 @@ private fun createReminderHistory(db: SQLiteDatabase) {
     db.execSQL(
         "CREATE UNIQUE INDEX IF NOT EXISTS reminder_history_observation " +
             "ON reminder_history(account_hash, history_generation, observation_id)",
+    )
+}
+
+private fun createReminderHistoryWatermarks(db: SQLiteDatabase) {
+    db.execSQL(
+        """
+        CREATE TABLE IF NOT EXISTS reminder_history_watermarks (
+            account_hash TEXT NOT NULL,
+            history_generation INTEGER NOT NULL,
+            pruned_through INTEGER NOT NULL,
+            PRIMARY KEY(account_hash, history_generation)
+        )
+        """.trimIndent(),
     )
 }
 

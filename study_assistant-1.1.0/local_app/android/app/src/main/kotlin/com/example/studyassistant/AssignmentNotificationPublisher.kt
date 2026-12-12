@@ -1163,6 +1163,9 @@ object AssignmentNotificationPublisher {
         useEventNotificationId: Boolean = false,
     ): String? {
         val accountHash = events.firstOrNull()?.accountHash ?: return null
+        if (events.any { it.accountHash != accountHash }) {
+            return "提醒记录未能保存：批次包含不同账号"
+        }
         val observations = events.mapIndexed { index, event ->
             ReminderHistoryObservationInput(
                 observationId = null,
