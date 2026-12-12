@@ -296,7 +296,10 @@ void main() {
     for (final variant in variantArchives.entries) {
       test(variant.key, () async {
         expect(variant.value, isNot(legacyDefaultUnclaimed));
-        expect(jsonDecode(variant.value as String), isA<Map>());
+        expect(
+          jsonDecode(variant.value as String),
+          isA<Map<String, dynamic>>(),
+        );
         final fixture =
             await LegacyPrefsContractFixture.create(<String, Object>{
               'journal_account_owner': hashA,
@@ -754,6 +757,15 @@ void main() {
         Map.of(scope)..remove('sync_watermarks_v1'),
       );
       final badInputs = <String, Map<String, Object>>{
+        'trusted stamp has the wrong number type': {
+          settledArchiveKey: archive.replaceFirst(
+            '"trustedProvenance":1',
+            '"trustedProvenance":1.0',
+          ),
+        },
+        'already sanitized': {
+          recoveryStateKey: settledState(reconciliation: {'sanitizedGen': 1}),
+        },
         'not the same coursework': {
           settledSlotKey: slotWith({
             ...scope,
