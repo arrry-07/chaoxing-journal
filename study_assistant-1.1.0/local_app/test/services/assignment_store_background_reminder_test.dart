@@ -14,6 +14,8 @@ import 'package:flutter_test/flutter_test.dart';
 // ignore: depend_on_referenced_packages
 import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+// ignore: depend_on_referenced_packages
+import 'package:shared_preferences_platform_interface/shared_preferences_platform_interface.dart';
 import 'package:chaoxing_client/chaoxing_client.dart';
 import 'package:study_assistant_mobile/src/local/local_assignment_repository.dart';
 import 'package:journal_core/journal_core.dart';
@@ -690,42 +692,639 @@ void main() {
     expect(store.reminders.notificationPrivacyPending, isFalse);
   });
 
-  test('logoutRetriesNativeCleanupAfterIdentityRemoved', () async {
-    await TestStorageSeeder.seedThroughRepositories(
-      showNotificationDetails: true,
+  for (final requested in [false, true]) {
+    test(
+      'privacy switch to $requested reports a native identity check rejection',
+      () async {
+        await TestStorageSeeder.seedThroughRepositories(
+          showNotificationDetails: !requested,
+          notificationPrivacyVerifiedHidden: requested,
+        );
+        final gateway = _FakeGateway();
+        var campusCleanups = 0;
+        final store = _store(
+          gateway: gateway,
+          client: _ClientQueue([[]]),
+          cancelCampusDetails: () async {
+            campusCleanups++;
+          },
+        );
+        addTearDown(store.dispose);
+        await store.restoreSession();
+        gateway.sessionCurrent = false;
+
+        await store.reminders.saveNotificationDetails(requested);
+
+        final prefs = await SharedPreferences.getInstance();
+        expect(prefs.getBool('notification_details_v1'), !requested);
+        expect(store.reminders.notificationDetails, !requested);
+        expect(store.reminders.error, isNotNull);
+        expect(
+          prefs.getBool('notification_privacy_verified_hidden_v1'),
+          requested ? isTrue : isNull,
+        );
+        expect(campusCleanups, 0);
+        expect(gateway.cancelDeliveryCalls, 0);
+      },
     );
-    final session = _MemorySessionStore();
-    final gateway = _FakeGateway();
-    final store = _store(
-      gateway: gateway,
-      client: _ClientQueue([[]]),
-      session: session,
+  }
+
+  test(
+    'privacy save reports a rejected session check after writing hidden',
+    () async {
+      await TestStorageSeeder.seedThroughRepositories(
+        showNotificationDetails: true,
+      );
+      final gateway = _FakeGateway();
+      final store = _store(gateway: gateway, client: _ClientQueue([[]]));
+      addTearDown(store.dispose);
+      await store.restoreSession();
+      final prefs = await SharedPreferences.getInstance();
+      gateway.onSessionCheck = () =>
+          prefs.getBool('notification_details_v1') == true;
+
+      await store.reminders.saveNotificationDetails(false);
+
+      expect(prefs.getBool('notification_details_v1'), isFalse);
+      expect(store.reminders.notificationDetails, isFalse);
+      expect(store.reminders.error, isNotNull);
+      expect(prefs.getBool('notification_privacy_verified_hidden_v1'), isNull);
+      expect(prefs.getBool('notification_privacy_cleanup_pending_v1'), isTrue);
+    },
+  );
+
+  test(
+    'unavailable native bridge leaves authenticated privacy cleanup pending',
+    () async {
+      await TestStorageSeeder.seedThroughRepositories(
+        showNotificationDetails: false,
+      );
+      final gateway = _FakeGateway()..available = false;
+      final store = _store(gateway: gateway, client: _ClientQueue([[]]));
+      addTearDown(store.dispose);
+      await store.restoreSession();
+
+      final prefs = await SharedPreferences.getInstance();
+      expect(store.session.isAuthenticated, isTrue);
+      expect(store.reminders.notificationPrivacyPending, isTrue);
+      expect(prefs.getBool('notification_privacy_cleanup_pending_v1'), isTrue);
+      expect(prefs.getBool('notification_privacy_verified_hidden_v1'), isNull);
+      expect(gateway.cancelDeliveryCalls, 0);
+    },
+  );
+
+  for (final nextAccount in ['student', 'student-b']) {
+    test(
+      'old cleanup does not cancel or verify after restoring $nextAccount',
+      () async {
+        await TestStorageSeeder.seedThroughRepositories(
+          showNotificationDetails: true,
+        );
+        final gateway = _FakeGateway();
+        final memory = _MemorySessionStore();
+        final campusStarted = Completer<void>();
+        final finishCampus = Completer<void>();
+        final store = _store(
+          gateway: gateway,
+          client: _ClientQueue([[]]),
+          session: memory,
+          cancelCampusDetails: () async {
+            campusStarted.complete();
+            await finishCampus.future;
+          },
+        );
+        addTearDown(store.dispose);
+        await store.restoreSession();
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.setBool('notification_details_v1', false);
+        final cleaning = store.reminderController.restorePrivacyStage();
+        await campusStarted.future;
+        await prefs.setBool('notification_details_v1', true);
+        await prefs.remove('notification_privacy_cleanup_pending_v1');
+        gateway.restoredEpoch++;
+        memory.account = nextAccount;
+        await store.restoreSession();
+        final cancellations = gateway.cancelDeliveryCalls;
+        final campusRevision = store.reminders.campusPrivacyCleanupRevision;
+        finishCampus.complete();
+        await cleaning;
+
+        expect(gateway.cancelDeliveryCalls, cancellations);
+        expect(store.reminders.campusPrivacyCleanupRevision, campusRevision);
+        expect(store.reminders.notificationDetails, isTrue);
+        expect(
+          prefs.getBool('notification_privacy_verified_hidden_v1'),
+          isNull,
+        );
+      },
     );
-    addTearDown(store.dispose);
-    await store.restoreSession();
-    final oldHash = store.session.accountHash;
-    gateway.failClear = true;
-    await store.session.logout();
-    expect(store.session.isAuthenticated, isFalse);
-    expect(session.account, isNull);
-    expect(store.reminders.notificationPrivacyPending, isTrue);
-    expect(store.session.error, contains('账号已退出'));
-    final prefs = await SharedPreferences.getInstance();
-    expect(
-      prefs.getStringList('native_account_cleanup_pending_v1'),
-      contains(oldHash),
+  }
+
+  test(
+    'clearing old delivery keeps targets added during a native cancellation',
+    () async {
+      await TestStorageSeeder.seedThroughRepositories(
+        showNotificationDetails: true,
+      );
+      final gateway = _FakeGateway();
+      final cancelStarted = Completer<void>();
+      final finishCancel = Completer<void>();
+      gateway.onCancelDelivery = (hash) async {
+        if (hash != 'old-native-hash') return;
+        cancelStarted.complete();
+        await finishCancel.future;
+      };
+      final store = _store(gateway: gateway, client: _ClientQueue([[]]));
+      addTearDown(store.dispose);
+      await store.restoreSession();
+      final otherWriter = _store(gateway: gateway, client: _ClientQueue([[]]));
+      addTearDown(otherWriter.dispose);
+      await otherWriter.restoreSession();
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool('notification_details_v1', false);
+      await prefs.setStringList('native_account_cleanup_pending_v1', [
+        'old-native-hash',
+      ]);
+      final restoring = store.reminderController.restorePrivacyStage();
+      await cancelStarted.future;
+      await otherWriter.reminderController.recordFailedNativeLogoutCleanup(
+        'new-native-hash',
+      );
+      finishCancel.complete();
+      await restoring;
+
+      expect(prefs.getStringList('native_account_cleanup_pending_v1'), [
+        'new-native-hash',
+      ]);
+      expect(prefs.getBool('notification_privacy_verified_hidden_v1'), isNull);
+      expect(store.reminders.notificationPrivacyPending, isTrue);
+    },
+  );
+
+  test(
+    'an old cleanup target matching the new active account stays pending',
+    () async {
+      await TestStorageSeeder.seedThroughRepositories(
+        showNotificationDetails: true,
+      );
+      final gateway = _FakeGateway();
+      final memory = _MemorySessionStore();
+      final store = _store(
+        gateway: gateway,
+        client: _ClientQueue([[]]),
+        session: memory,
+      );
+      addTearDown(store.dispose);
+      await store.restoreSession();
+      final active = store.session.accountHash!;
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool('notification_details_v1', false);
+      await prefs.setStringList('native_account_cleanup_pending_v1', [active]);
+
+      await store.reminderController.restorePrivacyStage();
+
+      expect(gateway.clearedAccounts, isNot(contains(active)));
+      expect(gateway.cancelDeliveryCalls, 1);
+      expect(prefs.getStringList('native_account_cleanup_pending_v1'), [
+        active,
+      ]);
+      expect(prefs.getBool('notification_privacy_verified_hidden_v1'), isNull);
+      expect(store.reminders.notificationPrivacyPending, isTrue);
+
+      memory.account = 'student-b';
+      await store.restoreSession();
+      expect(gateway.clearedAccounts, contains(active));
+      expect(prefs.getStringList('native_account_cleanup_pending_v1'), isNull);
+      expect(prefs.getBool('notification_privacy_verified_hidden_v1'), isTrue);
+      expect(store.reminders.notificationPrivacyPending, isFalse);
+    },
+  );
+
+  for (final rejectReceipt in [false, true]) {
+    test(
+      'old targets stay pending when ${rejectReceipt ? 'the list write' : 'the second target'} fails',
+      () async {
+        await TestStorageSeeder.seedThroughRepositories(
+          showNotificationDetails: true,
+        );
+        final gateway = _FakeGateway();
+        final store = _store(gateway: gateway, client: _ClientQueue([[]]));
+        addTearDown(store.dispose);
+        await store.restoreSession();
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.setBool('notification_details_v1', false);
+        await prefs.setStringList('native_account_cleanup_pending_v1', [
+          'first-old-account',
+          'second-old-account',
+        ]);
+        if (rejectReceipt) {
+          SharedPreferencesStorePlatform
+              .instance = _RejectNativeCleanupTargetRemoval({
+            for (final key in prefs.getKeys()) 'flutter.$key': prefs.get(key)!,
+          });
+        } else {
+          gateway.onCancelDelivery = (hash) async {
+            if (hash == 'second-old-account') {
+              throw StateError('second target failed');
+            }
+          };
+        }
+        await store.reminderController.restorePrivacyStage();
+
+        expect(gateway.clearedAccounts, [
+          'first-old-account',
+          'second-old-account',
+        ]);
+        expect(prefs.getStringList('native_account_cleanup_pending_v1'), [
+          if (rejectReceipt) 'first-old-account',
+          'second-old-account',
+        ]);
+        expect(
+          prefs.getBool('notification_privacy_cleanup_pending_v1'),
+          isTrue,
+        );
+        expect(
+          prefs.getBool('notification_privacy_verified_hidden_v1'),
+          isNull,
+        );
+        expect(store.reminders.notificationPrivacyPending, isTrue);
+      },
     );
-    gateway.failClear = false;
-    final restarted = _store(
-      gateway: gateway,
-      client: _ClientQueue([[]]),
-      session: session,
+  }
+
+  test(
+    'a same-hash old target leaves the current detailed delivery alone',
+    () async {
+      await TestStorageSeeder.seedThroughRepositories(
+        showNotificationDetails: true,
+      );
+      final gateway = _FakeGateway();
+      final store = _store(gateway: gateway, client: _ClientQueue([[]]));
+      addTearDown(store.dispose);
+      await store.restoreSession();
+      final active = store.session.accountHash!;
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setStringList('native_account_cleanup_pending_v1', [active]);
+
+      await store.reminderController.restorePrivacyStage();
+
+      expect(gateway.clearedAccounts, isEmpty);
+      expect(gateway.cancelDeliveryCalls, 0);
+      expect(prefs.getStringList('native_account_cleanup_pending_v1'), [
+        active,
+      ]);
+      expect(prefs.getBool('notification_privacy_verified_hidden_v1'), isNull);
+      expect(store.reminders.notificationPrivacyPending, isTrue);
+    },
+  );
+
+  test(
+    'a stale native reply cannot verify or clear the new session pending marker',
+    () async {
+      await TestStorageSeeder.seedThroughRepositories(
+        showNotificationDetails: true,
+      );
+      final gateway = _FakeGateway();
+      final store = _store(gateway: gateway, client: _ClientQueue([[]]));
+      addTearDown(store.dispose);
+      await store.restoreSession();
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool('notification_details_v1', false);
+      final nativeStarted = Completer<void>();
+      final nativeReply = Completer<void>();
+      gateway.onCancelDelivery = (_) async {
+        nativeStarted.complete();
+        await nativeReply.future;
+      };
+      final cleanup = store.reminderController.restorePrivacyStage();
+      await nativeStarted.future;
+
+      gateway.restoredEpoch++;
+      await prefs.setBool('notification_details_v1', true);
+      await prefs.remove('notification_privacy_cleanup_pending_v1');
+      await store.restoreSession();
+      await prefs.setBool('notification_privacy_cleanup_pending_v1', true);
+      nativeReply.complete();
+      await cleanup;
+
+      expect(gateway.cancelDeliveryCalls, 1);
+      expect(store.reminders.notificationDetails, isTrue);
+      expect(prefs.getBool('notification_privacy_verified_hidden_v1'), isNull);
+      expect(prefs.getBool('notification_privacy_cleanup_pending_v1'), isTrue);
+    },
+  );
+
+  test(
+    'missing details triggers one full authenticated cleanup across three cold starts',
+    () async {
+      TestStorageSeeder.empty();
+      final gateway = _FakeGateway();
+      final prefs = await SharedPreferences.getInstance();
+      var campusCleanups = 0;
+      for (var boot = 0; boot < 3; boot++) {
+        final store = _store(
+          gateway: gateway,
+          client: _ClientQueue([[]]),
+          cancelCampusDetails: () async {
+            campusCleanups++;
+          },
+        );
+        try {
+          await store.restoreSession();
+          expect(store.session.isAuthenticated, isTrue);
+          expect(store.reminders.notificationPrivacyPending, isFalse);
+          expect(gateway.cancelDeliveryCalls, 1);
+          expect(campusCleanups, 1);
+          expect(prefs.containsKey('notification_details_v1'), isFalse);
+          expect(
+            prefs.getBool('notification_privacy_verified_hidden_v1'),
+            isTrue,
+          );
+        } finally {
+          store.dispose();
+        }
+      }
+    },
+  );
+
+  for (final failure in ['first request', 'until cold start', 'lost reply']) {
+    test('logout native cleanup recovers after $failure', () async {
+      final details = failure == 'lost reply';
+      await TestStorageSeeder.seedThroughRepositories(
+        showNotificationDetails: details,
+      );
+      final session = _MemorySessionStore();
+      final gateway = _FakeGateway();
+      final store = _store(
+        gateway: gateway,
+        client: _ClientQueue([[]]),
+        session: session,
+      );
+      addTearDown(store.dispose);
+      await store.restoreSession();
+      final oldHash = store.session.accountHash!;
+      final oldEpoch = store.session.nativeSessionEpoch;
+      gateway.initialClearFailures = failure == 'first request' ? 1 : 0;
+      gateway.failClear = failure == 'until cold start';
+      gateway.loseNextClearReply = failure == 'lost reply';
+      gateway.privacyRequests.clear();
+
+      await store.session.logout();
+
+      final prefs = await SharedPreferences.getInstance();
+      expect(store.session.isAuthenticated, isFalse);
+      expect(session.account, isNull);
+      expect(gateway.directClearRequests, [(oldHash, oldEpoch)]);
+      expect(gateway.privacyRequests, [(oldHash, null, 0, true)]);
+      if (failure == 'until cold start') {
+        expect(gateway.activeAccountHash, oldHash);
+        expect(gateway.activeEpoch, oldEpoch);
+        expect(store.reminders.notificationPrivacyPending, isTrue);
+        expect(store.session.error, contains('账号已退出'));
+        expect(prefs.getStringList('native_account_cleanup_pending_v1'), [
+          oldHash,
+        ]);
+        store.dispose();
+        gateway.failClear = false;
+        final restarted = _store(
+          gateway: gateway,
+          client: _ClientQueue([[]]),
+          session: session,
+        );
+        addTearDown(restarted.dispose);
+        await restarted.restoreSession();
+        expect(restarted.reminders.notificationPrivacyPending, isFalse);
+        expect(gateway.privacyRequests, [
+          (oldHash, null, 0, true),
+          (oldHash, null, 0, true),
+        ]);
+      } else {
+        expect(store.reminders.notificationPrivacyPending, isFalse);
+      }
+      expect(gateway.activeAccountHash, isNull);
+      expect(gateway.clearedAccounts, [
+        if (failure == 'lost reply') oldHash,
+        oldHash,
+      ]);
+      expect(prefs.getStringList('native_account_cleanup_pending_v1'), isNull);
+      expect(prefs.getBool('notification_privacy_cleanup_pending_v1'), isNull);
+      expect(
+        prefs.getBool('notification_privacy_verified_hidden_v1'),
+        details ? isNot(true) : isTrue,
+      );
+    });
+  }
+
+  for (final foreground in [true, false]) {
+    test(
+      'anonymous ${foreground ? 'foreground' : 'background'} ignores targets from the second read',
+      () async {
+        await TestStorageSeeder.seedThroughRepositories(
+          showNotificationDetails: false,
+        );
+        final gateway = _FakeGateway();
+        final session = _MemorySessionStore()..account = null;
+        final store = _store(
+          gateway: gateway,
+          client: _ClientQueue([[]]),
+          session: session,
+          manageBackgroundSchedule: foreground,
+        );
+        addTearDown(store.dispose);
+        await store.restoreSession();
+        const targetKey = 'native_account_cleanup_pending_v1';
+        const late = 'late-native-account';
+        const kept = 'known-native-account';
+        const withdrawn = 'withdrawn-native-account';
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.setStringList(targetKey, [kept, withdrawn]);
+        await prefs.setBool('notification_privacy_cleanup_pending_v1', true);
+        await prefs.remove('notification_privacy_verified_hidden_v1');
+        final original = SharedPreferencesStorePlatform.instance;
+        final backend = _ReplaceCleanupTargetsAfterRead(
+          await original.getAll(),
+          [kept, late],
+        );
+        SharedPreferencesStorePlatform.instance = backend;
+        addTearDown(() => SharedPreferencesStorePlatform.instance = original);
+        await gateway.ensureActiveAccount(late);
+        final warnings = <String>[];
+
+        await store.reminderController.restorePrivacyStage(
+          onPrivacyCleanupWarning: warnings.add,
+        );
+        await store.reminderController.afterAssignmentsChanged();
+
+        expect(backend.swapped, isTrue);
+        expect(gateway.privacyRequests, [(kept, null, 0, true)]);
+        expect(gateway.clearedAccounts, [kept]);
+        expect(gateway.activeAccountHash, late);
+        await prefs.reload();
+        expect(prefs.getStringList(targetKey), [late]);
+        expect(
+          prefs.getBool('notification_privacy_verified_hidden_v1'),
+          isNull,
+        );
+        expect(store.reminders.notificationPrivacyPending, isTrue);
+        if (foreground) expect(warnings, isNotEmpty);
+
+        store.dispose();
+        final restarted = _store(
+          gateway: gateway,
+          client: _ClientQueue([[]]),
+          session: session,
+        );
+        addTearDown(restarted.dispose);
+        await restarted.restoreSession();
+        expect(gateway.privacyRequests.last, (late, null, 0, true));
+        expect(gateway.activeAccountHash, isNull);
+        expect(prefs.getStringList(targetKey), isNull);
+        expect(
+          prefs.getBool('notification_privacy_verified_hidden_v1'),
+          isTrue,
+        );
+        expect(restarted.reminders.notificationPrivacyPending, isFalse);
+      },
     );
-    addTearDown(restarted.dispose);
-    await restarted.restoreSession();
-    expect(gateway.clearedAccounts, contains(oldHash));
-    expect(prefs.getStringList('native_account_cleanup_pending_v1'), isNull);
-  });
+  }
+
+  for (final switchToB in [false, true]) {
+    test(
+      'same-hash adoption leaves pending until ${switchToB ? 'verified B cleans A' : 'A exits again'}',
+      () async {
+        await TestStorageSeeder.seedThroughRepositories(
+          showNotificationDetails: false,
+        );
+        final session = _MemorySessionStore();
+        final gateway = _FakeGateway();
+        final notifications = FakeNotificationService(
+          legacyAssignmentMigrationComplete: true,
+        );
+        final store = _store(
+          gateway: gateway,
+          client: _LoginClient(),
+          session: session,
+          notifications: notifications,
+        );
+        addTearDown(store.dispose);
+        await store.restoreSession();
+        final oldHash = store.session.accountHash!;
+        final oldEpoch = store.session.nativeSessionEpoch;
+        gateway.failClear = true;
+        await store.session.logout();
+        expect(gateway.activeAccountHash, oldHash);
+        final prefs = await SharedPreferences.getInstance();
+        expect(prefs.getStringList('native_account_cleanup_pending_v1'), [
+          oldHash,
+        ]);
+        gateway.failClear = false;
+
+        await store.session.loginChaoxing(
+          account: 'student',
+          password: 'synthetic',
+          agreementAccepted: true,
+        );
+        expect(
+          store.session.isAuthenticated,
+          isTrue,
+          reason: store.session.error,
+        );
+        expect(store.session.nativeSessionEpoch, oldEpoch);
+        final calls = gateway.privacyRequests.length;
+        gateway.plans.clear();
+        notifications.rescheduledManualBatches.clear();
+        notifications.summaryRescheduleCount = 0;
+        await store.reminderController.afterAssignmentsChanged();
+        expect(
+          gateway.privacyRequests.skip(calls).where((request) => request.$4),
+          isEmpty,
+        );
+        expect(prefs.getStringList('native_account_cleanup_pending_v1'), [
+          oldHash,
+        ]);
+        expect(store.reminders.notificationPrivacyPending, isTrue);
+        expect(gateway.plans, isEmpty);
+        expect(notifications.summaryRescheduleCount, 0);
+        expect(notifications.rescheduledManualBatches, isEmpty);
+
+        if (!switchToB) {
+          await store.session.logout();
+          expect(gateway.activeAccountHash, isNull);
+          expect(
+            prefs.getStringList('native_account_cleanup_pending_v1'),
+            isNull,
+          );
+        }
+        await store.session.loginChaoxing(
+          account: switchToB ? 'student-b' : 'student',
+          password: 'synthetic',
+          agreementAccepted: true,
+        );
+        expect(
+          store.session.isAuthenticated,
+          isTrue,
+          reason: store.session.error,
+        );
+        if (switchToB) {
+          expect(
+            gateway.privacyRequests,
+            contains((
+              oldHash,
+              store.session.accountHash,
+              store.session.nativeSessionEpoch,
+              true,
+            )),
+          );
+        }
+        expect(
+          prefs.getStringList('native_account_cleanup_pending_v1'),
+          isNull,
+        );
+        expect(
+          prefs.getBool('notification_privacy_verified_hidden_v1'),
+          isTrue,
+        );
+        expect(store.reminders.notificationPrivacyPending, isFalse);
+        await store.reminderController.afterAssignmentsChanged();
+        expect(gateway.plans, isNotEmpty);
+        expect(notifications.summaryRescheduleCount, greaterThan(0));
+        expect(notifications.rescheduledManualBatches, isNotEmpty);
+      },
+    );
+  }
+
+  test(
+    'disposing before the old-target reply keeps its pending receipt',
+    () async {
+      await TestStorageSeeder.seedThroughRepositories(
+        showNotificationDetails: true,
+      );
+      final gateway = _FakeGateway();
+      final store = _store(gateway: gateway, client: _ClientQueue([[]]));
+      addTearDown(store.dispose);
+      await store.restoreSession();
+      final prefs = await SharedPreferences.getInstance();
+      const old = 'synthetic-retired-account';
+      await prefs.setBool('notification_details_v1', false);
+      await prefs.setStringList('native_account_cleanup_pending_v1', [old]);
+      final started = Completer<void>();
+      final release = Completer<void>();
+      gateway.onCancelDelivery = (target) async {
+        if (target != old) return;
+        started.complete();
+        await release.future;
+      };
+      final cleanup = store.reminderController.restorePrivacyStage();
+      await started.future;
+      store.dispose();
+      release.complete();
+      await cleanup;
+      expect(gateway.clearedAccounts, [old]);
+      expect(prefs.getStringList('native_account_cleanup_pending_v1'), [old]);
+      expect(prefs.getBool('notification_privacy_cleanup_pending_v1'), isTrue);
+      expect(prefs.getBool('notification_privacy_verified_hidden_v1'), isNull);
+    },
+  );
 
   test('nativeSwitchFailureNeverCommitsNewIdentity', () async {
     await TestStorageSeeder.seedThroughRepositories(
@@ -1237,6 +1836,7 @@ void main() {
       expect(gateway.beginLogoutCalls, 0);
 
       // Same-account reauth fails while saving credentials -> rotated epoch re-synced.
+      final epochBeforeReauthentication = gateway.activeEpoch;
       gateway.lastEnabledEpoch = 0;
       session.failSave = true;
       await store.session.loginChaoxing(
@@ -1248,7 +1848,7 @@ void main() {
         store.session.error,
         contains('synthetic credential save failure'),
       );
-      expect(gateway.lastEnabledEpoch, 3);
+      expect(gateway.lastEnabledEpoch, epochBeforeReauthentication + 1);
     },
   );
 
@@ -1773,6 +2373,7 @@ JournalControllers _store({
   required _FakeGateway gateway,
   required ChaoxingLocalClient client,
   LocalNotificationService? notifications,
+  Future<void> Function()? cancelCampusDetails,
   LocalAssignmentRepository? repository,
   SecureSessionStore? session,
   bool manageBackgroundSchedule = true,
@@ -1782,6 +2383,7 @@ JournalControllers _store({
 }) => JournalTestHarness.createControllers(
   sessionStore: session ?? _MemorySessionStore(),
   notificationService: notifications ?? _NoopNotificationService(),
+  cancelCampusDetails: cancelCampusDetails ?? () async {},
   widgetSnapshotService: FakeWidgetSnapshotService(),
   chaoxingClient: client,
   backgroundReminderGateway: gateway,
@@ -1897,12 +2499,17 @@ class _MemorySessionStore extends SecureSessionStore {
   }
 
   @override
+  Future<void> clearWebSession() async {}
+
+  @override
   Future<void> clear() async {
     account = null;
   }
 }
 
-class _LoginClient extends ChaoxingLocalClient {
+class _LoginClient extends _ClientQueue {
+  _LoginClient() : super([[]]);
+
   int clearCalls = 0;
 
   @override
@@ -2007,13 +2614,44 @@ class _NoopNotificationService extends LocalNotificationService {
   }) async {}
 }
 
-class _FakeGateway extends BackgroundReminderGateway {
-  _FakeGateway() : super();
+class _ReplaceCleanupTargetsAfterRead extends InMemorySharedPreferencesStore {
+  _ReplaceCleanupTargetsAfterRead(super.data, this.targets) : super.withData();
 
+  final List<String> targets;
+  bool swapped = false;
+
+  @override
+  Future<Map<String, Object>> getAll() async {
+    final saved = await super.getAll();
+    if (!swapped) {
+      swapped = true;
+      await setValue(
+        'StringList',
+        'flutter.native_account_cleanup_pending_v1',
+        targets,
+      );
+    }
+    return saved;
+  }
+}
+
+class _RejectNativeCleanupTargetRemoval extends InMemorySharedPreferencesStore {
+  _RejectNativeCleanupTargetRemoval(super.data) : super.withData();
+
+  @override
+  Future<bool> remove(String key) async =>
+      key == 'flutter.native_account_cleanup_pending_v1'
+      ? false
+      : super.remove(key);
+}
+
+class _FakeGateway extends FakeBackgroundReminderGateway {
   final plans = <AssignmentReminderPlan>[];
   final syncAcquisitions = <String>[];
   final syncReleases = <String>[];
   final clearedAccounts = <String>[];
+  final directClearRequests = <(String, int)>[];
+  final privacyRequests = <(String, String?, int, bool)>[];
   final rotatedAccounts = <String>[];
   final switchedPairs = <(String?, String)>[];
   final recordedObservations = <ReminderObservation>[];
@@ -2021,7 +2659,6 @@ class _FakeGateway extends BackgroundReminderGateway {
   final inspectedBatches = <int>[];
   bool baseline = false;
   Set<String> baselinedSources = {};
-  int mutationVersion = 0;
   Set<String> known = {};
   Set<String> sentNew = {};
   DateTime? lastAttempt;
@@ -2031,7 +2668,12 @@ class _FakeGateway extends BackgroundReminderGateway {
   bool failSettings = false;
   bool failDaytime = false;
   bool failPrivacy = false;
+  int get restoredEpoch => activeEpoch;
+  set restoredEpoch(int value) => activeEpoch = value;
+  Future<void> Function(String)? onCancelDelivery;
   bool failClear = false;
+  int initialClearFailures = 0;
+  bool loseNextClearReply = false;
   bool failSwitch = false;
   bool failFinishLogout = false;
   int cancelDeliveryCalls = 0;
@@ -2041,20 +2683,16 @@ class _FakeGateway extends BackgroundReminderGateway {
   NotificationRemoteAuthorization remoteAuthorization =
       NotificationRemoteAuthorization.granted;
   bool sessionCurrent = true;
+  bool Function()? onSessionCheck;
   String? applyPlanWarning;
   final reconcileSettings = <bool>[];
   final updatedNightBreakthroughs = <bool>[];
   FutureOr<void> Function()? onAcquire;
 
   @override
-  Future<bool> isAvailable() async => true;
-
-  @override
-  Future<int> ensureActiveAccount(String accountHash) async => 1;
-
-  @override
   Future<bool> isSessionCurrent(String accountHash, int sessionEpoch) async =>
-      sessionCurrent;
+      (onSessionCheck?.call() ?? sessionCurrent) &&
+      await super.isSessionCurrent(accountHash, sessionEpoch);
 
   @override
   Future<NotificationRemoteAuthorization> authorizeNotificationRemoteStart(
@@ -2071,13 +2709,16 @@ class _FakeGateway extends BackgroundReminderGateway {
   }) async {
     if (failSwitch) throw StateError('synthetic switch failure');
     switchedPairs.add((previousAccountHash, accountHash));
-    return 2;
+    return super.switchAccount(
+      previousAccountHash: previousAccountHash,
+      accountHash: accountHash,
+    );
   }
 
   @override
   Future<int> rotateSessionEpoch(String accountHash) async {
     rotatedAccounts.add(accountHash);
-    return 3;
+    return super.rotateSessionEpoch(accountHash);
   }
 
   @override
@@ -2255,16 +2896,60 @@ class _FakeGateway extends BackgroundReminderGateway {
   }
 
   @override
-  Future<int> clearActiveAccount(String accountHash) async {
-    if (failClear) throw StateError('synthetic clear failure');
-    clearedAccounts.add(accountHash);
-    return 3;
+  Future<int> clearActiveAccount(
+    String accountHash, {
+    required int expectedSessionEpoch,
+  }) async {
+    directClearRequests.add((accountHash, expectedSessionEpoch));
+    if (initialClearFailures > 0) {
+      initialClearFailures--;
+      throw StateError('synthetic first clear not delivered');
+    }
+    return super.clearActiveAccount(
+      accountHash,
+      expectedSessionEpoch: expectedSessionEpoch,
+    );
   }
 
   @override
-  Future<void> cancelAssignmentDeliveryKeepEvents(String accountHash) async {
+  Future<int> clearNativeAccount(String accountHash) async {
+    if (failClear) throw StateError('synthetic clear failure');
+    final epoch = await super.clearNativeAccount(accountHash);
+    clearedAccounts.add(accountHash);
+    if (loseNextClearReply) {
+      loseNextClearReply = false;
+      throw StateError('synthetic clear reply lost');
+    }
+    return epoch;
+  }
+
+  @override
+  Future<void> cancelAssignmentDeliveryKeepEvents(
+    String accountHash, {
+    required String? activeHash,
+    required int activeEpoch,
+    required bool clearOldAccount,
+  }) async {
+    privacyRequests.add((
+      accountHash,
+      activeHash,
+      activeEpoch,
+      clearOldAccount,
+    ));
+    await super.cancelAssignmentDeliveryKeepEvents(
+      accountHash,
+      activeHash: activeHash,
+      activeEpoch: activeEpoch,
+      clearOldAccount: clearOldAccount,
+    );
+  }
+
+  @override
+  Future<void> cancelPrivacyDelivery(String accountHash) async {
     if (failPrivacy) throw StateError('synthetic privacy failure');
+    await onCancelDelivery?.call(accountHash);
     cancelDeliveryCalls++;
+    await super.cancelPrivacyDelivery(accountHash);
   }
 
   @override

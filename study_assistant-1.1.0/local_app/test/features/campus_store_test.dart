@@ -466,7 +466,10 @@ void main() {
           );
         }
         if (request.uri.path == '/enclient/api/users/info') {
-          return ResponseBody.fromString('{"code":0}', 200);
+          return ResponseBody.fromString(
+            authed ? '{"code":0}' : '{"code":"3010"}',
+            200,
+          );
         }
         if (request.uri.path.endsWith('/authserver/login')) {
           if (!authed) return ResponseBody.fromString('<html>cas</html>', 200);
@@ -1301,6 +1304,281 @@ void main() {
         store.data(CampusSource.grades)?.entries.single.title,
         'syntheticA',
       );
+    },
+  );
+
+  test(
+    'FB-020 cold-start electricity and a late physics probe share one gateway renewal',
+    () async {
+      final dorm = (
+        site: CampusCardSite.yuntang,
+        building: (id: 'fixture-building&测试楼', label: '测试楼'),
+        room: (id: 'fixture-room&样本室', label: '样本室'),
+      );
+      await TestStorageSeeder.seedThroughRepositories(
+        campusSnapshot: CampusLocalSnapshot(
+          epoch: 1,
+          owner: AccountIdentity.hash(_student),
+          unbindingPending: false,
+          showSchedule: true,
+          dorm: dorm,
+          datasets: {
+            CampusSource.electricity: (
+              at: DateTime.utc(2026, 12, 11, 12, 1),
+              data: const CampusDataset(
+                entries: [
+                  CampusEntry(
+                    id: _id,
+                    title: '测试楼 样本室',
+                    subtitle: '12.00 度',
+                    details: {'校区': '云塘'},
+                  ),
+                ],
+              ),
+            ),
+          },
+        ),
+      );
+      final accessHeader =
+          'Basic ${base64Encode(utf8.encode('fixture-oauth'))}';
+      final chargeHeader =
+          'Basic ${base64Encode(utf8.encode('fixture-electricity'))}';
+      final proxyCas = CampusVpnSite.auth.uri('/authserver/login', {
+        'service':
+            'https://vpn.csust.edu.cn:443/enclient/api/users/auth/cas/callback',
+      });
+      final cardLoginPath =
+          '${CampusVpnSite.card.root}/berserker-auth/cas/login/wisedu';
+      final ssoRequests = <RequestOptions>[];
+      final physicsProbeStarted = Completer<void>();
+      final physicsProbeReply = Completer<ResponseBody>();
+      final captchaCheckStarted = Completer<void>();
+      final captchaCheckReply = Completer<ResponseBody>();
+      var casPosts = 0;
+      var gatewayProbes = 0;
+      final adapter = FixtureDioAdapter.request((request) async {
+        final cookie = (request.headers['cookie'] as String?) ?? '';
+        if (request.uri.host == CampusHttp.cardHost) {
+          switch (request.uri.path) {
+            case '/plat/':
+              return ResponseBody.fromString(
+                '<script src="/plat/js/app.a123.js"></script>',
+                200,
+              );
+            case '/plat/js/app.a123.js':
+              return ResponseBody.fromString(
+                '"/berserker-auth/oauth/token" Authorization:"$accessHeader"',
+                200,
+              );
+            case '/charge-app/':
+              return ResponseBody.fromString(
+                '<script src="./static/js/app.99ff.js"></script>',
+                200,
+              );
+            case '/charge-app/static/js/app.99ff.js':
+              return ResponseBody.fromString(
+                '"pay"===Uo?(e.headers.Authorization="$chargeHeader",'
+                '"getThirdData"!==t[t.length-1])',
+                200,
+              );
+            case '/berserker-auth/oauth/token':
+              return ResponseBody.fromString(
+                '{"access_token":"card-tok-1"}',
+                200,
+              );
+            case '/charge/feeitem/getThirdData':
+              return ResponseBody.fromString(
+                '{"code":200,"map":{"data":{"allAmp":"35.00","usedAmp":"7.25"}}}',
+                200,
+              );
+          }
+        }
+        if (request.uri.host == CampusHttp.vpnHost) {
+          if (request.uri.path == cardLoginPath) {
+            if (!cookie.contains('access_token=fresh-gw')) {
+              return ResponseBody.fromString(
+                '',
+                302,
+                headers: {
+                  'location': [
+                    'https://vpn.csust.edu.cn/enclient/api/users/sso/login?redirectUrl=card&gate=1',
+                  ],
+                  'set-cookie': ['GUESTSESSIONID=dirty-guest; Path=/'],
+                },
+              );
+            }
+            return ResponseBody.fromString(
+              '',
+              302,
+              headers: {
+                'location': [
+                  '${CampusVpnSite.card.root}/plat/?name=loginTransit&ticket=ST-ok',
+                ],
+              },
+            );
+          }
+          if (request.uri.path == '/enclient/api/users/sso/login') {
+            return ResponseBody.fromString(
+              '',
+              302,
+              headers: {
+                'location': ['https://vpn.csust.edu.cn/enclient/'],
+                'set-cookie': [
+                  'rurl=https://vpn.csust.edu.cn$cardLoginPath; Path=/',
+                  'gate=https://vpn.csust.edu.cn; Path=/',
+                ],
+              },
+            );
+          }
+          if (request.uri.path == '/enclient/') {
+            return ResponseBody.fromString('<html>enclient</html>', 200);
+          }
+          if (request.uri.path == '${CampusVpnSite.card.root}/plat/') {
+            return ResponseBody.fromString('<html>plat</html>', 200);
+          }
+          if (request.uri.path ==
+              '/enclient/api/users/admin/custom/page/login/sso/cas') {
+            ssoRequests.add(request);
+            return ResponseBody.fromString(
+              '',
+              302,
+              headers: {
+                'location': [proxyCas.toString()],
+              },
+            );
+          }
+          if (request.uri.path ==
+                  '${CampusVpnSite.auth.root}/authserver/login' &&
+              request.method == 'GET') {
+            return ResponseBody.fromString(
+              '<form id="pwdFromId"><input name="execution" value="exec-cold">'
+              '<input id="pwdEncryptSalt" value="0123456789abcdef"></form>',
+              200,
+              headers: {
+                'set-cookie': ['GUESTSESSIONID=fresh-cas; Path=/'],
+              },
+            );
+          }
+          if (request.uri.path ==
+              '${CampusVpnSite.auth.root}/authserver/checkNeedCaptcha.htl') {
+            captchaCheckStarted.complete();
+            return captchaCheckReply.future;
+          }
+          if (request.uri.path ==
+                  '${CampusVpnSite.auth.root}/authserver/login' &&
+              request.method == 'POST') {
+            casPosts++;
+            // The fixture requires the guest session issued for this CAS form.
+            if (cookie.contains('rurl=') ||
+                cookie.contains('gate=') ||
+                !cookie.contains('GUESTSESSIONID=fresh-cas')) {
+              return ResponseBody.fromString(
+                '',
+                302,
+                headers: {
+                  'location': ['https://vpn.csust.edu.cn$cardLoginPath'],
+                },
+              );
+            }
+            return ResponseBody.fromString(
+              '',
+              302,
+              headers: {
+                'location': [
+                  'https://vpn.csust.edu.cn/enclient/#/login/wxLoginLoading?accessToken=fresh-gw',
+                ],
+              },
+            );
+          }
+          if (request.uri.path == '/enclient/api/users/info') {
+            if (gatewayProbes++ == 0) {
+              physicsProbeStarted.complete();
+              return physicsProbeReply.future;
+            }
+            return ResponseBody.fromString('{"code":0}', 200);
+          }
+          if (request.uri.path.startsWith('${CampusVpnSite.physics.root}/')) {
+            expect(cookie, contains('physics_fixture=keep'));
+            final body = switch (request.uri.pathSegments.last) {
+              'Index.aspx' => '<html>实验主页</html>',
+              'login.aspx' => 'true|',
+              'myalltasklist.aspx' =>
+                '<table id="gvList"><tr><th>编号</th></tr><tr><td>1</td>'
+                    '<td>样本实验</td><td>1</td><td>教师</td><td>地点</td>'
+                    '<td>2026-12-11 15:45 - 18:00</td><td>2</td><td>7周</td>'
+                    '</tr></table>',
+              'GeneralCourseScore.aspx' =>
+                '<table id="gvList"><tr><th>编号</th></tr>'
+                    '<tr><td>暂无记录</td></tr></table>',
+              'choosecourse.aspx' =>
+                '<table class="grid"><tr><th>项目名称</th></tr>'
+                    '<tr><td>暂无记录</td></tr></table>',
+              _ => throw StateError('unexpected physics fixture endpoint'),
+            };
+            return ResponseBody.fromString(body, 200);
+          }
+        }
+        throw StateError(
+          'unexpected request: ${request.method} ${request.uri}',
+        );
+      });
+      final credentials = _Credentials(
+        const CampusCredentials(studentId: _student, password: 'fixture'),
+      );
+      final store = createLocalCampusController(
+        credentials: credentials,
+        createHttp: () => CampusHttp(dio: Dio()..httpClientAdapter = adapter),
+      );
+      addTearDown(store.dispose);
+      await store.restore();
+      expect(store.isBound, isTrue);
+      expect(store.dorm, dorm);
+
+      final physics = store.refresh(CampusSource.physics);
+      await physicsProbeStarted.future;
+      final electricity = store.refresh(CampusSource.electricity);
+      await captchaCheckStarted.future;
+      physicsProbeReply.complete(
+        ResponseBody.fromString(
+          '{"code":"3010"}',
+          200,
+          headers: {
+            'set-cookie': [
+              'GUESTSESSIONID=late-guest; Path=/',
+              'rurl=late-redirect; Path=/',
+              'physics_fixture=keep; Path=${CampusVpnSite.physics.root}',
+            ],
+          },
+        ),
+      );
+      // Drain the released probe and let physics reach the shared flight.
+      await Future<void>.delayed(Duration.zero);
+      captchaCheckReply.complete(
+        ResponseBody.fromString('{"isNeed":false}', 200),
+      );
+      final ok = await electricity;
+      expect(
+        ok,
+        isTrue,
+        reason: 'error=${store.error(CampusSource.electricity)}',
+      );
+      expect(store.error(CampusSource.electricity), isNull);
+      expect(
+        store.data(CampusSource.electricity)?.entries.single.subtitle,
+        '27.75 度',
+      );
+      expect(
+        await physics,
+        isTrue,
+        reason: '${store.error(CampusSource.physics)}',
+      );
+      expect(store.data(CampusSource.physics)?.entries.single.title, '样本实验');
+      expect(casPosts, 1);
+      expect(ssoRequests, hasLength(1));
+      final ssoCookie = (ssoRequests.single.headers['cookie'] as String?) ?? '';
+      expect(ssoCookie, isNot(contains('GUESTSESSIONID=dirty-guest')));
+      expect(ssoCookie, isNot(contains('rurl=')));
+      expect(ssoCookie, isNot(contains('gate=')));
     },
   );
 }

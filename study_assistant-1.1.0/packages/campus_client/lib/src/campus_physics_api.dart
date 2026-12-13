@@ -29,7 +29,6 @@ class CampusPhysicsApi {
     final gateway = await CampusGateway(http).probe();
     switch (gateway) {
       case CampusGatewayStatus.expired:
-        http.forgetVpnSession();
         _platformAuthenticated = false;
         await reconnectGateway();
       case CampusGatewayStatus.uncertain:

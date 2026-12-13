@@ -215,6 +215,7 @@ _assembleStandaloneReminder({
     backgroundReminderGateway: gateway,
     cancelCampusDetails: cancelCampusDetails,
     manageBackgroundSchedule: manageBackgroundSchedule,
+    nativeReminderDeliveryEnabled: nativeDelivery,
     clock: effectiveClock,
     operationQueue: queue,
     hooks: ReminderCollaborationHooks(

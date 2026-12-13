@@ -860,16 +860,20 @@ class ChaoxingExamParser {
       // otherwise skip the unidentifiable historical row rather than guessing.
       var id = attr(row[1]!, 'data-examid');
       String? courseId, clazzId;
-      if (id == null || !_digitsOnlyRegex.hasMatch(id)) {
-        final identity = _accountCourseIdentityFromGo(row[0]!);
-        if (identity != null) {
-          id = identity.examId;
-          courseId = identity.courseId;
-          clazzId = identity.clazzId;
-        } else {
-          final explicitId = _explicitExamIdRegex.firstMatch(row[2]!);
-          id = explicitId?[1];
+      final identity = _accountCourseIdentityFromGo(row[0]!);
+      if (identity != null || row[0]!.contains('exam-ans/mycourse/transfer')) {
+        if (identity == null ||
+            (id != null &&
+                _digitsOnlyRegex.hasMatch(id) &&
+                id != identity.examId)) {
+          skippedWithoutId++;
+          continue;
         }
+        id = identity.examId;
+        courseId = identity.courseId;
+        clazzId = identity.clazzId;
+      } else if (id == null || !_digitsOnlyRegex.hasMatch(id)) {
+        id = _explicitExamIdRegex.firstMatch(row[2]!)?[1];
       }
       if (id == null || !_digitsOnlyRegex.hasMatch(id)) {
         skippedWithoutId++;

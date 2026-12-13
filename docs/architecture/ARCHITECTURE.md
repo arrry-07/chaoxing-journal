@@ -1,7 +1,7 @@
 # 学习通课业手记 · 架构导航（人机共用）
 
-- **基线 Commit**　架构总图、同步数据流、SQLite v11 物理表图与架构漫游统一锚定 `a62ba596ccb00682a807d6d1be8cf3d6b8234a50`（正式版 `v2.7.0+178` 最终主线提交，包含 `v2.7.0` Tag，覆盖 Route A P0–P5 治理终态与问题 b 多账号异常恢复重设计）。
-- **更新日期** 2026-12-10
+- **基线 Commit**　架构总图、同步数据流、SQLite v12 物理表图与架构漫游锚定 `3d144efcf6e081f0e36a8ce1c818c88ddc4067a1`（提醒历史批写的本地实现提交）。
+- **更新日期** 2026-12-13
 - **图件与发布身份**。候选和已公开版本分别见[当前工程状态](../ai-workflow/PROJECT_STATE.md)。
 - **适用范围**：`study_assistant-1.1.0/packages/`（4 个零 Flutter 纯 Dart 包）、`study_assistant-1.1.0/local_app/`（Flutter 界面/领域控制器/仓储实现与 Android 原生宿主/Pigeon 桥/后台提醒层）、`scripts/` 与 `.github/workflows/` 门禁及分发链路；`references/xuexitong-cli/` 仅作只读上游协议参考。
 
@@ -15,7 +15,7 @@
 
 - 交互式同步与提醒数据流子图：[打开同步与提醒交互式数据流图](./sync-reminder.dataflow.html)
 
-![原生提醒 SQLite v11 物理表结构](./reminder-db.erd.svg)
+![原生提醒 SQLite v12 物理表结构](./reminder-db.erd.svg)
 
 - [原生提醒 SQLite 物理表结构](./reminder-db.erd.html)结构定义见 [reminder-db.erd.json](./reminder-db.erd.json)。
 
@@ -60,7 +60,7 @@
 | Flutter 本地通知事务 | `services/local_notification_service.dart`、`local_notification_channels.dart`、`local_notification_transactions.dart`、`local_notification_schedulers.dart` | 管理 Android v3 有声渠道兼容迁移、校园独立通道 `campus_schedule_v1` 与 `staging`/`committed` 两阶段补偿账本 |
 | Pigeon 平台通道与原生宿主 | `local_app/pigeons/`（6 份 schema）、`lib/src/platform/generated/`、`android/.../pigeon/`、`MainActivity.kt`、`.../java/com/example/studyassistant/` | `pigeon: 27.3.0`（标准 `BinaryMessenger` 模式，无 JNI）覆盖全仓 11 条通道 / 88 个方法（12 份生成文件，手写 `MethodChannel` 归零），由 `verify_pigeon_freshness.py` 逐字节校验；`CampusCredentialsHostApi` 仅前台挂载，`LegacyAssignmentNotificationMigrator` 跑在专用 `"legacy-migrator"` 线程 |
 | 后台检查与原生提醒引擎 | `android/.../FlutterCheckWorker.kt`、`HeadlessWorkerShutdownCoordinator.kt`、`BackgroundReminderBridge.kt`、`AssignmentAlarmScheduler.kt`、`AssignmentNotificationPublisher.kt`、`ChaoxingNotificationListener.kt` | WorkManager 在拉起无界面引擎前先认领通知信号（仅 `outsideWindow` 回滚）；停止/超时经 `HeadlessWorkerShutdownCoordinator` 先通知 Dart `cancel` 再有界销毁引擎；闹钟到期复核资格与夜间静音窗后经 v3 渠道投递 |
-| 原生提醒库（7 文件单锁）与小组件 | `android/.../ReminderDatabase.kt`（543 行）、`ReminderDatabaseSchema.kt`（389 行）、`ReminderDbModelsAndMappers.kt`（426 行）、4 个分表文件（`ReminderAccountsTable.kt`、`ReminderSnapshotsAndEventsTable.kt`、`ReminderSignalsAndAttemptsTable.kt`、`ReminderHistoryAndEvidenceTable.kt`，均 `<=550` 行）与 `AssignmentWidgetProvider.kt` | 7 个同包文件共享 `ReminderDatabase` 单一 `@Synchronized` 监视器锁，SQLite v11 7 张表与 v1→v11 迁移零漂移；桌面小组件使用北京时间自然日差渲染 |
+| 原生提醒库与小组件 | `android/.../ReminderDatabase.kt`、`ReminderDatabaseSchema.kt`、`ReminderDbModelsAndMappers.kt`、4 个分表文件（`ReminderAccountsTable.kt`、`ReminderSnapshotsAndEventsTable.kt`、`ReminderSignalsAndAttemptsTable.kt`、`ReminderHistoryAndEvidenceTable.kt`）与 `AssignmentWidgetProvider.kt` | 7 个同包文件共享 `ReminderDatabase` 单一 `@Synchronized` 监视器锁，SQLite v12 共 8 张业务表。v11→v12 新增按账号和代次隔离的本机裁剪水位表；桌面小组件使用北京时间自然日差渲染 |
 | 应用更新、加密备份与脱敏日志 | `domain/update/app_update_controller.dart`、`services/app_update_service.dart`、`backup_service.dart`、`app_log_recorder.dart`、`feedback_submission_service.dart` | 管理双源（Gitee + GitHub）更新、Pigeon `ExternalLinksHostApi` 原生验签安装、SAF 口令加密备份（`BackupHostApi` + `BackupCrypto`）及前后台脱敏滚动日志 |
 | 工程门禁、ADR 与分发脚本 | `scripts/`（`verify_local_gate.py`、`check_governance_ratchets.py`、`verify_pigeon_freshness.py`、`run_android_tests.py`、`gitee_release_sync.py`）、`local_app/test/guards/`、`docs/adr/`（`0001`–`0012`） | 提供单向 DAG、四纯包零 Flutter、存储键三层守卫、Pigeon 零漂移、23 类 Android 测试清单、并行 CI（含 Tag 同 SHA 复用）与 Gitee 两步分发校验 |
 | 只读参考实现 | `references/xuexitong-cli/` | 上游超星协议只读对照参考，不参与构建且严禁直接修改 |
@@ -80,7 +80,8 @@
 3. **前后台双引擎检查与 Pigeon 版本化原生提醒链路**
    - 触发源涵盖前台同步、WorkManager 定时/信号检查（`FlutterCheckWorker` 先引擎前认领 `claimNotificationAttempt`，再拉起无界面 `backgroundMain`）与系统通知监听（`ChaoxingNotificationListener`）。
    - 写盘前经 Pigeon `BackgroundRemindersHostApi` 获取跨引擎租约、校验 `sessionEpoch` 并在单锁 7 文件 `ReminderDatabase` 标记 `pending_update`，再写领域仓储，随后凭读取期 `mutationVersion` 提交提醒计划并调度 `AssignmentAlarmScheduler`；WorkManager 取消/超时由 `HeadlessWorkerShutdownCoordinator` 先发 `BackgroundWorkerFlutterApi.cancel` 再单次销毁引擎，且仅 `outsideWindow` 允许回滚认领信号。
-   - `DeadlineUrgencyPolicy` 与 SQLite v11 `events.slot_kind` 协同保证跨时区重排与夜间静音窗二次校验。
+   - `DeadlineUrgencyPolicy` 与 SQLite `events.slot_kind` 协同保证跨时区重排与夜间静音窗二次校验。
+   - 原生每批历史在同一事务中按原顺序追加和裁剪。库内水位与历史一并提交，旧偏好水位在提交后镜像，退出时随历史和回执一起清除。
 4. **待办与设置端到端加密云同步链路**
    - `CloudSyncController` 管理 256-bit 恢复码，通过 `SecureSessionStore` / `CloudSyncKeyStore.kt` 将云同步主密钥密文持久化于 Android Keystore，并在内存中结合账号哈希经 HKDF-SHA256 派生 `vaultAuthKey`/`dataEncKey`；暂停或重置时先自增 `++_cloudRevision` 作废旧在途任务并放行新 `revision` 禁用态落盘。
    - `ManualCloudSyncEngine` 与 `SettingsCloudSyncEngine` 经 `SupabaseCloudSyncTransport` 调用独立 RPC；设置同步按片整组对账置顶、按字段三方合并课程与 `w-` 课业状态，持久化精确信封并依赖服务端最近 16 次密文哈希窗口返回 `applied_earlier`，CAS 冲突零写入、检查点损坏时保留恢复副本并暂停推送与备份导出；异常恢复回退至旧归档（`T1`）时按 `SettingsRollbackBaseline` 与 `PendingPinReconcileIntent` 执行三阶段回退对账，云同步页提供单槽未核对恢复副本核验与移除（正常态隐藏）。

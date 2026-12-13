@@ -65,6 +65,74 @@ class ReminderHistoryControlTest {
     }
 
     @Test
+    fun failedNativeBatchLeavesFullHistoryAndOlderObservationWritable() {
+        val name = "history-batch-rollback-${System.nanoTime()}.db"
+        try {
+            ReminderDatabase.openForTest(context, name).use { fileDb ->
+                val fileEpoch = fileDb.ensureActiveAccount(accountHash).sessionEpoch
+                ReminderHistoryStore.enableSession(context, fileDb, accountHash, fileEpoch, 1)
+                val late = ReminderHistoryStore.acquireObservationContext(
+                    context, fileDb, accountHash, fileEpoch,
+                )
+                val now = System.currentTimeMillis()
+                val observation = ReminderHistoryObservationInput(
+                    observationId = null,
+                    ordinal = 0,
+                    subjectKind = "assignment",
+                    subjectId = "fixture",
+                    logicalKey = "fixture",
+                    category = "deadline",
+                    stage = "scheduled",
+                    reasonCode = null,
+                    observedAt = now,
+                    scheduledAt = now + 1_000L,
+                    notificationId = 1,
+                    batchKey = null,
+                )
+                assertNull(ReminderHistoryStore.recordNativeObservations(
+                    context, fileDb, accountHash,
+                    List(500) { observation.copy(ordinal = it) },
+                ))
+                val before = historyRows(fileDb)
+                assertEquals(500, before.size)
+
+                fileDb.writableDatabase.execSQL(
+                    "CREATE TEMP TRIGGER reject_batch_row BEFORE INSERT ON reminder_history " +
+                        "WHEN NEW.logical_key = 'fixture-failure' BEGIN " +
+                        "SELECT RAISE(ABORT, 'synthetic history failure'); END",
+                )
+                val warning = ReminderHistoryStore.recordNativeObservations(
+                    context, fileDb, accountHash,
+                    listOf(
+                        observation.copy(logicalKey = "fixture-prefix"),
+                        observation.copy(logicalKey = "fixture-failure", ordinal = 1),
+                        observation.copy(logicalKey = "fixture-suffix", ordinal = 2),
+                    ),
+                )
+                assertTrue(warning.orEmpty().contains("synthetic history failure"))
+                ReminderDatabase.openForTest(context, name).use { reopened ->
+                    assertTrue("A failed batch changed the full history", before == historyRows(reopened))
+                    assertEquals("inserted", ReminderHistoryStore.appendObservation(
+                        context, reopened, late, observation.copy(observationId = "fixture-late"),
+                    ))
+                }
+            }
+        } finally {
+            context.deleteDatabase(name)
+        }
+    }
+
+    private fun historyRows(fileDb: ReminderDatabase) = fileDb.listReminderHistory(
+        accountHash = accountHash,
+        historyGeneration = 1L,
+        snapshotMaxId = null,
+        beforeId = null,
+        category = null,
+        subjectRefs = emptyList(),
+        limit = 500,
+    )
+
+    @Test
     fun logoutPausesOldGenerationAndFinishClearsHistoryIdempotently() {
         val enabled = ReminderHistoryStore.enableSession(
             context,

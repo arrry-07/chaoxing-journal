@@ -175,9 +175,12 @@ class BackgroundReminderGateway implements WriteLeasePort {
     () => _hostApi.rotateSessionEpoch(accountHash),
   );
 
-  Future<int> clearActiveAccount(String accountHash) => _epoch(
+  Future<int> clearActiveAccount(
+    String accountHash, {
+    required int expectedSessionEpoch,
+  }) => _epoch(
     'clearActiveAccount',
-    () => _hostApi.clearActiveAccount(accountHash),
+    () => _hostApi.clearActiveAccount(accountHash, expectedSessionEpoch),
   );
 
   Future<int> _epoch(String method, Future<int> Function() action) async {
@@ -905,12 +908,27 @@ class BackgroundReminderGateway implements WriteLeasePort {
     );
   }
 
-  Future<void> cancelAssignmentDeliveryKeepEvents(String accountHash) async {
+  Future<void> cancelAssignmentDeliveryKeepEvents(
+    String accountHash, {
+    required String? activeHash,
+    required int activeEpoch,
+    required bool clearOldAccount,
+  }) async {
     await _invokeStrictVoid(
       'cancelAssignmentDeliveryKeepEvents',
-      () => _hostApi.cancelAssignmentDeliveryKeepEvents(accountHash),
+      () => _hostApi.cancelAssignmentDeliveryKeepEvents(
+        accountHash,
+        activeHash,
+        activeEpoch,
+        clearOldAccount,
+      ),
     );
   }
+
+  Future<void> verifyAnonymousReminderPrivacy() => _invokeStrictVoid(
+    'verifyAnonymousReminderPrivacy',
+    () => _hostApi.cancelAssignmentDeliveryKeepEvents(null, null, 0, false),
+  );
 
   Future<TestDeadlineNotificationOutcome> sendTestDeadlineNotification({
     String? accountHash,

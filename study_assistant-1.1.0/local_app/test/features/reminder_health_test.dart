@@ -57,7 +57,10 @@ class _HealthGateway extends BackgroundReminderGateway {
   Future<int> ensureActiveAccount(String accountHash) async => 1;
 
   @override
-  Future<int> clearActiveAccount(String accountHash) async => 1;
+  Future<int> clearActiveAccount(
+    String accountHash, {
+    required int expectedSessionEpoch,
+  }) async => 1;
 
   @override
   Future<bool> isSessionCurrent(String accountHash, int sessionEpoch) async =>
@@ -82,7 +85,12 @@ class _HealthGateway extends BackgroundReminderGateway {
   }) async {}
 
   @override
-  Future<void> cancelAssignmentDeliveryKeepEvents(String accountHash) async {}
+  Future<void> cancelAssignmentDeliveryKeepEvents(
+    String accountHash, {
+    required String? activeHash,
+    required int activeEpoch,
+    required bool clearOldAccount,
+  }) async {}
 
   @override
   Future<ReminderPlanState> loadPlanState({

@@ -288,7 +288,10 @@ class DemoBackgroundReminderGateway extends BackgroundReminderGateway {
   }
 
   @override
-  Future<int> clearActiveAccount(String accountHash) async {
+  Future<int> clearActiveAccount(
+    String accountHash, {
+    required int expectedSessionEpoch,
+  }) async {
     if (_activeAccountHash == accountHash) _activeAccountHash = null;
     _activeEpoch++;
     return _activeEpoch;
@@ -516,7 +519,12 @@ class DemoBackgroundReminderGateway extends BackgroundReminderGateway {
   Future<void> cancelAssignmentReminders(String accountHash) async {}
 
   @override
-  Future<void> cancelAssignmentDeliveryKeepEvents(String accountHash) async {}
+  Future<void> cancelAssignmentDeliveryKeepEvents(
+    String accountHash, {
+    required String? activeHash,
+    required int activeEpoch,
+    required bool clearOldAccount,
+  }) async {}
 
   @override
   Future<TestDeadlineNotificationOutcome> sendTestDeadlineNotification({
@@ -618,6 +626,7 @@ class DemoCampusHttp extends CampusHttp {
     Map<String, String>? form,
     String? campusCardAuthorization,
     String? campusCardToken,
+    bool vpnHandshake = false,
   }) async {
     throw const CampusRequestException(CampusRequestFailure.network);
   }

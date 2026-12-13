@@ -3,15 +3,71 @@ package com.example.studyassistant
 import android.content.ContentValues
 import android.database.sqlite.SQLiteDatabase
 
+internal data class ReminderHistoryWriteResult(
+    val outcomes: List<ReminderHistoryInsertResult>,
+    val prunedThrough: Long,
+    val legacyPrunedThrough: Long,
+)
+
 /**
- * Operations on the `reminder_history` and `reminder_schedule_evidence` tables.
+ * Operations on reminder history, watermarks and schedule evidence.
  * Every method MUST execute strictly under the owning [ReminderDatabase]
  * singleton monitor lock.
  */
 internal class ReminderHistoryAndEvidenceTable(
     private val db: ReminderDatabase,
 ) {
-    fun insertReminderHistory(
+    fun insertReminderHistoryBatch(
+        observationContext: ReminderObservationContext,
+        observations: List<ReminderHistoryObservationInput>,
+        legacyPrunedThrough: Long,
+    ): ReminderHistoryWriteResult = db.transaction {
+        val (accountHash, sessionEpoch, historyGeneration, operationSequence) = observationContext
+        val storedPrunedThrough = db.readableDatabase.rawQuery(
+            "SELECT pruned_through FROM reminder_history_watermarks " +
+                "WHERE account_hash = ? AND history_generation = ?",
+            arrayOf(accountHash, historyGeneration.toString()),
+        ).use { if (it.moveToFirst()) it.getLong(0) else 0L }
+        var prunedThrough = maxOf(storedPrunedThrough, legacyPrunedThrough)
+        val outcomes = observations.map { observation ->
+            ReminderHistoryStore.validateObservation(
+                observation.subjectKind, observation.category, observation.stage, observation.logicalKey,
+            )
+            val now = System.currentTimeMillis()
+            insertReminderHistoryLocked(
+                accountHash = accountHash,
+                sessionEpoch = sessionEpoch,
+                historyGeneration = historyGeneration,
+                observationId = observation.observationId
+                    ?: "$historyGeneration:$operationSequence:${observation.ordinal}",
+                operationSequence = operationSequence,
+                subjectKind = observation.subjectKind,
+                subjectId = observation.subjectId,
+                logicalKey = observation.logicalKey,
+                category = observation.category,
+                stage = observation.stage,
+                reasonCode = observation.reasonCode,
+                observedAt = observation.observedAt ?: now,
+                scheduledAt = observation.scheduledAt,
+                notificationId = observation.notificationId,
+                batchKey = observation.batchKey,
+                retentionCutoff = now - ReminderHistoryStore.RETENTION_DAYS * ReminderDatabase.DAY_MILLIS,
+                maxRows = ReminderHistoryStore.MAX_ROWS_PER_ACCOUNT,
+                currentPrunedThrough = { prunedThrough },
+                persistPrunedThrough = { watermark ->
+                    db.writableDatabase.execSQL(
+                        "INSERT OR REPLACE INTO reminder_history_watermarks " +
+                            "(account_hash, history_generation, pruned_through) VALUES (?, ?, ?)",
+                        arrayOf<Any?>(accountHash, historyGeneration, watermark),
+                    )
+                    prunedThrough = watermark
+                },
+            )
+        }
+        ReminderHistoryWriteResult(outcomes, prunedThrough, legacyPrunedThrough)
+    }
+
+    fun insertReminderHistoryLocked(
         accountHash: String,
         sessionEpoch: Long,
         historyGeneration: Long,
@@ -31,7 +87,7 @@ internal class ReminderHistoryAndEvidenceTable(
         maxRows: Int,
         currentPrunedThrough: () -> Long,
         persistPrunedThrough: (Long) -> Unit,
-    ): ReminderHistoryInsertResult = db.transaction {
+    ): ReminderHistoryInsertResult {
         val duplicate = db.readableDatabase.rawQuery(
             "SELECT 1 FROM reminder_history " +
                 "WHERE account_hash = ? AND history_generation = ? " +
@@ -42,9 +98,9 @@ internal class ReminderHistoryAndEvidenceTable(
                 observationId,
             ),
         ).use { it.moveToFirst() }
-        if (duplicate) return@transaction ReminderHistoryInsertResult.DUPLICATE
+        if (duplicate) return ReminderHistoryInsertResult.DUPLICATE
         if (operationSequence <= currentPrunedThrough()) {
-            return@transaction ReminderHistoryInsertResult.EXPIRED
+            return ReminderHistoryInsertResult.EXPIRED
         }
 
         pruneHistoryBeforeLocked(
@@ -86,7 +142,7 @@ internal class ReminderHistoryAndEvidenceTable(
             currentPrunedThrough,
             persistPrunedThrough,
         )
-        ReminderHistoryInsertResult.INSERTED
+        return ReminderHistoryInsertResult.INSERTED
     }
 
     fun maxReminderHistoryId(
@@ -265,6 +321,7 @@ internal class ReminderHistoryAndEvidenceTable(
         db.transaction {
             db.writableDatabase.delete("reminder_history", null, null)
             db.writableDatabase.delete("reminder_schedule_evidence", null, null)
+            db.writableDatabase.delete("reminder_history_watermarks", null, null)
         }
     }
 

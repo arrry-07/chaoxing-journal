@@ -341,20 +341,14 @@ class CampusController extends ChangeNotifier {
     final current = _gatewayFlight;
     if (current != null) return current;
     final credentials = _binding;
-    if (credentials == null) {
+    if (credentials == null || _draft != null) {
       return Future<void>.error(
         const CampusAuthException(CampusAuthIssue.expired),
       );
     }
-    final auth = CampusAuth(_http);
-    final future = () async {
-      final challenge = await auth.begin(credentials.studentId);
-      if (challenge == null) return;
-      if (challenge.captcha != null) {
-        throw const CampusAuthException(CampusAuthIssue.captcha);
-      }
-      await auth.signIn(challenge, credentials.password, '');
-    }();
+    final future = CampusAuth(
+      _http,
+    ).renew(credentials.studentId, credentials.password);
     _gatewayFlight = future;
     return future.whenComplete(() {
       if (identical(_gatewayFlight, future)) _gatewayFlight = null;

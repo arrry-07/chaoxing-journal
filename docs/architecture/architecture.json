@@ -10,7 +10,7 @@
     "repository": {
       "url": "https://github.com/arrry-07/chaoxing-journal.git",
       "provider": "github",
-      "revision": "a62ba596ccb00682a807d6d1be8cf3d6b8234a50"
+      "revision": "3d144efcf6e081f0e36a8ce1c818c88ddc4067a1"
     },
     "views": [
       {
@@ -34,7 +34,7 @@
           "native_reminder_worker",
           "reminder_sqlite_widget"
         ],
-        "note": "Pigeon 强类型通道、引擎前认领、单锁 7 文件 SQLite v11 与 v3 有声渠道"
+        "note": "Pigeon 强类型通道、引擎前认领、单锁 7 文件 SQLite v12 与 v3 有声渠道"
       },
       {
         "id": "release_backup_flow",
@@ -388,19 +388,19 @@
       "type": "database",
       "label": "原生提醒库（7 文件）与小组件",
       "sublabel": "ReminderDatabase* · Widget",
-      "tag": "SQLite v11 单锁拆表",
+      "tag": "SQLite v12 单锁拆表",
       "sources": [
         {
           "path": "study_assistant-1.1.0/local_app/android/app/src/main/kotlin/com/example/studyassistant/ReminderDatabase.kt",
           "line": 13,
           "end_line": 75,
-          "label": "单锁 @Synchronized 外观（543 行）"
+          "label": "单锁 @Synchronized 外观"
         },
         {
           "path": "study_assistant-1.1.0/local_app/android/app/src/main/kotlin/com/example/studyassistant/ReminderDatabaseSchema.kt",
           "line": 12,
-          "end_line": 115,
-          "label": "SQLite v11 7 表 DDL 与迁移（389 行）"
+          "end_line": 117,
+          "label": "SQLite v12 八张表及索引的新库入口"
         },
         {
           "path": "study_assistant-1.1.0/local_app/android/app/src/main/kotlin/com/example/studyassistant/AssignmentWidgetProvider.kt",
@@ -409,7 +409,7 @@
           "label": "桌面小组件渲染与北京时间日差"
         }
       ],
-      "explanation": "原 2,430 行 ReminderDatabase.kt 按表拆分为 7 个 <=550 行同包文件并共享单一 @Synchronized 监视器锁，SQLite v11 7 张表 DDL 与 v1→v11 迁移零漂移。"
+      "explanation": "七个同包文件共用 ReminderDatabase 监视器。SQLite v12 新增按账号和历史代次隔离的裁剪水位，水位与每批历史一并提交。"
     },
     {
       "id": "chaoxing_remote",

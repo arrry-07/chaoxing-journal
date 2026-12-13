@@ -355,4 +355,407 @@ void main() {
     expect(summary.dueIn3Days, 2);
     expect(summary.completedToday, 0);
   });
+
+  group('FB-005 multi-source overdue audit and home filtering', () {
+    // 2026-12-12 12:00 Beijing time (UTC+8).
+    final fixedNow = DateTime.utc(2026, 12, 12, 4);
+    final sepStart = DateTime.utc(2026, 8, 31, 16);
+
+    test(
+      'manual source audit verifies overdue manual exam and todo enter ordinary home',
+      () {
+        final manualExamAt11 = _entry(
+          'manual-exam-11',
+          title: '手动定时考试(仅开考)',
+          kind: ManualEntry.kindExam,
+          at: DateTime.utc(2026, 12, 12, 3), // 11:00 CST
+        );
+        final manualOldTodo = _entry(
+          'manual-old-todo',
+          title: '往期手动待办',
+          kind: ManualEntry.kindTodo,
+          at: DateTime.utc(2026, 8, 15, 4), // Aug 15 12:00 CST
+        );
+        final manualFuture = _entry(
+          'manual-future',
+          title: '未来手动待办',
+          at: fixedNow.add(const Duration(hours: 2)),
+        );
+        final manualDone = _entry(
+          'manual-done',
+          title: '已完成手动待办',
+          at: fixedNow.subtract(const Duration(hours: 3)),
+          done: true,
+        );
+        final manualUndated = _entry('manual-undated', title: '无时间手动待办');
+
+        final entries = [
+          manualExamAt11,
+          manualOldTodo,
+          manualFuture,
+          manualDone,
+          manualUndated,
+        ];
+        final filtered = HomeManualTimeline.filterManualEntries(
+          entries,
+          now: fixedNow,
+        );
+        expect(
+          filtered.map((e) => e.id),
+          unorderedEquals([
+            manualExamAt11.id,
+            manualOldTodo.id,
+            manualFuture.id,
+            manualUndated.id,
+          ]),
+        );
+        final overdueFiltered = HomeManualTimeline.filterManualEntries(
+          entries,
+          deadline: AssignmentDeadlineFilter.overdue,
+          now: fixedNow,
+        );
+        expect(
+          overdueFiltered.map((e) => e.id),
+          unorderedEquals([manualExamAt11.id, manualOldTodo.id]),
+        );
+        final timeline = HomeManualTimeline.mergeAndSort(
+          assignments: const [],
+          manualEntries: filtered,
+          order: HomeSortOrder.deadlineAsc,
+          now: fixedNow,
+        );
+        final byId = {for (final item in timeline) item.itemId: item};
+        expect(
+          byId[manualExamAt11.pinKey]!.bucketAt(fixedNow),
+          AssignmentDeadlineBucket.overdue,
+        );
+        expect(
+          byId[manualOldTodo.pinKey]!.bucketAt(fixedNow),
+          AssignmentDeadlineBucket.overdue,
+        );
+      },
+    );
+
+    test(
+      'FB-005 campus ended exam and quiz are excluded from ordinary home',
+      () {
+        final endedExam = CampusEntry(
+          id: 'exam-ended',
+          title: '教务已结束考试',
+          subtitle: '一教101',
+          startAt: fixedNow.subtract(const Duration(hours: 2)), // 10:00 CST
+          endAt: fixedNow.subtract(const Duration(hours: 1)), // 11:00 CST
+          eventKind: CampusEventKind.exam,
+        );
+        final endEqNowExam = CampusEntry(
+          id: 'exam-end-eq-now',
+          title: '教务恰好到点考试',
+          startAt: fixedNow.subtract(const Duration(hours: 2)),
+          endAt: fixedNow,
+          eventKind: CampusEventKind.exam,
+        );
+        final inProgressExam = CampusEntry(
+          id: 'exam-in-progress',
+          title: '教务进行中考试',
+          startAt: fixedNow.subtract(const Duration(minutes: 30)),
+          endAt: fixedNow.add(const Duration(minutes: 30)),
+          eventKind: CampusEventKind.exam,
+        );
+        final futureExam = CampusEntry(
+          id: 'exam-future',
+          title: '教务未开考考试',
+          startAt: fixedNow.add(const Duration(hours: 1)),
+          endAt: fixedNow.add(const Duration(hours: 3)),
+          eventKind: CampusEventKind.exam,
+        );
+        final startOnlyExam = CampusEntry(
+          id: 'exam-start-only',
+          title: '教务仅开考时间考试',
+          startAt: fixedNow.subtract(const Duration(hours: 1)),
+          eventKind: CampusEventKind.exam,
+        );
+        final endedQuiz = CampusEntry(
+          id: 'quiz-ended',
+          title: '慕课已结束测验',
+          subtitle: '大学物理',
+          details: const {'类别': '测验'},
+          startAt: fixedNow.subtract(const Duration(hours: 2)),
+          endAt: fixedNow.subtract(const Duration(hours: 1)),
+          eventKind: CampusEventKind.mooc,
+        );
+        final endedPhy = CampusEntry(
+          id: 'phy-ended',
+          title: '已结束大物实验',
+          startAt: fixedNow.subtract(const Duration(hours: 2)),
+          endAt: fixedNow.subtract(const Duration(hours: 1)),
+          eventKind: CampusEventKind.phy,
+        );
+        final inProgressPhy = CampusEntry(
+          id: 'phy-in-progress',
+          title: '进行中大物实验',
+          startAt: fixedNow.subtract(const Duration(minutes: 20)),
+          endAt: fixedNow.add(const Duration(minutes: 40)),
+          eventKind: CampusEventKind.phy,
+        );
+
+        final allEvents = [
+          endedExam,
+          endEqNowExam,
+          inProgressExam,
+          futureExam,
+          startOnlyExam,
+          endedQuiz,
+          endedPhy,
+          inProgressPhy,
+        ];
+
+        final visibleAll = HomeManualTimeline.filterCampusEvents(
+          allEvents,
+          now: fixedNow,
+          query: '',
+          deadline: AssignmentDeadlineFilter.all,
+          type: AssignmentTypeFilter.all,
+        );
+        expect(
+          visibleAll.map((e) => e.id),
+          unorderedEquals([
+            inProgressExam.id,
+            futureExam.id,
+            startOnlyExam.id,
+            endedPhy.id,
+            inProgressPhy.id,
+          ]),
+        );
+
+        final visibleOverdue = HomeManualTimeline.filterCampusEvents(
+          allEvents,
+          now: fixedNow,
+          query: '',
+          deadline: AssignmentDeadlineFilter.overdue,
+          type: AssignmentTypeFilter.all,
+        );
+        expect(
+          visibleOverdue.map((e) => e.id),
+          unorderedEquals([startOnlyExam.id, endedPhy.id]),
+        );
+      },
+    );
+
+    test(
+      'FB-005 past-term MOOC homework is excluded across semester boundaries',
+      () {
+        final pastAutumnHw = CampusEntry(
+          id: 'mooc-past-1ms',
+          title: '往期慕课作业(-1ms)',
+          subtitle: '操作系统',
+          details: const {'类别': '作业'},
+          endAt: sepStart.subtract(const Duration(milliseconds: 1)),
+          eventKind: CampusEventKind.mooc,
+        );
+        final exactAutumnHw = CampusEntry(
+          id: 'mooc-exact-term',
+          title: '学期起点慕课作业',
+          subtitle: '操作系统',
+          details: const {'类别': '作业'},
+          endAt: sepStart,
+          eventKind: CampusEventKind.mooc,
+        );
+        final currentOverdueHw = CampusEntry(
+          id: 'mooc-cur-overdue',
+          title: '本学期逾期慕课作业',
+          subtitle: '操作系统',
+          details: const {'类别': '作业'},
+          endAt: fixedNow.subtract(const Duration(days: 1)),
+          eventKind: CampusEventKind.mooc,
+        );
+        final undatedHw = CampusEntry(
+          id: 'mooc-undated',
+          title: '无日期慕课作业',
+          subtitle: '操作系统',
+          details: const {'类别': '作业'},
+          eventKind: CampusEventKind.mooc,
+        );
+        final unknownCat = CampusEntry(
+          id: 'mooc-unknown-cat',
+          title: '未知类别慕课项',
+          subtitle: '操作系统',
+          endAt: sepStart.subtract(const Duration(days: 10)),
+          eventKind: CampusEventKind.mooc,
+        );
+
+        final autumnFiltered = HomeManualTimeline.filterCampusEvents(
+          [
+            pastAutumnHw,
+            exactAutumnHw,
+            currentOverdueHw,
+            undatedHw,
+            unknownCat,
+          ],
+          now: fixedNow,
+          query: '',
+          deadline: AssignmentDeadlineFilter.all,
+          type: AssignmentTypeFilter.all,
+        );
+        expect(
+          autumnFiltered.map((e) => e.id),
+          unorderedEquals([
+            exactAutumnHw.id,
+            currentOverdueHw.id,
+            undatedHw.id,
+            unknownCat.id,
+          ]),
+        );
+
+        // Spring term check: 2026-05-01 12:00 CST, semester start = Mar 1 00:00 CST.
+        final springNow = DateTime.utc(2026, 5, 1, 4);
+        final marStart = DateTime.utc(2026, 2, 28, 16);
+        final pastSpringHw = CampusEntry(
+          id: 'mooc-spring-past-1ms',
+          title: '寒假前慕课作业(-1ms)',
+          details: const {'类别': '作业'},
+          endAt: marStart.subtract(const Duration(milliseconds: 1)),
+          eventKind: CampusEventKind.mooc,
+        );
+        final exactSpringHw = CampusEntry(
+          id: 'mooc-spring-exact',
+          title: '春季起点慕课作业',
+          details: const {'类别': '作业'},
+          endAt: marStart,
+          eventKind: CampusEventKind.mooc,
+        );
+        final springFiltered = HomeManualTimeline.filterCampusEvents(
+          [pastSpringHw, exactSpringHw],
+          now: springNow,
+          query: '',
+          deadline: AssignmentDeadlineFilter.all,
+          type: AssignmentTypeFilter.all,
+        );
+        expect(springFiltered.map((e) => e.id), [exactSpringHw.id]);
+
+        // Exam/quiz exact 1ms boundaries around fixedNow.
+        final examBefore1ms = CampusEntry(
+          id: 'exam-before-1ms',
+          title: '教务结束前1ms考试',
+          endAt: fixedNow.subtract(const Duration(milliseconds: 1)),
+          eventKind: CampusEventKind.exam,
+        );
+        final examAfter1ms = CampusEntry(
+          id: 'exam-after-1ms',
+          title: '教务结束后1ms考试',
+          endAt: fixedNow.add(const Duration(milliseconds: 1)),
+          eventKind: CampusEventKind.exam,
+        );
+        final quizEqNow = CampusEntry(
+          id: 'quiz-eq-now',
+          title: '慕课到点测验',
+          details: const {'类别': '测验'},
+          endAt: fixedNow,
+          eventKind: CampusEventKind.mooc,
+        );
+        final quizAfter1ms = CampusEntry(
+          id: 'quiz-after-1ms',
+          title: '慕课未结束测验(+1ms)',
+          details: const {'类别': '测验'},
+          endAt: fixedNow.add(const Duration(milliseconds: 1)),
+          eventKind: CampusEventKind.mooc,
+        );
+        final quizUndated = CampusEntry(
+          id: 'quiz-undated',
+          title: '无结束时间测验',
+          details: const {'类别': '测验'},
+          eventKind: CampusEventKind.mooc,
+        );
+        final examAndQuizBoundary = HomeManualTimeline.filterCampusEvents(
+          [examBefore1ms, examAfter1ms, quizEqNow, quizAfter1ms, quizUndated],
+          now: fixedNow,
+          query: '',
+          deadline: AssignmentDeadlineFilter.all,
+          type: AssignmentTypeFilter.exam,
+        );
+        expect(
+          examAndQuizBoundary.map((e) => e.id),
+          unorderedEquals([examAfter1ms.id, quizAfter1ms.id, quizUndated.id]),
+        );
+
+        // January looks back to previous year September 1 (00:00 CST = 2025-08-31 16:00 UTC).
+        final janNow = DateTime.utc(2026, 1, 15, 4);
+        final prevAutumnStart = DateTime.utc(2025, 8, 31, 16);
+        final janPastHw = CampusEntry(
+          id: 'mooc-jan-past-1ms',
+          title: '上学年春季作业',
+          details: const {'类别': '作业'},
+          endAt: prevAutumnStart.subtract(const Duration(milliseconds: 1)),
+          eventKind: CampusEventKind.mooc,
+        );
+        final janExactHw = CampusEntry(
+          id: 'mooc-jan-exact',
+          title: '秋季起点作业',
+          details: const {'类别': '作业'},
+          endAt: prevAutumnStart,
+          eventKind: CampusEventKind.mooc,
+        );
+        final janAfter1msHw = CampusEntry(
+          id: 'mooc-jan-after-1ms',
+          title: '秋季起点后1ms作业',
+          details: const {'类别': '作业'},
+          endAt: prevAutumnStart.add(const Duration(milliseconds: 1)),
+          eventKind: CampusEventKind.mooc,
+        );
+        expect(
+          HomeManualTimeline.filterCampusEvents(
+            [janPastHw, janExactHw, janAfter1msHw],
+            now: janNow,
+            query: '作业',
+            deadline: AssignmentDeadlineFilter.overdue,
+            type: AssignmentTypeFilter.homework,
+          ).map((e) => e.id),
+          unorderedEquals([janExactHw.id, janAfter1msHw.id]),
+        );
+      },
+    );
+
+    test(
+      'FB-005 keeps current-term overdue items bottom-aligned in both asc and desc sorts',
+      () {
+        final fixedNow = DateTime.utc(2026, 12, 12, 4);
+        final activeCampus = CampusEntry(
+          id: 'c-active',
+          title: '未开考教务考试',
+          startAt: fixedNow.add(const Duration(hours: 2)),
+          endAt: fixedNow.add(const Duration(hours: 4)),
+          eventKind: CampusEventKind.exam,
+        );
+        final overdueCampusHw = CampusEntry(
+          id: 'c-overdue-hw',
+          title: '本学期逾期慕课作业',
+          details: const {'类别': '作业'},
+          endAt: fixedNow.subtract(const Duration(days: 1)),
+          eventKind: CampusEventKind.mooc,
+        );
+        final filtered = HomeManualTimeline.filterCampusEvents(
+          [activeCampus, overdueCampusHw],
+          now: fixedNow,
+          query: '',
+          deadline: AssignmentDeadlineFilter.all,
+          type: AssignmentTypeFilter.all,
+        );
+        for (final order in [
+          HomeSortOrder.deadlineAsc,
+          HomeSortOrder.deadlineDesc,
+        ]) {
+          final merged = HomeManualTimeline.mergeAndSort(
+            assignments: const [],
+            manualEntries: const [],
+            campusEvents: filtered,
+            order: order,
+            now: fixedNow,
+          );
+          expect(merged.map((e) => e.campus!.id).toList(), [
+            activeCampus.id,
+            overdueCampusHw.id,
+          ]);
+        }
+      },
+    );
+  });
 }

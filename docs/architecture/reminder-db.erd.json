@@ -2,14 +2,14 @@
   "schema_version": 1,
   "diagram_type": "erd",
   "meta": {
-    "title": "原生提醒状态库物理表结构 (SQLite v11 · 7 文件单锁拆分)",
+    "title": "原生提醒状态库物理表结构 (SQLite v12 · 7 文件单锁拆分)",
     "locale": "zh-CN",
     "output": "docs/architecture/reminder-db.erd.html",
     "quality_profile": "showcase",
     "repository": {
       "url": "https://github.com/arrry-07/chaoxing-journal.git",
       "provider": "github",
-      "revision": "a62ba596ccb00682a807d6d1be8cf3d6b8234a50"
+      "revision": "3d144efcf6e081f0e36a8ce1c818c88ddc4067a1"
     },
     "views": [
       {
@@ -38,9 +38,10 @@
         "focus": [
           "accounts",
           "reminder_history",
+          "reminder_history_watermarks",
           "reminder_schedule_evidence"
         ],
-        "note": "ReminderHistoryAndEvidenceTable 按 history_generation 追加全链路观测并锁定调度确认证据。"
+        "note": "ReminderHistoryAndEvidenceTable 按账号与代次追加历史，单次提交同时保存裁剪水位，调度确认证据各自更新。"
       }
     ]
   },
@@ -607,15 +608,47 @@
       "sources": [
         {
           "path": "study_assistant-1.1.0/local_app/android/app/src/main/kotlin/com/example/studyassistant/ReminderDatabaseSchema.kt",
-          "line": 331,
-          "end_line": 366,
+          "line": 335,
+          "end_line": 370,
           "label": "reminder_history 观测日志 DDL 与索引"
         },
         {
           "path": "study_assistant-1.1.0/local_app/android/app/src/main/kotlin/com/example/studyassistant/ReminderHistoryAndEvidenceTable.kt",
-          "line": 11,
-          "end_line": 35,
-          "label": "ReminderHistoryAndEvidenceTable 流水写入"
+          "line": 20,
+          "end_line": 65,
+          "label": "原生历史按批事务与逐行裁剪"
+        }
+      ]
+    },
+    {
+      "id": "reminder_history_watermarks",
+      "label": "reminder_history_watermarks",
+      "sublabel": "每账号每代次的已裁历史序号",
+      "tag": "HistoryAndEvidenceTable",
+      "row": 2,
+      "col": 0,
+      "attributes": [
+        {
+          "name": "account_hash",
+          "type": "TEXT",
+          "key": "pk"
+        },
+        {
+          "name": "history_generation",
+          "type": "INTEGER",
+          "key": "pk"
+        },
+        {
+          "name": "pruned_through",
+          "type": "INTEGER"
+        }
+      ],
+      "sources": [
+        {
+          "path": "study_assistant-1.1.0/local_app/android/app/src/main/kotlin/com/example/studyassistant/ReminderDatabaseSchema.kt",
+          "line": 372,
+          "end_line": 383,
+          "label": "账号与历史代次复合主键"
         }
       ]
     },
@@ -774,11 +807,11 @@
   "cards": [
     {
       "dot": "cyan",
-      "title": "SQLite v11 与 7 文件同包拆表（P4B）",
+      "title": "SQLite v12 与 7 文件单锁",
       "items": [
-        "assignment_reminders_v1.db 维持 DATABASE_VERSION = 11、7 张物理表与 108 列 DDL 零漂移",
-        "拆分为 ReminderDatabase(543) / Schema(389) / ModelsAndMappers(426) 及 4 个分表类(均 <=550 行)",
-        "v9→v10 接管 v3 有声渠道，v10→v11 为待触发事件回填 slot_kind 供跨时区重排"
+        "assignment_reminders_v1.db 升为 v12，保留原七张表，新增本机裁剪水位表",
+        "拆分为 ReminderDatabase、Schema、ModelsAndMappers 和四个分表类",
+        "既有迁移依次接管 v3 有声渠道与回填 slot_kind，进入 v12 只增加水位表"
       ]
     },
     {

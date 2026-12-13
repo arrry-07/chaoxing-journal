@@ -1472,6 +1472,16 @@ class LocalAssignmentRepository
     rejectedMessage: rejectedMessage,
   );
 
+  /// Serializes device metadata with other preference writers, without
+  /// opening an account scope during an unfinished account transition.
+  Future<T> runDeviceSettingsWrite<T>(
+    Future<T> Function(SharedPreferences prefs) action,
+  ) => _serialized(() async {
+    final prefs = await SharedPreferences.getInstance();
+    if (!crossEngineLockEnabled) await _reloadPrefsClearingDirtyFlag(prefs);
+    return action(prefs);
+  });
+
   @override
   Future<void> validateBackupOwner(BackupSnapshot snapshot, String account) =>
       _serialized(() async {

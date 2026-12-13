@@ -8,7 +8,7 @@ import 'package:study_assistant_mobile/src/services/background_reminder_gateway.
 class FakeBackgroundReminderGateway extends BackgroundReminderGateway {
   FakeBackgroundReminderGateway({
     this.available = true,
-    this.activeEpoch = 1,
+    int activeEpoch = 1,
     this.writeLeaseGranted = true,
     this.writeLeaseGate,
     this.onAcquireWriteLease,
@@ -16,10 +16,11 @@ class FakeBackgroundReminderGateway extends BackgroundReminderGateway {
     this.onIsSessionCurrent,
     this.onApplyPlan,
     this.onInspectHealth,
-  });
+  }) : _initialEpoch = activeEpoch;
 
   bool available;
-  int activeEpoch;
+  final int _initialEpoch;
+  final _accountEpochs = <String, int>{};
   bool writeLeaseGranted;
   Completer<void>? writeLeaseGate;
 
@@ -55,10 +56,23 @@ class FakeBackgroundReminderGateway extends BackgroundReminderGateway {
   @override
   Future<bool> isAvailable() async => available;
 
+  bool _matchesIdentity(String? hash, int epoch) =>
+      hash != null &&
+      activeAccountHash == hash &&
+      epoch > 0 &&
+      _accountEpochs[hash] == epoch;
+
+  int get activeEpoch => _accountEpochs[activeAccountHash] ?? _initialEpoch;
+
+  set activeEpoch(int value) => _accountEpochs[activeAccountHash!] = value;
+
+  int _epochFor(String hash) =>
+      _accountEpochs.putIfAbsent(hash, () => _initialEpoch);
+
   @override
   Future<int> ensureActiveAccount(String accountHash) async {
     activeAccountHash = accountHash;
-    return activeEpoch;
+    return _epochFor(accountHash);
   }
 
   @override
@@ -66,35 +80,42 @@ class FakeBackgroundReminderGateway extends BackgroundReminderGateway {
     required String? previousAccountHash,
     required String accountHash,
   }) async {
-    activeAccountHash = accountHash;
-    activeEpoch++;
-    return activeEpoch;
-  }
-
-  @override
-  Future<int> rotateSessionEpoch(String accountHash) async {
-    activeAccountHash = accountHash;
-    activeEpoch++;
-    return activeEpoch;
-  }
-
-  @override
-  Future<int> clearActiveAccount(String accountHash) async {
-    if (activeAccountHash == accountHash) {
-      activeAccountHash = null;
+    final active = activeAccountHash;
+    final previous = active != null && active != accountHash
+        ? active
+        : previousAccountHash;
+    if (previous != null && previous != accountHash) {
+      _accountEpochs[previous] = _epochFor(previous) + 1;
+      _accountEpochs[accountHash] = _epochFor(accountHash) + 1;
     }
-    activeEpoch++;
-    return activeEpoch;
+    return ensureActiveAccount(accountHash);
+  }
+
+  @override
+  Future<int> rotateSessionEpoch(String accountHash) async =>
+      _accountEpochs[accountHash] = _epochFor(accountHash) + 1;
+
+  @override
+  Future<int> clearActiveAccount(
+    String accountHash, {
+    required int expectedSessionEpoch,
+  }) async {
+    if (!_matchesIdentity(accountHash, expectedSessionEpoch)) {
+      throw StateError('stale_session');
+    }
+    return clearNativeAccount(accountHash);
+  }
+
+  Future<int> clearNativeAccount(String accountHash) async {
+    if (activeAccountHash == accountHash) activeAccountHash = null;
+    return _accountEpochs[accountHash] = _epochFor(accountHash) + 1;
   }
 
   @override
   Future<bool> isSessionCurrent(String accountHash, int sessionEpoch) async {
     isSessionCurrentCalls++;
-    if (onIsSessionCurrent != null) {
-      return await onIsSessionCurrent!(accountHash, sessionEpoch);
-    }
-    return (activeAccountHash == null || activeAccountHash == accountHash) &&
-        sessionEpoch == activeEpoch;
+    if (!_matchesIdentity(accountHash, sessionEpoch)) return false;
+    return await onIsSessionCurrent?.call(accountHash, sessionEpoch) ?? true;
   }
 
   @override
@@ -253,7 +274,30 @@ class FakeBackgroundReminderGateway extends BackgroundReminderGateway {
   }
 
   @override
-  Future<void> cancelAssignmentDeliveryKeepEvents(String accountHash) async {
+  Future<void> verifyAnonymousReminderPrivacy() async {
+    if (activeAccountHash != null) throw StateError('stale_session');
+  }
+
+  @override
+  Future<void> cancelAssignmentDeliveryKeepEvents(
+    String accountHash, {
+    required String? activeHash,
+    required int activeEpoch,
+    required bool clearOldAccount,
+  }) async {
+    final matches = activeHash == null
+        ? activeEpoch == 0
+        : _matchesIdentity(activeHash, activeEpoch);
+    if (!matches ||
+        accountHash.trim().isEmpty ||
+        (accountHash != activeHash) != clearOldAccount) {
+      throw StateError('stale_session');
+    }
+    if (clearOldAccount) await clearNativeAccount(accountHash);
+    await cancelPrivacyDelivery(accountHash);
+  }
+
+  Future<void> cancelPrivacyDelivery(String accountHash) async {
     cancelledAccounts.add(accountHash);
   }
 }

@@ -184,27 +184,14 @@ object BackgroundReminderBridge {
 
                 override fun clearActiveAccount(
                     accountHash: String,
+                    expectedSessionEpoch: Long,
                     callback: (Result<Long>) -> Unit,
                 ) {
                     tasks.executePigeon(callback) {
                         val validHash = requireNonBlank(accountHash, "accountHash")
-                        database.readAccount(validHash)?.let { previous ->
-                            BackgroundWorkScheduler.cancelAllForAccount(
-                                appContext,
-                                validHash,
-                                previous.sessionEpoch,
-                            )
-                        } ?: BackgroundWorkScheduler.retireLegacyWork(appContext)
-                        AssignmentNotificationPublisher.cancelForAccount(
-                            appContext,
-                            database,
-                            validHash,
+                        clearReminderAccountForSession(
+                            appContext, database, validHash, expectedSessionEpoch,
                         )
-                        val epoch = database.clearActiveAccount(validHash)
-                        if (database.activeAccount() == null) {
-                            AssignmentWidgetProvider.clearForUnauthenticated(appContext)
-                        }
-                        epoch
                     }
                 }
 
@@ -606,14 +593,17 @@ object BackgroundReminderBridge {
                 }
 
                 override fun cancelAssignmentDeliveryKeepEvents(
-                    accountHash: String,
+                    targetHash: String?,
+                    expectedActiveHash: String?,
+                    expectedActiveEpoch: Long,
+                    clearOldAccount: Boolean,
                     callback: (Result<Unit>) -> Unit,
                 ) {
                     tasks.executePigeon(callback) {
-                        AssignmentNotificationPublisher.cancelDeliveryForPrivacy(
-                            appContext,
-                            database,
-                            requireNonBlank(accountHash, "accountHash"),
+                        reconcilePrivacyDeliveryForSession(
+                            appContext, database,
+                            targetHash?.let { requireNonBlank(it, "targetHash") },
+                            expectedActiveHash, expectedActiveEpoch, clearOldAccount,
                         )
                     }
                 }
@@ -903,6 +893,73 @@ object BackgroundReminderBridge {
                 }
             },
         )
+    }
+
+    // Identity mutations and both privacy actions use the same reminder
+    // executor. This check must run inside the task, before system effects.
+    private fun requireCleanupIdentity(
+        database: ReminderDatabase,
+        activeHash: String?,
+        epoch: Long,
+    ) {
+        val matches = if (activeHash == null) {
+            epoch == 0L && database.activeAccount() == null
+        } else {
+            epoch > 0 && database.isSessionCurrent(activeHash, epoch)
+        }
+        if (!matches) {
+            throw FlutterError("stale_session", "原生提醒身份已变化，旧清理未执行", null)
+        }
+    }
+
+    internal fun clearReminderAccountForSession(
+        context: Context,
+        database: ReminderDatabase,
+        accountHash: String,
+        epoch: Long,
+    ): Long {
+        requireCleanupIdentity(database, accountHash, epoch)
+        return clearReminderAccount(context, database, accountHash)
+    }
+
+    internal fun reconcilePrivacyDeliveryForSession(
+        context: Context,
+        database: ReminderDatabase,
+        targetHash: String?,
+        activeHash: String?,
+        epoch: Long,
+        clearOldAccount: Boolean,
+    ) {
+        val anonymousOldCleanup = activeHash == null && epoch == 0L &&
+            targetHash != null && clearOldAccount
+        if (!anonymousOldCleanup) requireCleanupIdentity(database, activeHash, epoch)
+        if (targetHash == null && activeHash == null && !clearOldAccount) return
+        if (targetHash == null) {
+            throw FlutterError("stale_session", "原生提醒清理目标未确认", null)
+        }
+        if ((targetHash != activeHash) != clearOldAccount) {
+            throw FlutterError("stale_session", "原生提醒清理目标未确认", null)
+        }
+        if (clearOldAccount) {
+            clearReminderAccount(context, database, targetHash)
+        }
+        AssignmentNotificationPublisher.cancelDeliveryForPrivacy(context, database, targetHash)
+    }
+
+    private fun clearReminderAccount(
+        context: Context,
+        database: ReminderDatabase,
+        accountHash: String,
+    ): Long {
+        database.readAccount(accountHash)?.let { previous ->
+            BackgroundWorkScheduler.cancelAllForAccount(context, accountHash, previous.sessionEpoch)
+        } ?: BackgroundWorkScheduler.retireLegacyWork(context)
+        AssignmentNotificationPublisher.cancelForAccount(context, database, accountHash)
+        val epoch = database.clearActiveAccount(accountHash)
+        if (database.activeAccount() == null) {
+            AssignmentWidgetProvider.clearForUnauthenticated(context)
+        }
+        return epoch
     }
 
     internal fun applyPlanAndRecord(

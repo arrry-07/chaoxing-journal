@@ -1054,7 +1054,10 @@ class _TestGateway extends BackgroundReminderGateway {
   }
 
   @override
-  Future<int> clearActiveAccount(String accountHash) async {
+  Future<int> clearActiveAccount(
+    String accountHash, {
+    required int expectedSessionEpoch,
+  }) async {
     if (activeAccountHash == accountHash) {
       activeAccountHash = null;
       currentEpoch++;
@@ -1063,7 +1066,12 @@ class _TestGateway extends BackgroundReminderGateway {
   }
 
   @override
-  Future<void> cancelAssignmentDeliveryKeepEvents(String accountHash) async {}
+  Future<void> cancelAssignmentDeliveryKeepEvents(
+    String accountHash, {
+    required String? activeHash,
+    required int activeEpoch,
+    required bool clearOldAccount,
+  }) async {}
 
   @override
   Future<void> cancelAssignmentReminders(String accountHash) async {}

@@ -145,7 +145,10 @@ class _FakeGateway extends BackgroundReminderGateway {
   }
 
   @override
-  Future<int> clearActiveAccount(String accountHash) async {
+  Future<int> clearActiveAccount(
+    String accountHash, {
+    required int expectedSessionEpoch,
+  }) async {
     clearActiveAccountStarted?.complete();
     final gate = clearActiveAccountGate;
     if (gate != null) await gate.future;
@@ -289,7 +292,12 @@ class _FakeGateway extends BackgroundReminderGateway {
   }) async {}
 
   @override
-  Future<void> cancelAssignmentDeliveryKeepEvents(String accountHash) async {}
+  Future<void> cancelAssignmentDeliveryKeepEvents(
+    String accountHash, {
+    required String? activeHash,
+    required int activeEpoch,
+    required bool clearOldAccount,
+  }) async {}
 }
 
 class _FixedClient extends ChaoxingLocalClient {

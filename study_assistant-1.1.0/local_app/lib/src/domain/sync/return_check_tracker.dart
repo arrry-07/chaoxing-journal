@@ -226,6 +226,44 @@ class ReturnCheckTracker {
         observed != null &&
         !observed.isCompleted &&
         observed.status != 'returned';
+    final isAccountExam =
+        latestBefore.hasExamIdentity &&
+        latestBefore.reminderSourceKey == 'examAccount' &&
+        latestBefore.courseId == null &&
+        latestBefore.clazzId == null;
+    if (isAccountExam) {
+      if (observed == null) {
+        _returnCheckMessage = '本次未能确认提交状态，已保留原记录；请稍后刷新核对。';
+      } else if (observed.status == 'unknown' ||
+          observed.availability == AssignmentAvailability.unknown) {
+        _returnCheckMessage = '本次未能确认提交状态，已更新为待确认；确认前暂停提醒。';
+      } else if (observed.isCompleted) {
+        if (!latestBefore.isCompleted) {
+          final event = ReturnCheckConfirmation(
+            id: ++_nextConfirmationId,
+            accountEpoch: accountEpoch,
+            assignmentId: observed.id,
+            title: observed.title,
+            message: '《${observed.title}》已确认提交',
+            confirmedAt: _clock(),
+          );
+          _pendingReturnConfirmation = event;
+          _returnCheckMessage = event.message;
+        } else {
+          _returnCheckMessage =
+              '已确认提交：${observed.title}（${observed.statusLabel}）';
+        }
+      } else {
+        final lifecycle = observed.exam?.lifecycle;
+        final keepsReminder =
+            lifecycle == 'scheduled' || lifecycle == 'inProgress';
+        _returnCheckMessage = keepsReminder
+            ? '刚才的考试仍为${observed.statusLabel}，提醒继续保留。'
+            : '刚才的考试状态为${observed.statusLabel}。';
+      }
+      _syncNotifier();
+      return;
+    }
     final unconfirmed =
         observed == null ||
         observed.status == 'unknown' ||

@@ -1075,6 +1075,7 @@ class SessionController extends ChangeNotifier implements SessionReadPort {
               case NativeLoginRollback.clearNewAccount:
                 await _backgroundReminderGateway.clearActiveAccount(
                   newAccountHash,
+                  expectedSessionEpoch: _nativeSessionEpoch,
                 );
                 _accountHash = null;
                 _nativeSessionEpoch = 0;
@@ -1482,6 +1483,7 @@ class SessionController extends ChangeNotifier implements SessionReadPort {
         try {
           await _backgroundReminderGateway.clearActiveAccount(
             outgoingAccountHash,
+            expectedSessionEpoch: outgoingSessionEpoch,
           );
         } on Object {
           if (logoutGen != _epoch || _disposed) return;

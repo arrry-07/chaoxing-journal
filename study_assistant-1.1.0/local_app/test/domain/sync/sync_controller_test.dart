@@ -39,7 +39,9 @@ class _ControllableSyncClient extends ChaoxingLocalClient {
   List<SyncIssue> cannedIssues = const <SyncIssue>[];
   String? cannedWarning;
   Assignment? returnedWork;
+  Assignment? returnedAccountExam;
   int fetchCalls = 0;
+  int returnedAccountExamCalls = 0;
   final Map<String, Future<CourseChapterSnapshot> Function()> chapterHandlers =
       <String, Future<CourseChapterSnapshot> Function()>{};
 
@@ -98,8 +100,17 @@ class _ControllableSyncClient extends ChaoxingLocalClient {
   }
 
   @override
+  Future<List<Assignment>> fetchAssignments() => fetchAssignmentsWithOptions();
+
+  @override
   Future<Assignment?> fetchReturnedWork(Assignment target) async =>
       returnedWork;
+
+  @override
+  Future<Assignment?> fetchReturnedAccountExam(Assignment target) async {
+    returnedAccountExamCalls++;
+    return returnedAccountExam;
+  }
 }
 
 class _CountingRepository extends LocalAssignmentRepository {
@@ -885,6 +896,66 @@ void main() {
         expect(confirmation!.assignmentId, 'cx:work:101:202:701');
         expect(confirmation.message, '《离散数学作业》已确认提交');
         expect(h.sync.consumeReturnCheckConfirmation(), isNull);
+      },
+    );
+
+    test(
+      'routes account exam return check to fetchReturnedAccountExam and keeps noticeOnly on fetchAssignments',
+      () async {
+        TestStorageSeeder.empty();
+        final h = _assembleStandaloneSync();
+        addTearDown(() {
+          h.sync.dispose();
+          h.session.dispose();
+          h.queue.dispose();
+        });
+        await h.repo.activateAccount('student-1');
+        final accountExam = ChaoxingExamParser.make(
+          id: '9001',
+          title: '账号统考',
+          status: 'pending',
+          stateText: '未开始',
+          now: DateTime.utc(2026, 12, 8, 8),
+        );
+        final noticeExam = Assignment(
+          id: 'cx:examNotice:inbox:n-9002',
+          courseName: '考试通知',
+          title: '统考通知',
+          deadlineAt: DateTime.utc(2026, 12, 20),
+          requirementsText: '',
+          status: 'unknown',
+          lastSyncedAt: DateTime.utc(2026, 12, 8, 8),
+          source: AssignmentSource.exam,
+          exam: const ExamInfo(
+            examId: 'n-9002',
+            lifecycle: 'scheduled',
+            noticeOnly: true,
+          ),
+        );
+        await h.repo.mergeAndSave(<Assignment>[accountExam, noticeExam]);
+        await h.session.restoreSession();
+
+        h.client.returnedAccountExam = accountExam.copyWith(
+          status: 'submitted',
+          completedAt: DateTime.utc(2026, 12, 8, 10),
+          lastSyncedAt: DateTime.utc(2026, 12, 8, 10),
+        );
+        h.sync.beginAssignmentVisit(accountExam.id);
+        h.sync.markAssignmentVisitLeftApp();
+        await h.sync.checkReturnedAssignment();
+        expect(h.client.returnedAccountExamCalls, 1);
+        expect(h.client.fetchCalls, 0);
+        expect(
+          h.sync.consumeReturnCheckConfirmation()?.assignmentId,
+          accountExam.id,
+        );
+
+        h.client.cannedAssignments = <Assignment>[noticeExam];
+        h.sync.beginAssignmentVisit(noticeExam.id);
+        h.sync.markAssignmentVisitLeftApp();
+        await h.sync.checkReturnedAssignment();
+        expect(h.client.returnedAccountExamCalls, 1);
+        expect(h.client.fetchCalls, 1);
       },
     );
   });

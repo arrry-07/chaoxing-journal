@@ -51,6 +51,33 @@ class ReminderDatabaseMigrationTest {
     }
 
     @Test
+    fun v11ToV12PreservesTablesAndCreatesEmptyHistoryWatermarks() {
+        val name = "migration-v11-${System.nanoTime()}.db"
+        names.add(name)
+        val accountHash = "migration-v11"
+        createDatabase(name, version = 5, includeAttemptColumns = true, includeClaimToken = true) { db ->
+            insertAccount(db, accountHash, pendingVersion = 3, consumedVersion = 2)
+            seedLegacyRows(db, accountHash)
+            upgradeReminderSchema(context, ZoneId.of("Asia/Shanghai"), db, 5, 11)
+            db.version = 11
+        }
+
+        repeat(2) {
+            ReminderDatabase.openForTest(context, name).use { database ->
+                val db = database.readableDatabase
+                assertEquals(12, db.version)
+                assertMigratedBusinessDataIntact(database, accountHash)
+                assertEquals(FIXED_DAYTIME_NOW_MS + 3_600_000L,
+                    database.eventsForAccount(accountHash).single().notifyAt)
+                db.rawQuery("SELECT COUNT(*) FROM reminder_history_watermarks", null).use { rows ->
+                    assertTrue(rows.moveToFirst())
+                    assertEquals(0L, rows.getLong(0))
+                }
+            }
+        }
+    }
+
+    @Test
     fun v3ToV7PreservesAccountAndAddsClaimAndAttemptTables() {
         val name = "migration-v3-${System.nanoTime()}.db"
         names.add(name)
@@ -67,7 +94,7 @@ class ReminderDatabaseMigrationTest {
         val database = ReminderDatabase.openForTest(context, name)
         val account = database.readAccount("migration-v3")!!
 
-        assertEquals(11, database.readableDatabase.version)
+        assertEquals(12, database.readableDatabase.version)
         assertEquals(3L, account.pendingSignalVersion)
         assertEquals(2L, account.consumedSignalVersion)
         assertEquals(0L, account.attemptedSignalVersion)
@@ -96,7 +123,7 @@ class ReminderDatabaseMigrationTest {
         val database = ReminderDatabase.openForTest(context, name)
         val account = database.readAccount("migration-v4")!!
 
-        assertEquals(11, database.readableDatabase.version)
+        assertEquals(12, database.readableDatabase.version)
         assertEquals(8L, account.pendingSignalVersion)
         assertEquals(6L, account.consumedSignalVersion)
         assertEquals(7L, account.attemptedSignalVersion)
@@ -130,7 +157,7 @@ class ReminderDatabaseMigrationTest {
         val database = ReminderDatabase.openForTest(context, name)
         val account = database.readAccount("migration-v5")!!
 
-        assertEquals(11, database.readableDatabase.version)
+        assertEquals(12, database.readableDatabase.version)
         assertEquals("legacy-v5-token", account.claimToken)
         assertMigratedBusinessDataIntact(database, "migration-v5")
 
@@ -154,7 +181,7 @@ class ReminderDatabaseMigrationTest {
         val database = ReminderDatabase.openForTest(context, name)
         try {
             assertV7Indices(database.readableDatabase)
-            assertEquals(11, database.readableDatabase.version)
+            assertEquals(12, database.readableDatabase.version)
         } finally {
             database.close()
         }
@@ -196,7 +223,7 @@ class ReminderDatabaseMigrationTest {
             assertEquals("v6-evidence", evidence.single().logicalKey)
             assertEquals("recoveryPending", evidence.single().state)
             assertV7Indices(db)
-            assertEquals(11, db.version)
+            assertEquals(12, db.version)
         } finally {
             database.close()
         }
@@ -229,7 +256,7 @@ class ReminderDatabaseMigrationTest {
 
         val database = ReminderDatabase.openForTest(context, name)
         try {
-            assertEquals(11, database.readableDatabase.version)
+            assertEquals(12, database.readableDatabase.version)
             val state = database.readAccount(account)!!
             assertFalse(state.allowUrgentNightBreakthrough)
             assertEquals(AssignmentNotificationPublisher.CHANNEL_DEADLINES_V3, state.deadlineChannelId)
@@ -306,7 +333,7 @@ class ReminderDatabaseMigrationTest {
 
         val database = ReminderDatabase.openForTest(context, name)
         try {
-            assertEquals(11, database.readableDatabase.version)
+            assertEquals(12, database.readableDatabase.version)
             val legacyState = database.readAccount(legacyAccount)!!
             assertTrue(legacyState.allowUrgentNightBreakthrough)
             assertEquals(
@@ -380,7 +407,7 @@ class ReminderDatabaseMigrationTest {
 
         val database = ReminderDatabase.openForTest(context, name)
         try {
-            assertEquals(11, database.readableDatabase.version)
+            assertEquals(12, database.readableDatabase.version)
             assertEquals(
                 AssignmentNotificationPublisher.CHANNEL_DEADLINES_V3,
                 database.readAccount(v1Account)!!.deadlineChannelId,
@@ -515,7 +542,7 @@ class ReminderDatabaseMigrationTest {
 
         val database = ReminderDatabase.openForTest(context, name, upgradeZone = bangkok)
         try {
-            assertEquals(11, database.readableDatabase.version)
+            assertEquals(12, database.readableDatabase.version)
             val events = database.eventsForAccount(account).associateBy { it.assignmentId }
             val regularEvent = events["cx:work:1:2:migrated"]!!
             assertEquals("offset", regularEvent.slotKind)

@@ -478,8 +478,8 @@ svg[data-theme="light"] { --bg: #f4f5f7; --grid: #e9edf2; --canvas-dot: #e2e7ec;
         <text data-detail="fine" x="745" y="180.1" class="t-database" font-size="7" text-anchor="middle">StorageKeyRegistry</text>
         </g>
 
-        <g id="node-sqlite_reminder_db" data-node-id="sqlite_reminder_db" data-node-label="原生提醒状态库" tabindex="0" role="button" aria-label="聚焦原生提醒状态库，SQLite v11 · 7 文件单锁, 04 / 双存储提交" aria-pressed="false" data-node-kind="database" data-node-sublabel="SQLite v11 · 7 文件单锁" data-node-tag="mutationVersion" data-node-context="04 / 双存储提交">
-          <title>原生提醒状态库 · SQLite v11 · 7 文件单锁 · 04 / 双存储提交 · mutationVersion</title>
+        <g id="node-sqlite_reminder_db" data-node-id="sqlite_reminder_db" data-node-label="原生提醒状态库" tabindex="0" role="button" aria-label="聚焦原生提醒状态库，SQLite v12 · 7 文件单锁, 04 / 双存储提交" aria-pressed="false" data-node-kind="database" data-node-sublabel="SQLite v12 · 7 文件单锁" data-node-tag="mutationVersion" data-node-context="04 / 双存储提交">
+          <title>原生提醒状态库 · SQLite v12 · 7 文件单锁 · 04 / 双存储提交 · mutationVersion</title>
           <rect x="689" y="356" width="112" height="58" rx="6" class="c-mask"/>
           <rect x="689" y="356" width="112" height="58" rx="6" class="c-database" data-animate="node" style="--step:7" stroke-width="1.5"/>
           <g aria-hidden="true" data-semantic-sigil="database" class="semantic-sigil s-database" transform="translate(695 362) scale(0.6875)">
@@ -487,7 +487,7 @@ svg[data-theme="light"] { --bg: #f4f5f7; --grid: #e9edf2; --canvas-dot: #e2e7ec;
             <path d="M3 4v8c0 1.1 2.2 2 5 2s5-.9 5-2V4M3 8c0 1.1 2.2 2 5 2s5-.9 5-2"/>
           </g>
           <text data-node-label="" data-detail-anchor="" x="745" y="387" class="t-primary" font-size="10" font-weight="600" text-anchor="middle">原生提醒状态库</text>
-          <text data-detail="context" x="745" y="398" class="t-muted" font-size="7" text-anchor="middle">SQLite v11 · 7 文件单锁</text>
+          <text data-detail="context" x="745" y="398" class="t-muted" font-size="7" text-anchor="middle">SQLite v12 · 7 文件单锁</text>
         <text data-detail="fine" x="745" y="408.1" class="t-database" font-size="7" text-anchor="middle">mutationVersion</text>
         </g>
 

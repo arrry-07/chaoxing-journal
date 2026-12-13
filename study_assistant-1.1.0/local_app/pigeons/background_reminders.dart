@@ -521,7 +521,7 @@ abstract class BackgroundRemindersHostApi {
   int rotateSessionEpoch(String accountHash);
 
   @async
-  int clearActiveAccount(String accountHash);
+  int clearActiveAccount(String accountHash, int expectedSessionEpoch);
 
   @async
   bool isSessionCurrent(String accountHash, int sessionEpoch);
@@ -588,7 +588,12 @@ abstract class BackgroundRemindersHostApi {
   void cancelAssignmentReminders(String accountHash);
 
   @async
-  void cancelAssignmentDeliveryKeepEvents(String accountHash);
+  void cancelAssignmentDeliveryKeepEvents(
+    String? targetHash,
+    String? expectedActiveHash,
+    int expectedActiveEpoch,
+    bool clearOldAccount,
+  );
 
   @async
   ReminderHistoryControlDto getReminderHistoryControl(

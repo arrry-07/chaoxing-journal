@@ -574,4 +574,176 @@ void main() {
       }
     },
   );
+
+  testWidgets(
+    'FB-021 today circle, date numeral, today bar, and event dots stay non-overlapping across scales, themes, selection states, and month/week views',
+    (tester) async {
+      await (FontLoader(
+        Journal.bodyFamily,
+      )..addFont(rootBundle.load('assets/type/LXGWWenKaiScreen.ttf'))).load();
+      final now = DateTime.utc(2026, 11, 18, 2); // Beijing Nov 18 10:00
+
+      void assertTodayGeometry(String label) {
+        final cellFinder = find.byKey(
+          const ValueKey('calendar-day-2026-11-18'),
+        );
+        final circleFinder = find.descendant(
+          of: cellFinder,
+          matching: find.byType(AnimatedContainer),
+        );
+        final textFinder = find.descendant(
+          of: cellFinder,
+          matching: find.text('18'),
+        );
+        final barFinder = find.byKey(
+          const ValueKey('calendar-today-bar-2026-11-18'),
+        );
+        final dotsFinder = find.byKey(const ValueKey('calendar-dots-18'));
+
+        expect(cellFinder, findsOneWidget, reason: '$label: cell');
+        expect(circleFinder, findsOneWidget, reason: '$label: circle');
+        expect(textFinder, findsOneWidget, reason: '$label: text');
+        expect(barFinder, findsOneWidget, reason: '$label: bar');
+        expect(dotsFinder, findsOneWidget, reason: '$label: dots');
+
+        final cellRect = tester.getRect(cellFinder);
+        final circleRect = tester.getRect(circleFinder);
+        final textRect = tester.getRect(textFinder);
+        final barRect = tester.getRect(barFinder);
+        final dotsRect = tester.getRect(dotsFinder);
+
+        expect(
+          textRect.top,
+          greaterThanOrEqualTo(circleRect.top + 1.5),
+          reason: '$label: numeral top clearance inside circle',
+        );
+        expect(
+          textRect.bottom,
+          lessThanOrEqualTo(circleRect.bottom - 1.5),
+          reason: '$label: numeral bottom clearance inside circle',
+        );
+        expect(
+          textRect.left,
+          greaterThanOrEqualTo(circleRect.left + 1.5),
+          reason: '$label: numeral left clearance inside circle',
+        );
+        expect(
+          textRect.right,
+          lessThanOrEqualTo(circleRect.right - 1.5),
+          reason: '$label: numeral right clearance inside circle',
+        );
+
+        expect(
+          textRect.overlaps(barRect),
+          isFalse,
+          reason: '$label: numeral must not overlap today bar',
+        );
+        expect(
+          circleRect.overlaps(barRect),
+          isFalse,
+          reason: '$label: circle must not overlap today bar',
+        );
+        expect(
+          barRect.top,
+          greaterThanOrEqualTo(circleRect.bottom + 1.5),
+          reason: '$label: today bar must sit below circle with gap',
+        );
+
+        expect(
+          barRect.overlaps(dotsRect),
+          isFalse,
+          reason: '$label: today bar must not overlap event dots',
+        );
+        expect(
+          dotsRect.top,
+          greaterThanOrEqualTo(barRect.bottom + 1.5),
+          reason: '$label: event dots must sit below today bar with gap',
+        );
+
+        expect(
+          circleRect.top,
+          greaterThanOrEqualTo(cellRect.top - 0.01),
+          reason: '$label: circle within cell top',
+        );
+        expect(
+          dotsRect.bottom,
+          lessThanOrEqualTo(cellRect.bottom + 0.01),
+          reason: '$label: dots within cell bottom',
+        );
+        expect(tester.takeException(), isNull, reason: '$label: no exception');
+      }
+
+      for (final (themeName, theme) in [
+        ('light', StudyAssistantTheme.light),
+        ('dark', StudyAssistantTheme.dark),
+      ]) {
+        for (final scale in [1.0, 1.5, 2.0]) {
+          final store = _Store()
+            ..replaceAssignmentsForTest([
+              _work(
+                'today-work',
+                title: '今日作业',
+                deadlineAt: DateTime.utc(2026, 11, 18, 15, 59),
+              ),
+              _exam('today-exam', start: DateTime.utc(2026, 11, 18, 4)),
+            ]);
+          addTearDown(store.dispose);
+
+          tester.view.physicalSize = const Size(390, 844);
+          tester.view.devicePixelRatio = 1;
+          addTearDown(tester.view.resetPhysicalSize);
+          addTearDown(tester.view.resetDevicePixelRatio);
+
+          await tester.pumpWidget(
+            JournalScope(
+              data: store,
+              child: MaterialApp(
+                theme: theme,
+                themeAnimationDuration: Duration.zero,
+                builder: (context, child) => MediaQuery(
+                  data: MediaQuery.of(
+                    context,
+                  ).copyWith(textScaler: TextScaler.linear(scale)),
+                  child: child!,
+                ),
+                home: Scaffold(body: CalendarScreen(clock: () => now)),
+              ),
+            ),
+          );
+          await tester.pumpAndSettle();
+
+          // 1. Month view · today selected
+          assertTodayGeometry('$themeName scale=$scale month selected');
+
+          // 2. Month view · today unselected (select day 19)
+          final day19 = find.descendant(
+            of: find.byKey(const ValueKey('calendar-day-2026-11-19')),
+            matching: find.text('19'),
+          );
+          await tester.tap(day19);
+          await tester.pumpAndSettle();
+          assertTodayGeometry('$themeName scale=$scale month unselected');
+
+          // 3. Week view · today unselected
+          final weekToggle = find.byKey(const ValueKey('calendar-week-toggle'));
+          await tester.ensureVisible(weekToggle);
+          await tester.pumpAndSettle();
+          await tester.tap(weekToggle);
+          await tester.pumpAndSettle();
+          assertTodayGeometry('$themeName scale=$scale week unselected');
+
+          // 4. Week view · today selected
+          final todayInWeek = find.descendant(
+            of: find.byKey(const ValueKey('calendar-day-2026-11-18')),
+            matching: find.text('18'),
+          );
+          await tester.tap(todayInWeek);
+          await tester.pumpAndSettle();
+          assertTodayGeometry('$themeName scale=$scale week selected');
+
+          await tester.pumpWidget(const SizedBox.shrink());
+        }
+      }
+    },
+  );
 }

@@ -309,7 +309,17 @@ extension _TransportClient on ChaoxingLocalClient {
           requestToken?.isCancelled == true) {
         return null;
       }
-      readOptions?.throwIfRestricted();
+      readOptions?.checkRequest(breakerKind);
+      if (readOptions?.parallelAutomatic == true &&
+          shouldStop?.call() == true) {
+        throw const SyncReadException(
+          SyncIssue(
+            SyncIssueKind.partial,
+            '检查窗口已结束，已停止后续课程请求',
+            stage: 'request',
+          ),
+        );
+      }
       // The exam collector stops the group immediately once its circuit opens.
       final reportExamCircuit =
           breakerKind == '课程考试' || breakerKind == '课程考试补充';
@@ -358,11 +368,13 @@ extension _TransportClient on ChaoxingLocalClient {
       }
       final httpElapsedMs = watch.elapsedMilliseconds;
       if (generation != _sessionGeneration) return null;
-      readOptions?.throwIfRestricted();
+      final drainingAuth = readOptions?.drainingAuth == true;
+      if (!drainingAuth) readOptions?.throwIfRestricted();
       if (transportError != null) {
         final failure = _networkFailure(transportError, kind);
         _recordHttp(kind, httpElapsedMs, failed: true);
         readOptions?.stopOnRestriction(failure.issue);
+        readOptions?.throwIfRestricted();
         final opened = _registerTransientFailure(breakerKind, failure);
         if (opened && readOptions?.strictParallelRead == true) {
           readOptions!.stopOnRestriction(
@@ -389,8 +401,10 @@ extension _TransportClient on ChaoxingLocalClient {
         );
       }
       final received = response!;
-      onResponse?.call(received);
-      _rememberCookies(received);
+      if (!drainingAuth) {
+        onResponse?.call(received);
+        _rememberCookies(received);
+      }
       final parseWatch = Stopwatch()..start();
       ChaoxingResponseDecision outcome;
       try {
@@ -421,7 +435,7 @@ extension _TransportClient on ChaoxingLocalClient {
           requestToken?.isCancelled == true) {
         return null;
       }
-      readOptions?.throwIfRestricted();
+      if (readOptions?.drainingAuth != true) readOptions?.throwIfRestricted();
       if (outcome.issue?.kind == SyncIssueKind.verificationRequired) {
         _verificationTarget ??= verificationProbe ?? parsedUri;
       }
@@ -476,15 +490,18 @@ extension _TransportClient on ChaoxingLocalClient {
           ),
         );
       }
+      if (outcome.issue case final issue?) {
+        readOptions?.stopOnRestriction(issue);
+      }
+      readOptions?.throwIfRestricted();
       if (outcome.authExpired) {
         _consecutiveTransientFailures.remove(breakerKind);
         final error = ChaoxingAuthenticationException(status);
-        readOptions?.stopOnAuth(error);
+        readOptions?.stopOnAuth(error, breakerKind);
         throw error;
       }
       final issue = outcome.issue;
       if (issue != null) {
-        readOptions?.stopOnRestriction(issue);
         final failure = _AttemptFailure(
           issue,
           transient: ChaoxingRequestPolicy.isTransientIssue(issue),

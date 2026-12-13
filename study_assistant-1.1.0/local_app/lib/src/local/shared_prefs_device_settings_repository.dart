@@ -76,16 +76,30 @@ class SharedPrefsDeviceSettingsRepository
   }
 
   @override
-  Future<NotificationPrivacyFenceState> loadPrivacyState() async {
+  Future<NotificationPrivacyFenceState> loadPrivacyState({
+    bool reload = false,
+  }) async {
     final prefs = await SharedPreferences.getInstance();
+    if (reload) await _reloadPreferences(prefs);
     return (
-      showDetails: prefs.getBool(_notificationDetailsPref) ?? false,
+      showDetails: _showNotificationDetails(prefs),
       verifiedHidden: prefs.getBool(_privacyVerifiedHiddenPref) ?? false,
       privacyCleanupPending: prefs.getBool(_privacyCleanupPendingPref) ?? false,
       pendingNativeCleanupAccounts: Set<String>.unmodifiable(
         prefs.getStringList(_nativeCleanupAccountsPref) ?? const <String>[],
       ),
     );
+  }
+
+  bool _showNotificationDetails(SharedPreferences prefs) =>
+      prefs.getBool(_notificationDetailsPref) ?? false;
+
+  Future<void> _reloadPreferences(SharedPreferences prefs) => prefs.reload();
+
+  void _requireCurrentPrivacyWrite(bool Function()? isCurrent) {
+    if (isCurrent?.call() == false) {
+      throw StaleSessionWriteException('账号会话已变化，旧隐私清理已停止');
+    }
   }
 
   @override
@@ -104,18 +118,29 @@ class SharedPrefsDeviceSettingsRepository
     }
     return repo.runScopedWrite(
       (prefs) async {
-        if (showDetails) {
-          await prefs.remove(_privacyVerifiedHiddenPref);
+        if (showDetails &&
+            !await _writeBoolPreferenceAndVerify(
+              prefs,
+              _privacyVerifiedHiddenPref,
+              null,
+            )) {
+          throw StateError('通知隐私旧核验状态未能清除');
         }
-        if (!await prefs.setBool(_notificationDetailsPref, showDetails)) {
+        if (canCommit != null && !await canCommit()) {
+          throw StaleSessionWriteException('账号会话已变化，旧隐私清理已停止');
+        }
+        if (!await _writeBoolPreferenceAndVerify(
+          prefs,
+          _notificationDetailsPref,
+          showDetails,
+        )) {
           throw StateError('通知隐私设置未能保存');
         }
         if (!showDetails && verifiedHidden) {
-          await _writeBoolPreferenceAndVerify(
-            prefs,
-            _privacyVerifiedHiddenPref,
-            true,
-          );
+          if (canCommit != null && !await canCommit()) {
+            throw StaleSessionWriteException('账号会话已变化，旧隐私清理已停止');
+          }
+          await markPrivacyVerifiedHiddenIfDetailsDisabled();
         }
       },
       account: account,
@@ -124,20 +149,32 @@ class SharedPrefsDeviceSettingsRepository
   }
 
   @override
-  Future<void> markPrivacyVerifiedHiddenIfDetailsDisabled() async {
+  Future<void> markPrivacyVerifiedHiddenIfDetailsDisabled({
+    bool Function()? isCurrent,
+  }) async {
     final prefs = await SharedPreferences.getInstance();
-    if (prefs.getBool(_notificationDetailsPref) == false) {
-      await _writeBoolPreferenceAndVerify(
-        prefs,
-        _privacyVerifiedHiddenPref,
-        true,
-      );
+    _requireCurrentPrivacyWrite(isCurrent);
+    if (prefs.getStringList(_nativeCleanupAccountsPref)?.isNotEmpty ?? false) {
+      throw StateError('旧账号原生提醒清理状态未确认');
+    }
+    if (!_showNotificationDetails(prefs) &&
+        prefs.getBool(_privacyVerifiedHiddenPref) != true &&
+        !await _writeBoolPreferenceAndVerify(
+          prefs,
+          _privacyVerifiedHiddenPref,
+          true,
+        )) {
+      throw StateError('通知隐私核验未能保存');
     }
   }
 
   @override
-  Future<void> setPrivacyCleanupPending(bool pending) async {
+  Future<void> setPrivacyCleanupPending(
+    bool pending, {
+    bool Function()? isCurrent,
+  }) async {
     final prefs = await SharedPreferences.getInstance();
+    _requireCurrentPrivacyWrite(isCurrent);
     if (pending) {
       if (prefs.getBool(_privacyCleanupPendingPref) != true) {
         final saved = await prefs.setBool(_privacyCleanupPendingPref, true);
@@ -161,9 +198,11 @@ class SharedPrefsDeviceSettingsRepository
 
   @override
   Future<void> savePendingNativeCleanupAccounts(
-    Set<String> accountHashes,
-  ) async {
+    Set<String> accountHashes, {
+    bool Function()? isCurrent,
+  }) async {
     final prefs = await SharedPreferences.getInstance();
+    _requireCurrentPrivacyWrite(isCurrent);
     if (accountHashes.isEmpty) {
       final removed = await prefs.remove(_nativeCleanupAccountsPref);
       if (!removed) {
@@ -187,6 +226,26 @@ class SharedPrefsDeviceSettingsRepository
   }
 
   @override
+  Future<Set<String>> addPendingNativeCleanupAccount(
+    String accountHash, {
+    required bool Function() isCurrent,
+  }) {
+    final repo = _repository;
+    if (repo == null) {
+      throw StateError('原生提醒待清目标缺少设备写入仓储');
+    }
+    return repo.runDeviceSettingsWrite((prefs) async {
+      _requireCurrentPrivacyWrite(isCurrent);
+      final accounts = {
+        ...?prefs.getStringList(_nativeCleanupAccountsPref),
+        accountHash,
+      };
+      await savePendingNativeCleanupAccounts(accounts, isCurrent: isCurrent);
+      return accounts;
+    });
+  }
+
+  @override
   Future<bool> markLegacyScheduleCleanupDone() async {
     final prefs = await SharedPreferences.getInstance();
     if (prefs.getBool(_legacyScheduleCleanupPref) == true) {
@@ -202,15 +261,18 @@ class SharedPrefsDeviceSettingsRepository
   Future<bool> _writeBoolPreferenceAndVerify(
     SharedPreferences prefs,
     String key,
-    bool value,
+    bool? value,
   ) async {
     try {
-      if (await prefs.setBool(key, value)) return true;
+      final saved = value == null
+          ? await prefs.remove(key)
+          : await prefs.setBool(key, value);
+      if (saved) return true;
     } catch (_) {
       // Verify the durable value; the plugin can fail after updating memory.
     }
     try {
-      await prefs.reload();
+      await _reloadPreferences(prefs);
       return prefs.getBool(key) == value;
     } catch (_) {
       return false;

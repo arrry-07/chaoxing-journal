@@ -139,7 +139,12 @@ class _CapturingGateway extends BackgroundReminderGateway {
   }
 
   @override
-  Future<void> cancelAssignmentDeliveryKeepEvents(String accountHash) async {}
+  Future<void> cancelAssignmentDeliveryKeepEvents(
+    String accountHash, {
+    required String? activeHash,
+    required int activeEpoch,
+    required bool clearOldAccount,
+  }) async {}
 
   @override
   Future<bool> acquireWriteLease(String owner) async => true;

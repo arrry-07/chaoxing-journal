@@ -83,13 +83,25 @@ class CampusHttp {
   static const vpnHost = 'vpn.csust.edu.cn';
   static const hallHost = 'ehall.csust.edu.cn';
   static const cardHost = 'hxyxh5.csust.edu.cn';
+  static const cardSsoPath = '/berserker-auth/cas/login/wisedu';
   static const _hosts = {authHost, vpnHost, hallHost, cardHost};
   static const _redirects = {301, 302, 303, 307, 308};
+  static const _maxRedirectHops = 15;
+  // The card WebVPN GET was observed with a ticket redirect at hop index 15.
+  static const _cardSsoRedirectHops = 16;
+  static const _vpnSessionCookies = {
+    'access_token',
+    'GUESTSESSIONID',
+    'rurl',
+    'gate',
+  };
   static const _maxResponseBytes = 4 * 1024 * 1024;
   final Dio _dio;
   final DateTime Function() _clock;
   final _cancel = CancelToken();
   final _cookies = <String, Map<(String, String), _StoredCookie>>{};
+  int _vpnCookieEpoch = 0;
+  bool _renewingVpn = false;
 
   void close() {
     _cookies.clear();
@@ -97,8 +109,27 @@ class CampusHttp {
     _dio.close(force: true);
   }
 
-  void forgetVpnSession() =>
-      _cookies[vpnHost]?.removeWhere((key, _) => key.$1 != 'CASTGC');
+  bool get hasVpnAccessToken =>
+      _cookies[vpnHost]?.keys.any((key) => key.$1 == 'access_token') ?? false;
+
+  Future<void> duringVpnRenewal(Future<void> Function() renew) async {
+    _vpnCookieEpoch++;
+    _renewingVpn = true;
+    try {
+      await renew();
+    } finally {
+      _renewingVpn = false;
+      _vpnCookieEpoch++;
+    }
+  }
+
+  void forgetVpnSession() => _cookies[vpnHost]?.removeWhere(
+    (key, _) => _vpnSessionCookies.contains(key.$1),
+  );
+
+  void forgetVpnRedirect() => _cookies[vpnHost]?.removeWhere(
+    (key, _) => key.$1 == 'rurl' || key.$1 == 'gate',
+  );
 
   void acceptGatewaySession(CampusHttpPage callback) {
     final token = callback.gatewayAccessToken;
@@ -136,11 +167,20 @@ class CampusHttp {
     Map<String, String>? form,
     String? campusCardAuthorization,
     String? campusCardToken,
+    bool vpnHandshake = false,
   }) async {
     var next = uri;
     var payload = form;
     final originalHost = uri.host;
-    for (var hops = 0; hops <= 15; hops++) {
+    final maxHops =
+        form == null &&
+            originalHost == vpnHost &&
+            uri.path == '${CampusVpnSite.card.root}$cardSsoPath'
+        ? _cardSsoRedirectHops
+        : _maxRedirectHops;
+    final cookieEpoch = _vpnCookieEpoch;
+    final canUpdateVpnSession = vpnHandshake || !_renewingVpn;
+    for (var hops = 0; hops <= maxHops; hops++) {
       if (!isAllowed(next)) {
         throw const CampusRequestException(CampusRequestFailure.unsafeAddress);
       }
@@ -197,7 +237,11 @@ class CampusHttp {
         throw const CampusRequestException(CampusRequestFailure.network);
       }
       final status = response.statusCode!;
-      _rememberCookies(clean, response.headers['set-cookie'] ?? const []);
+      _rememberCookies(
+        clean,
+        response.headers['set-cookie'] ?? const [],
+        canUpdateVpnSession && cookieEpoch == _vpnCookieEpoch,
+      );
       final bytes = BytesBuilder(copy: false);
       try {
         await for (final chunk in response.data!.stream) {
@@ -219,7 +263,7 @@ class CampusHttp {
         return CampusHttpPage(clean, status, bytes.takeBytes());
       }
       final locations = response.headers['location'];
-      if (hops == 15 ||
+      if (hops == maxHops ||
           locations?.length != 1 ||
           locations!.single.trim().isEmpty) {
         throw CampusRequestException(CampusRequestFailure.redirect, status);
@@ -237,7 +281,11 @@ class CampusHttp {
     throw const CampusRequestException(CampusRequestFailure.redirect);
   }
 
-  void _rememberCookies(Uri uri, List<String> headers) {
+  void _rememberCookies(
+    Uri uri,
+    List<String> headers,
+    bool canUpdateVpnSession,
+  ) {
     if (headers.isEmpty) return;
     final byHost = _cookies.putIfAbsent(uri.host, () => {});
     for (final header in headers) {
@@ -246,6 +294,15 @@ class CampusHttp {
       try {
         cookie = Cookie.fromSetCookieValue(header);
       } on FormatException {
+        continue;
+      }
+      // Late source replies may still update source cookies. Only the current
+      // handshake may update gateway auth cookies during a renewal.
+      if (!canUpdateVpnSession &&
+          uri.host == vpnHost &&
+          (_vpnSessionCookies.contains(cookie.name) ||
+              cookie.name == 'CASTGC' ||
+              cookie.name == 'vpn_timestamp')) {
         continue;
       }
       final domain = cookie.domain?.toLowerCase().replaceFirst(

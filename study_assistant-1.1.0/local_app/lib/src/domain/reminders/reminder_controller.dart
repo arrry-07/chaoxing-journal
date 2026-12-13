@@ -118,6 +118,7 @@ class ReminderController extends ChangeNotifier {
     this.backgroundReminderGateway = const BackgroundReminderGateway(),
     this.cancelCampusDetails,
     this.manageBackgroundSchedule = true,
+    this.nativeReminderDeliveryEnabled = false,
     this.nativeLeaseOwner,
     this.notificationRemoteStart,
     this.backgroundSignalVersion,
@@ -147,6 +148,7 @@ class ReminderController extends ChangeNotifier {
   final BackgroundReminderGateway backgroundReminderGateway;
   final Future<void> Function()? cancelCampusDetails;
   final bool manageBackgroundSchedule;
+  final bool nativeReminderDeliveryEnabled;
   final String? nativeLeaseOwner;
   final NotificationRemoteStartContext? notificationRemoteStart;
   final int? backgroundSignalVersion;
@@ -180,6 +182,7 @@ class ReminderController extends ChangeNotifier {
   final ReminderWarningBuckets _warningBuckets = ReminderWarningBuckets();
 
   bool _privacyCleanupPending = false;
+  bool _privacyIdentityUncertain = false;
   int _campusPrivacyCleanupRevision = 0;
   final Set<String> _pendingNativeCleanupAccounts = <String>{};
   bool _widgetThemeSyncPending = false;
@@ -341,8 +344,17 @@ class ReminderController extends ChangeNotifier {
   Future<void> recordFailedNativeLogoutCleanup(
     String outgoingAccountHash,
   ) async {
-    _pendingNativeCleanupAccounts.add(outgoingAccountHash);
-    await _persistNativeCleanupAccounts();
+    final snap = _session.captureSnapshot();
+    bool isCurrent() => _privacySessionCurrent(snap);
+    final targets = await deviceSettings.addPendingNativeCleanupAccount(
+      outgoingAccountHash,
+      isCurrent: isCurrent,
+    );
+    if (!isCurrent()) return;
+    _pendingNativeCleanupAccounts
+      ..add(outgoingAccountHash)
+      ..retainAll(targets);
+    _privacyCleanupPending = true;
     syncNotifiersOnly();
   }
 
@@ -396,10 +408,22 @@ class ReminderController extends ChangeNotifier {
 
   Future<void> restorePrivacyStage({
     void Function(String warning)? onPrivacyCleanupWarning,
+    bool deviceGlobalOnly = false,
   }) async {
-    final startEpoch = _session.epoch;
-    final privacy = await deviceSettings.loadPrivacyState();
-    if (_session.epoch != startEpoch || isDisposed) return;
+    final snap = _session.captureSnapshot();
+    final NotificationPrivacyFenceState privacy;
+    try {
+      privacy = await deviceSettings.loadPrivacyState(reload: true);
+    } on Object {
+      if (_privacySessionCurrent(snap)) {
+        _privacyIdentityUncertain = true;
+        _privacyCleanupPending = true;
+        syncNotifiersOnly();
+      }
+      rethrow;
+    }
+    if (!_privacySessionCurrent(snap)) return;
+    _privacyIdentityUncertain = deviceGlobalOnly;
     final details = privacy.showDetails;
     final cleanupPending = privacy.privacyCleanupPending;
     final verifiedHidden = privacy.verifiedHidden;
@@ -414,11 +438,23 @@ class ReminderController extends ChangeNotifier {
     syncNotifiersOnly();
     if (_privacyCleanupPending) {
       try {
-        await cancelPrivateNotifications(
-          hideCampusDetails: !details && !verifiedHidden,
-        );
+        if (deviceGlobalOnly) {
+          await deviceSettings.setPrivacyCleanupPending(
+            true,
+            isCurrent: () => _privacySessionCurrent(snap),
+          );
+          if (manageBackgroundSchedule && _privacySessionCurrent(snap)) {
+            await _cancelLocalPrivacyDelivery(
+              snap,
+              hideCampus: !details,
+              identityKnown: false,
+            );
+          }
+        } else {
+          await _retryPrivacyCleanup(snap);
+        }
       } on Object catch (error) {
-        if (_session.epoch == startEpoch && !isDisposed) {
+        if (_privacySessionCurrent(snap)) {
           onPrivacyCleanupWarning?.call(privacyCleanupMessage(error));
         }
       }
@@ -643,41 +679,61 @@ class ReminderController extends ChangeNotifier {
   Future<void> saveNotificationDetails(bool value) {
     final snap = _session.captureSnapshot();
     return _runReminderOperation(snap, () async {
-      if (!_session.isSessionCurrent(snap)) return;
+      if (!_privacySessionCurrent(snap)) return;
       await markReminderMutationPending();
-      if (!_session.isSessionCurrent(snap)) return;
+      if (!_privacySessionCurrent(snap)) return;
       if (!value) {
+        if (_privacyIdentityUncertain) {
+          throw const _ReminderDomainFailure(
+            ReminderPrivacyCleanupIncompleteError(),
+          );
+        }
         final previousDetails = notificationService.showDetails;
         notificationService.showDetails = false;
         try {
-          await cancelPrivateNotifications(hideCampusDetails: true);
+          await _retryPrivacyCleanup(snap, explicitHide: true);
         } on Object {
+          if (!_privacySessionCurrent(snap)) return;
           notificationService.showDetails = previousDetails;
           syncNotifiersOnly();
           throw const _ReminderDomainFailure(
             ReminderPrivacyCleanupIncompleteError(),
           );
         }
-        if (!_session.isSessionCurrent(snap)) return;
+        if (!_privacySessionCurrent(snap)) return;
       }
       try {
         await deviceSettings.saveNotificationDetailsSetting(
           showDetails: value,
           verifiedHidden: !value,
           account: snap.authenticated ? snap.account : null,
-          canCommit: _session.scopedWriteGateFor(snap),
+          canCommit: _session.scopedWriteGateFor(
+            snap,
+            domainPredicate: () => _privacySessionCurrent(snap),
+          ),
         );
-      } on StaleSessionWriteException {
-        return;
+        if (!value) {
+          await _finishPrivacyCleanup(snap, clearedTargets: const {});
+        } else {
+          final privacy = await deviceSettings.loadPrivacyState(reload: true);
+          if (!_privacySessionCurrent(snap)) return;
+          _publishPrivacyState(privacy);
+        }
+      } on Object catch (error) {
+        if (!_privacySessionCurrent(snap)) return;
+        final privacy = await deviceSettings.loadPrivacyState(reload: true);
+        if (!_privacySessionCurrent(snap)) return;
+        _publishPrivacyState(privacy);
+        if (error is StaleSessionWriteException) {
+          throw StateError('通知隐私设置保存结果未确认，请重试');
+        }
+        rethrow;
       }
-      if (!_session.isSessionCurrent(snap)) return;
-      notificationService.showDetails = value;
-      _privacyCleanupPending = false;
-      syncNotifiersOnly();
+      if (!_privacySessionCurrent(snap)) return;
       await reconcileBackgroundControls();
-      if (!_session.isSessionCurrent(snap)) return;
+      if (!_privacySessionCurrent(snap)) return;
       await afterAssignmentsChanged();
-      if (!_session.isSessionCurrent(snap)) return;
+      if (!_privacySessionCurrent(snap)) return;
       if (_warningBuckets.isNotEmpty) {
         throw const _ReminderDomainFailure(
           ReminderPrivacySavedPartialUpdateError(),
@@ -1156,20 +1212,20 @@ class ReminderController extends ChangeNotifier {
     final scoped = snap.authenticated
         ? (_hooks.readCourseAssignments?.call() ?? const <Assignment>[])
         : <Assignment>[];
-    if (_privacyCleanupPending) {
+    if (_privacyCleanupPending && !_privacyIdentityUncertain) {
       try {
-        await cancelPrivateNotifications(
-          hideCampusDetails: !notificationService.showDetails,
-        );
+        await _retryPrivacyCleanup(snap);
+      } on StaleSessionWriteException {
+        return false;
       } on Object catch (error) {
-        if (!_session.isSessionCurrent(snap)) return false;
+        if (!_privacySessionCurrent(snap)) return false;
         _warningBuckets.addBucketWarning(
           ReminderWarningBucket.privacy,
           privacyCleanupMessage(error),
         );
         syncNotifiersOnly();
       }
-      if (!_session.isSessionCurrent(snap)) return false;
+      if (!_privacySessionCurrent(snap)) return false;
     }
     final effectiveCoursework = snap.authenticated
         ? (_hooks.readCourseworkState?.call() ??
@@ -2026,84 +2082,236 @@ class ReminderController extends ChangeNotifier {
   }
 
   // --- Notification privacy barrier ---
-  Future<void> cancelPrivateNotifications({
-    bool hideCampusDetails = false,
-  }) async {
-    _privacyCleanupPending = true;
-    syncNotifiersOnly();
+  Future<void> cancelPrivateNotifications() async {
+    final snap = _session.captureSnapshot();
+    bool isCurrent() => _privacySessionCurrent(snap);
     try {
-      await _persistPrivacyCleanupPending(true);
       if (manageBackgroundSchedule) {
-        if (hideCampusDetails) {
-          await cancelCampusDetails?.call();
-          _campusPrivacyCleanupRevision++;
-          syncNotifiersOnly();
-        }
         await notificationService.cancelPrivateSchedules();
+        if (!isCurrent()) return;
       }
-      final currentAccountHash = _session.accountHash;
-      final nativeTargets = <String>{
-        ..._pendingNativeCleanupAccounts,
-        if (_session.nativeReminderAvailable && currentAccountHash != null)
-          currentAccountHash,
-      };
-      var pendingChanged = false;
-      for (final target in nativeTargets) {
-        final pendingAccount = _pendingNativeCleanupAccounts.contains(target);
-        if (!_session.nativeReminderAvailable) {
-          // No bridge means no proof the old account was cleaned. Keep the
-          // durable target; deleting it here would silently lose retry state.
-          continue;
-        }
-        if (pendingAccount) {
-          // Account-level cleanup also cancels background work and alarms;
-          // delivery cleanup alone is not enough to retry a failed logout.
-          await backgroundReminderGateway.clearActiveAccount(target);
-        }
+      // The lifecycle caller may have switched the native identity before it
+      // commits the Dart account. Only act on its captured native identity.
+      if (_session.nativeReminderAvailable &&
+          snap.accountHash != null &&
+          snap.sessionEpoch > 0) {
         await backgroundReminderGateway.cancelAssignmentDeliveryKeepEvents(
-          target,
+          snap.accountHash!,
+          activeHash: snap.accountHash,
+          activeEpoch: snap.sessionEpoch,
+          clearOldAccount: false,
         );
-        if (pendingAccount && _pendingNativeCleanupAccounts.remove(target)) {
-          pendingChanged = true;
-        }
-      }
-      if (pendingChanged) {
-        // Retry evidence is only cleared after the native side confirmed the
-        // delivery cleanup for that old identity.
-        await _persistNativeCleanupAccounts();
-      }
-      if (_pendingNativeCleanupAccounts.isEmpty) {
-        await _persistPrivacyCleanupPending(false);
-        if (manageBackgroundSchedule) {
-          await deviceSettings.markPrivacyVerifiedHiddenIfDetailsDisabled();
-        }
-        _privacyCleanupPending = false;
-        syncNotifiersOnly();
-      } else {
-        // A failed account-level cleanup is still pending even when delivery
-        // cancellation succeeded. Keep the durable marker for the next retry.
-        await _persistPrivacyCleanupPending(true);
-        _privacyCleanupPending = true;
-        syncNotifiersOnly();
-        throw StateError('原生提醒通道不可用，旧账号清理状态未确认');
       }
     } on Object catch (error) {
+      if (!isCurrent()) return;
       _privacyCleanupPending = true;
       syncNotifiersOnly();
-      try {
-        await _persistPrivacyCleanupPending(true);
-      } on Object {
-        // The in-memory state remains fail-closed even if persistence fails.
-      }
+      await deviceSettings.setPrivacyCleanupPending(true, isCurrent: isCurrent);
       throw StateError(privacyCleanupMessage(error));
     }
   }
 
-  Future<void> _persistPrivacyCleanupPending(bool pending) =>
-      deviceSettings.setPrivacyCleanupPending(pending);
+  bool _privacySessionCurrent(SessionSnapshot snap) =>
+      !isDisposed &&
+      _session.isSessionCurrent(snap) &&
+      _session.accountHash == snap.accountHash &&
+      _session.nativeSessionEpoch == snap.sessionEpoch;
 
-  Future<void> _persistNativeCleanupAccounts() => deviceSettings
-      .savePendingNativeCleanupAccounts(_pendingNativeCleanupAccounts);
+  Future<void> _requirePrivacySession(SessionSnapshot snap) async {
+    final current = await _session.scopedWriteGateFor(
+      snap,
+      domainPredicate: () => _privacySessionCurrent(snap),
+    )();
+    if (!current) {
+      throw StaleSessionWriteException('账号会话已变化，旧隐私清理已停止');
+    }
+  }
+
+  Future<void> _cancelLocalPrivacyDelivery(
+    SessionSnapshot snap, {
+    required bool hideCampus,
+    bool identityKnown = true,
+  }) async {
+    Future<void> checkCurrent() async {
+      if (!_privacySessionCurrent(snap)) {
+        throw StaleSessionWriteException('账号会话已变化，旧隐私清理已停止');
+      }
+      if (identityKnown) await _requirePrivacySession(snap);
+    }
+
+    if (hideCampus) {
+      final cancelCampus = cancelCampusDetails;
+      if (cancelCampus == null) {
+        throw StateError('校园通知清理能力未确认');
+      }
+      await cancelCampus();
+      await checkCurrent();
+      _campusPrivacyCleanupRevision++;
+      syncNotifiersOnly();
+    }
+    await notificationService.cancelPrivateSchedules();
+    await checkCurrent();
+  }
+
+  Future<void> _retryPrivacyCleanup(
+    SessionSnapshot snap, {
+    bool explicitHide = false,
+  }) async {
+    bool isCurrent() => _privacySessionCurrent(snap);
+    final activeHash = snap.accountHash;
+    // A later read can revoke a known anonymous target. Only a fresh restore
+    // or this controller's own logout can authorize a new one.
+    final knownAnonymousTargets = activeHash == null
+        ? _pendingNativeCleanupAccounts.toSet()
+        : null;
+    await _requirePrivacySession(snap);
+    final initial = await deviceSettings.loadPrivacyState(reload: true);
+    if (!isCurrent()) return;
+    final nativeAvailable = _session.nativeReminderAvailable;
+    final persistedTargets = initial.pendingNativeCleanupAccounts;
+    final oldTargets = knownAnonymousTargets == null
+        ? persistedTargets
+        : persistedTargets.intersection(knownAnonymousTargets);
+    if (knownAnonymousTargets != null) {
+      _pendingNativeCleanupAccounts.retainAll(persistedTargets);
+    }
+    final clearedTargets = <String>{};
+    if (manageBackgroundSchedule) {
+      _privacyCleanupPending = true;
+      syncNotifiersOnly();
+      await deviceSettings.setPrivacyCleanupPending(true, isCurrent: isCurrent);
+    }
+    await _requirePrivacySession(snap);
+    try {
+      if (manageBackgroundSchedule) {
+        await _cancelLocalPrivacyDelivery(
+          snap,
+          hideCampus: explicitHide || !initial.showDetails,
+        );
+      }
+      if (!nativeAvailable &&
+          (oldTargets.isNotEmpty ||
+              (nativeReminderDeliveryEnabled && manageBackgroundSchedule))) {
+        throw StateError('原生提醒通道不可用，提醒清理状态未确认');
+      }
+      if (nativeAvailable &&
+          snap.authenticated &&
+          (activeHash == null || snap.sessionEpoch <= 0)) {
+        throw StateError('原生提醒身份未确认');
+      }
+      if (manageBackgroundSchedule &&
+          nativeAvailable &&
+          activeHash != null &&
+          (explicitHide ||
+              !initial.showDetails ||
+              !oldTargets.contains(activeHash))) {
+        await backgroundReminderGateway.cancelAssignmentDeliveryKeepEvents(
+          activeHash,
+          activeHash: activeHash,
+          activeEpoch: snap.sessionEpoch,
+          clearOldAccount: false,
+        );
+        await _requirePrivacySession(snap);
+      }
+      for (final target in oldTargets) {
+        if (target == activeHash) continue;
+        await backgroundReminderGateway.cancelAssignmentDeliveryKeepEvents(
+          target,
+          activeHash: activeHash,
+          activeEpoch: snap.sessionEpoch,
+          clearOldAccount: true,
+        );
+        await _requirePrivacySession(snap);
+        clearedTargets.add(target);
+      }
+      if (manageBackgroundSchedule && nativeAvailable && activeHash == null) {
+        await backgroundReminderGateway.verifyAnonymousReminderPrivacy();
+        await _requirePrivacySession(snap);
+      }
+    } on StaleSessionWriteException {
+      rethrow;
+    } on Object {
+      await _requirePrivacySession(snap);
+      if (clearedTargets.isNotEmpty) {
+        await _finishPrivacyCleanup(
+          snap,
+          clearedTargets: clearedTargets,
+          complete: false,
+          publishDetails: !explicitHide,
+        );
+      }
+      rethrow;
+    }
+    if (manageBackgroundSchedule || clearedTargets.isNotEmpty) {
+      await _finishPrivacyCleanup(
+        snap,
+        clearedTargets: clearedTargets,
+        complete: manageBackgroundSchedule && !explicitHide,
+        requireEmptyTargets: manageBackgroundSchedule,
+        publishDetails: !explicitHide,
+      );
+    }
+  }
+
+  Future<void> _finishPrivacyCleanup(
+    SessionSnapshot snap, {
+    required Set<String> clearedTargets,
+    bool complete = true,
+    bool requireEmptyTargets = true,
+    bool publishDetails = true,
+  }) async {
+    bool isCurrent() => _privacySessionCurrent(snap);
+    await _session.runSerializedSideEffect(snap, () async {
+      final latest = await deviceSettings.loadPrivacyState();
+      await _requirePrivacySession(snap);
+      final remaining = latest.pendingNativeCleanupAccounts.difference(
+        clearedTargets,
+      );
+      if (remaining.length != latest.pendingNativeCleanupAccounts.length) {
+        await deviceSettings.savePendingNativeCleanupAccounts(
+          remaining,
+          isCurrent: isCurrent,
+        );
+        await _requirePrivacySession(snap);
+      }
+      if (remaining.isEmpty && complete) {
+        if (!latest.showDetails) {
+          await deviceSettings.markPrivacyVerifiedHiddenIfDetailsDisabled(
+            isCurrent: isCurrent,
+          );
+          await _requirePrivacySession(snap);
+        }
+        await deviceSettings.setPrivacyCleanupPending(
+          false,
+          isCurrent: isCurrent,
+        );
+      }
+      final persisted = await deviceSettings.loadPrivacyState();
+      if (!isCurrent()) return;
+      _publishPrivacyState(persisted, publishDetails: publishDetails);
+      if (requireEmptyTargets && remaining.isNotEmpty) {
+        throw StateError('旧账号原生提醒清理状态未确认');
+      }
+    });
+  }
+
+  void _publishPrivacyState(
+    NotificationPrivacyFenceState privacy, {
+    bool publishDetails = true,
+  }) {
+    if (publishDetails) notificationService.showDetails = privacy.showDetails;
+    final persistedTargets = privacy.pendingNativeCleanupAccounts;
+    if (_session.accountHash == null) {
+      _pendingNativeCleanupAccounts.retainAll(persistedTargets);
+    } else {
+      _pendingNativeCleanupAccounts
+        ..clear()
+        ..addAll(persistedTargets);
+    }
+    _privacyCleanupPending =
+        privacy.privacyCleanupPending || persistedTargets.isNotEmpty;
+    syncNotifiersOnly();
+  }
 
   String privacyCleanupMessage(Object error) =>
       notificationService.lastWarning ??

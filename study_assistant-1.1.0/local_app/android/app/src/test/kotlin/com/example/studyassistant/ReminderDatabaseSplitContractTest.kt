@@ -15,7 +15,7 @@ class ReminderDatabaseSplitContractTest {
     @Test
     fun databaseIdentityAndStatusConstantsRemainLocked() {
         assertEquals("assignment_reminders_v1.db", ReminderDatabase.DATABASE_NAME)
-        assertEquals(11, ReminderDatabase.DATABASE_VERSION)
+        assertEquals(12, ReminderDatabase.DATABASE_VERSION)
         assertEquals("newAssignment", ReminderDatabase.EVENT_NEW)
         assertEquals("deadline", ReminderDatabase.EVENT_DEADLINE)
         assertEquals("pending", ReminderDatabase.STATUS_PENDING)

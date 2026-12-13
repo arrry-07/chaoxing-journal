@@ -705,4 +705,215 @@ void main() {
       }
     },
   );
+
+  test(
+    'FB-020 CampusAuth strips WebVPN rurl/gate redirect cookies before CAS sign-in and forgetVpnSession preserves CASTGC',
+    () async {
+      final proxyCas = CampusVpnSite.auth.uri('/authserver/login', {
+        'service':
+            'https://vpn.csust.edu.cn:443/enclient/api/users/auth/cas/callback',
+      });
+      final cardLogin = CampusVpnSite.card.uri(
+        '/berserker-auth/cas/login/wisedu',
+      );
+      const castgc = 'CASTGC';
+      const savedTicket = '$castgc=fixture-kept';
+      var cardProbes = 0;
+      final adapter = _RoutingAdapter((request) {
+        final cookie = (request.headers['cookie'] as String?) ?? '';
+        if (request.uri.path == cardLogin.path) {
+          return _reply(
+            302,
+            location: 'https://vpn.csust.edu.cn/enclient/',
+            cookies: [
+              'GUESTSESSIONID=dirty-guest; Path=/',
+              'rurl=${Uri.encodeComponent(cardLogin.toString())}; Path=/',
+              'gate=https://vpn.csust.edu.cn; Path=/',
+              if (cardProbes++ == 0) '$savedTicket; Path=/',
+            ],
+          );
+        }
+        if (request.uri.path == '/enclient/') {
+          return ResponseBody.fromString('<html>enclient</html>', 200);
+        }
+        if (request.uri.path ==
+            '/enclient/api/users/admin/custom/page/login/sso/cas') {
+          return _reply(302, location: proxyCas.toString());
+        }
+        if (request.uri.path == '${CampusVpnSite.auth.root}/authserver/login' &&
+            request.method == 'GET') {
+          return ResponseBody.fromString(
+            '<form id="pwdFromId"><input name="execution" value="exec-1">'
+            '<input id="pwdEncryptSalt" value="0123456789abcdef"></form>',
+            200,
+            headers: {
+              'set-cookie': ['GUESTSESSIONID=clean-cas; Path=/'],
+            },
+          );
+        }
+        if (request.uri.path ==
+            '${CampusVpnSite.auth.root}/authserver/checkNeedCaptcha.htl') {
+          return ResponseBody.fromString('{"isNeed":false}', 200);
+        }
+        if (request.uri.path == '${CampusVpnSite.auth.root}/authserver/login' &&
+            request.method == 'POST') {
+          // Real CSUST WebVPN redirects back to `rurl` instead of `/enclient/#accessToken=...`
+          // whenever a stale `rurl` cookie is present on the gateway host.
+          if (cookie.contains('rurl=') || cookie.contains('gate=')) {
+            return _reply(302, location: cardLogin.toString());
+          }
+          return _reply(
+            302,
+            location:
+                'https://vpn.csust.edu.cn/enclient/#/login/wxLoginLoading?accessToken=fresh-gw',
+          );
+        }
+        if (request.uri.path == '/enclient/api/users/info') {
+          return ResponseBody.fromString(
+            cookie.contains('access_token=fresh-gw')
+                ? '{"code":0}'
+                : '{"code":"3010"}',
+            200,
+          );
+        }
+        throw StateError('unexpected request: ${request.uri}');
+      });
+      final client = CampusHttp(dio: Dio()..httpClientAdapter = adapter);
+      // Pollute cookie jar via unauthenticated card SSO probe.
+      await client.request(cardLogin);
+      client.forgetVpnSession();
+      final auth = CampusAuth(client);
+      final challenge = await auth.begin('synthetic');
+      expect(challenge, isNotNull);
+      final begin = adapter.seen.singleWhere(
+        (request) =>
+            request.uri.path ==
+            '/enclient/api/users/admin/custom/page/login/sso/cas',
+      );
+      expect(begin.headers['cookie'], contains(savedTicket));
+      expect(begin.headers['cookie'], isNot(contains('GUESTSESSIONID=')));
+      // Simulate a concurrent unauthenticated probe injecting rurl/gate between begin() and signIn().
+      await client.request(cardLogin);
+      await auth.signIn(challenge!, 'fixture-pwd', '');
+      final casPost = adapter.seen.singleWhere(
+        (r) =>
+            r.method == 'POST' &&
+            r.uri.path == '${CampusVpnSite.auth.root}/authserver/login',
+      );
+      final postCookie = (casPost.headers['cookie'] as String?) ?? '';
+      expect(postCookie, isNot(contains('rurl=')));
+      expect(postCookie, isNot(contains('gate=')));
+      expect(postCookie, contains(savedTicket));
+    },
+  );
+
+  test(
+    'FB-020 permits 16 redirects only when the request starts at the card WebVPN login GET',
+    () async {
+      final cardLogin = CampusVpnSite.card.uri(
+        '/berserker-auth/cas/login/wisedu',
+      );
+      final platCallback = CampusVpnSite.card.uri('/plat/', {
+        'name': 'loginTransit',
+        'ticket': 'ST-16hop',
+      });
+      final chainReplies = <ResponseBody>[
+        for (var i = 0; i < 15; i++)
+          _reply(302, location: cardLogin.toString()),
+        _reply(302, location: platCallback.toString()),
+        ResponseBody.fromString('<html>plat</html>', 200),
+      ];
+      final okClient = CampusHttp(
+        dio: Dio()..httpClientAdapter = _FixtureAdapter(chainReplies),
+      );
+      final page = await okClient.request(cardLogin);
+      expect(page.status, 200);
+      expect(page.uri.queryParameters['ticket'], 'ST-16hop');
+
+      for (final (start, form, requests) in [
+        (cardLogin, null, 17),
+        (cardLogin, {'fixture': 'form'}, 16),
+        (CampusVpnSite.education.uri('/sso.jsp'), null, 16),
+        (Uri.https(CampusHttp.cardHost, cardLogin.path), null, 16),
+      ]) {
+        final loopAdapter = _RoutingAdapter(
+          (_) => _reply(302, location: cardLogin.toString()),
+        );
+        final loopClient = CampusHttp(
+          dio: Dio()..httpClientAdapter = loopAdapter,
+        );
+        await expectLater(
+          loopClient.request(start, form: form),
+          throwsA(
+            isA<CampusRequestException>().having(
+              (e) => e.code,
+              'code',
+              CampusRequestFailure.redirect,
+            ),
+          ),
+        );
+        expect(loopAdapter.seen, hasLength(requests));
+      }
+    },
+  );
+
+  test('FB-020 renewal preserves a confirmed active gateway session', () async {
+    final adapter = _RoutingAdapter((request) {
+      expect(request.uri.path, '/enclient/api/users/info');
+      expect(
+        request.headers['cookie'],
+        contains('access_token=active-fixture'),
+      );
+      return ResponseBody.fromString('{"code":0}', 200);
+    });
+    final client = CampusHttp(dio: Dio()..httpClientAdapter = adapter);
+    client.acceptGatewaySession(
+      CampusHttpPage(
+        Uri.https(CampusHttp.vpnHost, '/enclient/'),
+        200,
+        Uint8List(0),
+        gatewayAccessToken: 'active-fixture',
+      ),
+    );
+    await CampusAuth(client).renew('synthetic', 'fixture-pwd');
+    await CampusAuth(client).renew('synthetic', 'fixture-pwd');
+    expect(adapter.seen, hasLength(2));
+    expect(adapter.seen.every((request) => request.method == 'GET'), isTrue);
+  });
+
+  test(
+    'FB-020 renewal surfaces a captcha challenge without submitting it',
+    () async {
+      final casLogin = CampusVpnSite.auth.uri('/authserver/login');
+      final adapter = _RoutingAdapter((request) {
+        expect(request.method, 'GET');
+        return switch (request.uri.pathSegments.last) {
+          'cas' => _reply(302, location: casLogin.toString()),
+          'login' => ResponseBody.fromString(
+            '<form id="pwdFromId"><input name="execution" value="fixture">'
+            '<input id="pwdEncryptSalt" value="0123456789abcdef"></form>',
+            200,
+          ),
+          'checkNeedCaptcha.htl' => ResponseBody.fromString(
+            '{"isNeed":true}',
+            200,
+          ),
+          'getCaptcha.htl' => ResponseBody.fromString('fixture-image', 200),
+          _ => throw StateError('unexpected captcha fixture endpoint'),
+        };
+      });
+      final client = CampusHttp(dio: Dio()..httpClientAdapter = adapter);
+      await expectLater(
+        CampusAuth(client).renew('synthetic', 'fixture-pwd'),
+        throwsA(
+          isA<CampusAuthException>().having(
+            (error) => error.issue,
+            'issue',
+            CampusAuthIssue.captcha,
+          ),
+        ),
+      );
+      expect(adapter.seen, hasLength(4));
+    },
+  );
 }

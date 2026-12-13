@@ -2357,7 +2357,10 @@ class BackgroundRemindersHostApi {
     return pigeonVar_replyValue! as int;
   }
 
-  Future<int> clearActiveAccount(String accountHash) async {
+  Future<int> clearActiveAccount(
+    String accountHash,
+    int expectedSessionEpoch,
+  ) async {
     final pigeonVar_channelName =
         'dev.flutter.pigeon.study_assistant_mobile.BackgroundRemindersHostApi.clearActiveAccount$pigeonVar_messageChannelSuffix';
     final pigeonVar_channel = BasicMessageChannel<Object?>(
@@ -2366,7 +2369,7 @@ class BackgroundRemindersHostApi {
       binaryMessenger: pigeonVar_binaryMessenger,
     );
     final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(
-      <Object?>[accountHash],
+      <Object?>[accountHash, expectedSessionEpoch],
     );
     final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
 
@@ -2774,7 +2777,12 @@ class BackgroundRemindersHostApi {
     );
   }
 
-  Future<void> cancelAssignmentDeliveryKeepEvents(String accountHash) async {
+  Future<void> cancelAssignmentDeliveryKeepEvents(
+    String? targetHash,
+    String? expectedActiveHash,
+    int expectedActiveEpoch,
+    bool clearOldAccount,
+  ) async {
     final pigeonVar_channelName =
         'dev.flutter.pigeon.study_assistant_mobile.BackgroundRemindersHostApi.cancelAssignmentDeliveryKeepEvents$pigeonVar_messageChannelSuffix';
     final pigeonVar_channel = BasicMessageChannel<Object?>(
@@ -2783,7 +2791,12 @@ class BackgroundRemindersHostApi {
       binaryMessenger: pigeonVar_binaryMessenger,
     );
     final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(
-      <Object?>[accountHash],
+      <Object?>[
+        targetHash,
+        expectedActiveHash,
+        expectedActiveEpoch,
+        clearOldAccount,
+      ],
     );
     final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
 

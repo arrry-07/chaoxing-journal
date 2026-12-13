@@ -2587,6 +2587,7 @@ class _CalendarScreenState extends State<CalendarScreen>
                       curve: JournalMotion.easeOut,
                       width: circleSize,
                       height: circleSize,
+                      padding: const EdgeInsets.all(JournalSpacing.xxs),
                       alignment: Alignment.center,
                       decoration: BoxDecoration(
                         shape: BoxShape.circle,
@@ -2597,28 +2598,28 @@ class _CalendarScreenState extends State<CalendarScreen>
                             ? Border.all(color: journal.accent, width: 1.5)
                             : null,
                       ),
-                      child: Stack(
-                        alignment: Alignment.center,
-                        children: [
-                          FittedBox(
-                            fit: BoxFit.scaleDown,
-                            child: Text(
-                              '$day',
-                              maxLines: 1,
-                              softWrap: false,
-                              style: journal.time.copyWith(
-                                color: isOutOfCurrentMonth && !isSelected
-                                    ? journal.subtle
-                                    : dateTextColor,
-                                fontWeight: isSelected || isToday
-                                    ? FontWeight.w700
-                                    : FontWeight.w500,
-                              ),
-                            ),
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text(
+                          '$day',
+                          maxLines: 1,
+                          softWrap: false,
+                          style: journal.time.copyWith(
+                            color: isOutOfCurrentMonth && !isSelected
+                                ? journal.subtle
+                                : dateTextColor,
+                            fontWeight: isSelected || isToday
+                                ? FontWeight.w700
+                                : FontWeight.w500,
                           ),
-                          if (isToday)
-                            Positioned(
-                              bottom: 3,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: JournalSpacing.xxs),
+                    SizedBox(
+                      height: 2,
+                      child: isToday
+                          ? Center(
                               child: Container(
                                 key: ValueKey(
                                   'calendar-today-bar-${date.year}-${date.month}-$day',
@@ -2626,15 +2627,12 @@ class _CalendarScreenState extends State<CalendarScreen>
                                 width: 10,
                                 height: 2,
                                 decoration: BoxDecoration(
-                                  color: isSelected
-                                      ? journal.onPrimaryFill
-                                      : journal.accent,
-                                  borderRadius: BorderRadius.circular(1),
+                                  color: journal.accent,
+                                  borderRadius: JournalRadius.fullBorder,
                                 ),
                               ),
-                            ),
-                        ],
-                      ),
+                            )
+                          : const SizedBox.shrink(),
                     ),
                     const SizedBox(height: JournalSpacing.xxs),
                     SizedBox(
@@ -2736,9 +2734,9 @@ class _CalendarScreenState extends State<CalendarScreen>
 
   double _calendarCellHeight(TextScaler textScaler) {
     final circleSize = (textScaler.scale(14) * 1.9).clamp(32.0, 46.0);
-    // Circle + 2dp gap + 7dp dot row + 3dp vertical margin; cells keep a
-    // 48dp touch target.
-    return math.max(48.0, circleSize + 12.0);
+    // Circle + 2dp gap + 2dp today bar slot + 2dp gap + 7dp dot row + 3dp
+    // vertical margin; cells keep a 48dp touch target.
+    return math.max(48.0, circleSize + 16.0);
   }
 }
 

@@ -1,6 +1,7 @@
 package com.example.studyassistant
 
 import android.content.Context
+import android.content.SharedPreferences
 import android.util.Log
 import java.util.UUID
 
@@ -71,8 +72,10 @@ object ReminderHistoryStore {
     private const val KEY_LAST_PURGE_TOKEN = "last_purge_token"
     private const val KEY_NEXT_SEQUENCE = "next_operation_sequence"
     private const val KEY_PRUNED_PREFIX = "pruned_through_"
+    private const val MIRROR_WARNING = "提醒记录已提交，裁剪水位待同步"
 
     private val lock = Any()
+    private val pendingWatermarkMirrors = mutableSetOf<String>()
 
     private val categories = setOf(
         "newAssignment",
@@ -171,7 +174,7 @@ object ReminderHistoryStore {
         observationContext: ReminderObservationContext,
         observation: ReminderHistoryObservationInput,
     ): String = synchronized(lock) {
-        appendLocked(context, database, observationContext, observation)
+        appendLocked(context, database, observationContext, observation).first
     }
 
     fun recordNativeObservations(
@@ -185,7 +188,8 @@ object ReminderHistoryStore {
             val prefs = prefs(context)
             if (!prefs.getBoolean(KEY_RECORDING, false) ||
                 prefs.getBoolean(KEY_PURGE_PENDING, false) ||
-                prefs.getString(KEY_OWNER_HASH, null) != accountHash
+                prefs.getString(KEY_OWNER_HASH, null) != accountHash ||
+                !prefs.contains(KEY_OWNER_EPOCH)
             ) {
                 return@synchronized null
             }
@@ -201,24 +205,12 @@ object ReminderHistoryStore {
                 historyGeneration = generation,
                 operationSequence = next,
             )
-            var warning: String? = null
-            for (observation in observations) {
-                val result = runCatching {
-                    appendLocked(
-                        context,
-                        database,
-                        observationContext,
-                        observation,
-                    )
-                }.getOrElse {
-                    warning = "提醒记录未能保存：${it.message.orEmpty()}"
-                    "unavailable"
-                }
-                if (result == "unavailable" || result == "stale") {
-                    Log.w("ReminderHistory", "native_observation_$result")
-                }
+            try {
+                writeObservationsLocked(prefs, database, observationContext, observations).second
+            } catch (error: Exception) {
+                Log.w("ReminderHistory", "native_observation_unavailable")
+                "提醒记录未能保存：${error.message.orEmpty()}"
             }
-            warning
         }
     }
 
@@ -283,8 +275,8 @@ object ReminderHistoryStore {
                     }
                 }
             }
-            val result = runCatching {
-                appendLocked(
+            val result = try {
+                val (status, mirrorWarning) = appendLocked(
                     context,
                     database,
                     observationContext,
@@ -303,8 +295,10 @@ object ReminderHistoryStore {
                         batchKey = outcome.batchKey,
                     ),
                 )
-            }.getOrElse {
-                warning = "提醒记录未能保存：${it.message.orEmpty()}"
+                mirrorWarning?.let { warning = it }
+                status
+            } catch (error: Exception) {
+                warning = "提醒记录未能保存：${error.message.orEmpty()}"
                 "unavailable"
             }
             when (result) {
@@ -557,6 +551,7 @@ object ReminderHistoryStore {
                 "提醒历史清理完成状态未能保存",
             )
         }
+        pendingWatermarkMirrors.clear()
         mapOf(
             "cleared" to true,
             "historyGeneration" to generation,
@@ -609,49 +604,47 @@ object ReminderHistoryStore {
         database: ReminderDatabase,
         observationContext: ReminderObservationContext,
         observation: ReminderHistoryObservationInput,
-    ): String {
-        validateContextLocked(context, database, observationContext)
-        validateObservation(
-            observation.subjectKind,
-            observation.category,
-            observation.stage,
-            observation.logicalKey,
-        )
+    ): Pair<String, String?> {
         val prefs = prefs(context)
-        val observationId = observation.observationId
-            ?: "${observationContext.historyGeneration}:" +
-            "${observationContext.operationSequence}:${observation.ordinal}"
-        val now = System.currentTimeMillis()
-        val result = database.insertReminderHistory(
-            accountHash = observationContext.accountHash,
-            sessionEpoch = observationContext.sessionEpoch,
-            historyGeneration = observationContext.historyGeneration,
-            observationId = observationId,
-            operationSequence = observationContext.operationSequence,
-            subjectKind = observation.subjectKind,
-            subjectId = observation.subjectId,
-            logicalKey = observation.logicalKey,
-            category = observation.category,
-            stage = observation.stage,
-            reasonCode = observation.reasonCode,
-            observedAt = observation.observedAt ?: now,
-            scheduledAt = observation.scheduledAt,
-            notificationId = observation.notificationId,
-            batchKey = observation.batchKey,
-            retentionCutoff = now - RETENTION_DAYS * 24L * 60L * 60L * 1000L,
-            maxRows = MAX_ROWS_PER_ACCOUNT,
-            currentPrunedThrough = {
-                prunedThrough(prefs, observationContext.accountHash)
-            },
-            persistPrunedThrough = { watermark ->
-                persistPrunedThrough(prefs, observationContext.accountHash, watermark)
-            },
+        validateOwnerLocked(prefs, observationContext)
+        val (results, warning) = writeObservationsLocked(
+            prefs, database, observationContext, listOf(observation),
         )
-        return when (result) {
+        val status = when (results.single()) {
             ReminderHistoryInsertResult.INSERTED -> "inserted"
             ReminderHistoryInsertResult.DUPLICATE -> "duplicate"
             ReminderHistoryInsertResult.EXPIRED -> "expired"
         }
+        return status to warning
+    }
+
+    private fun writeObservationsLocked(
+        prefs: SharedPreferences,
+        database: ReminderDatabase,
+        observationContext: ReminderObservationContext,
+        observations: List<ReminderHistoryObservationInput>,
+    ): Pair<List<ReminderHistoryInsertResult>, String?> {
+        val key = "$KEY_PRUNED_PREFIX${observationContext.accountHash}"
+        val result = database.insertReminderHistoryBatch(observationContext, observations) {
+            prefs.getLong(key, 0L)
+        }
+        if (result.prunedThrough <= result.legacyPrunedThrough && key !in pendingWatermarkMirrors) {
+            return result.outcomes to null
+        }
+        val mirrored = try {
+            prefs.edit().putLong(key, result.prunedThrough).commit()
+        } catch (error: Exception) {
+            Log.w("ReminderHistory", "watermark_mirror_${error.javaClass.simpleName}")
+            false
+        }
+        if (mirrored) {
+            pendingWatermarkMirrors.remove(key)
+            return result.outcomes to null
+        }
+        // A failed SharedPreferences commit can still update the in-process value.
+        pendingWatermarkMirrors.add(key)
+        Log.w("ReminderHistory", MIRROR_WARNING)
+        return result.outcomes to MIRROR_WARNING
     }
 
     private fun validateContextLocked(
@@ -659,7 +652,16 @@ object ReminderHistoryStore {
         database: ReminderDatabase,
         observationContext: ReminderObservationContext,
     ) {
-        val prefs = prefs(context)
+        validateOwnerLocked(prefs(context), observationContext)
+        if (!database.isSessionCurrent(observationContext.accountHash, observationContext.sessionEpoch)) {
+            throw ReminderHistoryException("stale_session", "提醒历史所属会话已变化")
+        }
+    }
+
+    private fun validateOwnerLocked(
+        prefs: SharedPreferences,
+        observationContext: ReminderObservationContext,
+    ) {
         val generation = prefs.getLong(KEY_GENERATION, 1L).coerceAtLeast(1L)
         if (!prefs.getBoolean(KEY_RECORDING, false) ||
             prefs.getBoolean(KEY_PURGE_PENDING, false)
@@ -684,19 +686,9 @@ object ReminderHistoryStore {
                 "提醒历史所属会话已变化",
             )
         }
-        val account = database.readAccount(observationContext.accountHash)
-        if (account == null ||
-            !account.active ||
-            account.sessionEpoch != observationContext.sessionEpoch
-        ) {
-            throw ReminderHistoryException(
-                "stale_session",
-                "提醒历史所属会话已变化",
-            )
-        }
     }
 
-    private fun validateObservation(
+    internal fun validateObservation(
         subjectKind: String,
         category: String,
         stage: String,
@@ -711,27 +703,6 @@ object ReminderHistoryStore {
             throw ReminderHistoryException(
                 "invalid_history_argument",
                 "提醒记录字段不在允许范围内",
-            )
-        }
-    }
-
-    private fun prunedThrough(
-        prefs: android.content.SharedPreferences,
-        accountHash: String,
-    ): Long = prefs.getLong("$KEY_PRUNED_PREFIX$accountHash", 0L)
-
-    private fun persistPrunedThrough(
-        prefs: android.content.SharedPreferences,
-        accountHash: String,
-        watermark: Long,
-    ) {
-        if (!prefs.edit()
-                .putLong("$KEY_PRUNED_PREFIX$accountHash", watermark)
-                .commit()
-        ) {
-            throw ReminderHistoryException(
-                "history_unavailable",
-                "提醒记录裁剪水位未能保存",
             )
         }
     }

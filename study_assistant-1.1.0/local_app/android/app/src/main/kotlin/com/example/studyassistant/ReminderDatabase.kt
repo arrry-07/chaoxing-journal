@@ -374,27 +374,46 @@ class ReminderDatabase private constructor(
         maxRows: Int,
         currentPrunedThrough: () -> Long,
         persistPrunedThrough: (Long) -> Unit,
-    ): ReminderHistoryInsertResult = historyAndEvidenceTable.insertReminderHistory(
-        accountHash = accountHash,
-        sessionEpoch = sessionEpoch,
-        historyGeneration = historyGeneration,
-        observationId = observationId,
-        operationSequence = operationSequence,
-        subjectKind = subjectKind,
-        subjectId = subjectId,
-        logicalKey = logicalKey,
-        category = category,
-        stage = stage,
-        reasonCode = reasonCode,
-        observedAt = observedAt,
-        scheduledAt = scheduledAt,
-        notificationId = notificationId,
-        batchKey = batchKey,
-        retentionCutoff = retentionCutoff,
-        maxRows = maxRows,
-        currentPrunedThrough = currentPrunedThrough,
-        persistPrunedThrough = persistPrunedThrough,
-    )
+    ): ReminderHistoryInsertResult = transaction {
+        historyAndEvidenceTable.insertReminderHistoryLocked(
+            accountHash = accountHash,
+            sessionEpoch = sessionEpoch,
+            historyGeneration = historyGeneration,
+            observationId = observationId,
+            operationSequence = operationSequence,
+            subjectKind = subjectKind,
+            subjectId = subjectId,
+            logicalKey = logicalKey,
+            category = category,
+            stage = stage,
+            reasonCode = reasonCode,
+            observedAt = observedAt,
+            scheduledAt = scheduledAt,
+            notificationId = notificationId,
+            batchKey = batchKey,
+            retentionCutoff = retentionCutoff,
+            maxRows = maxRows,
+            currentPrunedThrough = currentPrunedThrough,
+            persistPrunedThrough = persistPrunedThrough,
+        )
+    }
+
+    @Synchronized
+    internal fun insertReminderHistoryBatch(
+        observationContext: ReminderObservationContext,
+        observations: List<ReminderHistoryObservationInput>,
+        readLegacyPrunedThrough: () -> Long,
+    ): ReminderHistoryWriteResult {
+        if (!accountsTable.isSessionCurrent(
+                observationContext.accountHash, observationContext.sessionEpoch,
+            )
+        ) {
+            throw ReminderHistoryException("stale_session", "提醒历史所属会话已变化")
+        }
+        return historyAndEvidenceTable.insertReminderHistoryBatch(
+            observationContext, observations, readLegacyPrunedThrough(),
+        )
+    }
 
     @Synchronized
     fun maxReminderHistoryId(
@@ -500,7 +519,7 @@ class ReminderDatabase private constructor(
         const val STATUS_INVALID = "invalid"
 
         internal const val DATABASE_NAME = "assignment_reminders_v1.db"
-        internal const val DATABASE_VERSION = 11
+        internal const val DATABASE_VERSION = 12
         internal const val DAY_MILLIS = 86_400_000L
         internal const val TAG = "ReminderDatabase"
 

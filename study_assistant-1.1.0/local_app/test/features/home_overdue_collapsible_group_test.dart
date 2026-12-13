@@ -4,10 +4,12 @@ import 'package:go_router/go_router.dart';
 import 'package:study_assistant_mobile/src/app/app_shell.dart';
 import 'package:study_assistant_mobile/src/app/journal.dart';
 import 'package:study_assistant_mobile/src/features/assignment_list_screen.dart';
+import 'package:study_assistant_mobile/src/features/campus_screen.dart';
 import 'package:study_assistant_mobile/src/features/widgets/assignment_card.dart';
 import 'package:study_assistant_mobile/src/features/widgets/home_manual_sections.dart';
 import 'package:study_assistant_mobile/src/features/widgets/home_timeline_list.dart';
 import 'package:study_assistant_mobile/src/local/local_assignment_repository.dart';
+import 'package:study_assistant_mobile/src/platform/campus_credential_store.dart';
 import 'package:journal_core/journal_core.dart';
 
 import '../support/core_test_fakes.dart' as f;
@@ -33,6 +35,13 @@ Assignment _work(String id, {required String title, required DateTime due}) =>
 class _SwitchSession extends f.Session {
   @override
   Future<void> clearWebSession() async {}
+}
+
+class _CampusCredentials extends CampusCredentialStore {
+  _CampusCredentials(this.value);
+  final CampusCredentials? value;
+  @override
+  Future<CampusCredentials?> read() async => value;
 }
 
 class _SwitchClient extends f.Client {
@@ -181,9 +190,14 @@ void main() {
     required List<Assignment> assignments,
     List<ManualEntry> manualEntries = const [],
     HomeFilters filters = const HomeFilters(),
+    CampusController? campusController,
+    DateTime? clockNow,
+    DateTime Function()? clock,
   }) async {
+    final activeNow = clockNow ?? now;
+    final clockFn = clock ?? () => activeNow;
     final session = f.Session()..account = 'overdue-group-student';
-    final store = _Store(sessionStore: session, clock: () => now);
+    final store = _Store(sessionStore: session, clock: clockFn);
     addTearDown(store.dispose);
     await store.restoreSession();
     if (assignments.isNotEmpty) {
@@ -210,7 +224,12 @@ void main() {
         data: store,
         child: MaterialApp(
           theme: StudyAssistantTheme.light,
-          home: Scaffold(body: AssignmentListScreen(clock: () => now)),
+          home: Scaffold(
+            body: AssignmentListScreen(
+              clock: clockFn,
+              campusController: campusController,
+            ),
+          ),
         ),
       ),
     );
@@ -759,4 +778,221 @@ void main() {
     expect(find.bySemanticsLabel('已逾期 1 项，展开'), findsOneWidget);
     expect(find.text('重启后逾期作业'), findsNothing);
   });
+
+  testWidgets(
+    'FB-005 ordinary home excludes ended campus exams and past-term MOOC homework while campus store keeps them',
+    (tester) async {
+      final fixedNow = DateTime.utc(2026, 12, 12, 4); // 2026-12-12 12:00 CST
+      const studentId = 'campus-fb005';
+      final endedExam = CampusEntry(
+        id: '11111111111111111111111111111111',
+        title: '教务已结束考试',
+        subtitle: '一教101',
+        startAt: fixedNow.subtract(const Duration(hours: 2)),
+        endAt: fixedNow.subtract(const Duration(hours: 1)),
+        eventKind: CampusEventKind.exam,
+      );
+      final endedQuiz = CampusEntry(
+        id: '22222222222222222222222222222222',
+        title: '慕课已结束测验',
+        subtitle: '大学物理',
+        details: const {'类别': '测验'},
+        startAt: fixedNow.subtract(const Duration(hours: 2)),
+        endAt: fixedNow.subtract(const Duration(hours: 1)),
+        eventKind: CampusEventKind.mooc,
+      );
+      final pastMoocHw = CampusEntry(
+        id: '33333333333333333333333333333333',
+        title: '往期慕课作业',
+        subtitle: '操作系统',
+        details: const {'类别': '作业'},
+        endAt: DateTime.utc(2026, 8, 31, 15, 59, 59, 999),
+        eventKind: CampusEventKind.mooc,
+      );
+      final currentMoocOverdue = CampusEntry(
+        id: '44444444444444444444444444444444',
+        title: '本学期逾期慕课作业',
+        subtitle: '操作系统',
+        details: const {'类别': '作业'},
+        endAt: fixedNow.subtract(const Duration(days: 1)),
+        eventKind: CampusEventKind.mooc,
+      );
+      await TestStorageSeeder.seedThroughRepositories(
+        campusSnapshot: CampusLocalSnapshot(
+          epoch: 1,
+          owner: AccountIdentity.hash(studentId),
+          unbindingPending: false,
+          showSchedule: false,
+          datasets: {
+            CampusSource.exams: (
+              at: fixedNow,
+              data: CampusDataset(entries: [endedExam]),
+            ),
+            CampusSource.mooc: (
+              at: fixedNow,
+              data: CampusDataset(
+                entries: [endedQuiz, pastMoocHw, currentMoocOverdue],
+              ),
+            ),
+          },
+        ),
+      );
+      final campus = createLocalCampusController(
+        credentials: _CampusCredentials(
+          const CampusCredentials(studentId: studentId, password: 'pw'),
+        ),
+        clock: () => fixedNow,
+      );
+      addTearDown(campus.dispose);
+      await campus.restore();
+      expect(
+        campus.events.map((e) => e.title),
+        unorderedEquals(['教务已结束考试', '慕课已结束测验', '往期慕课作业', '本学期逾期慕课作业']),
+      );
+
+      final cxFuture = _work(
+        'cx-future',
+        title: '学习通明天作业',
+        due: fixedNow.add(const Duration(days: 1)),
+      );
+      final cxCurrentOver = _work(
+        'cx-cur-over',
+        title: '学习通本学期逾期',
+        due: fixedNow.subtract(const Duration(days: 1)),
+      );
+      final manualOldTodo = ManualEntry(
+        id: 'm-old-todo',
+        title: '手动旧待办',
+        kind: ManualEntry.kindTodo,
+        at: DateTime.utc(2026, 8, 15, 4),
+      );
+
+      final store = await mountHome(
+        tester,
+        assignments: [cxFuture, cxCurrentOver],
+        manualEntries: [manualOldTodo],
+        campusController: campus,
+        clockNow: fixedNow,
+      );
+      // Local records only track Chaoxing coursework, not campus or manual.
+      expect(
+        store.home.localRecordGroups.map((g) => g.primary.title),
+        unorderedEquals(['学习通明天作业', '学习通本学期逾期']),
+      );
+
+      // Expected fixed home overdue count: cxCurrentOver + currentMoocOverdue + manualOldTodo = 3.
+      expect(find.bySemanticsLabel('已逾期 3 项，展开'), findsOneWidget);
+      await tester.tap(find.byKey(_groupHeaderKey));
+      await tester.pumpAndSettle();
+      expect(find.text('学习通本学期逾期'), findsOneWidget);
+      expect(find.text('本学期逾期慕课作业'), findsOneWidget);
+      expect(find.text('手动旧待办'), findsOneWidget);
+      expect(find.text('教务已结束考试'), findsNothing);
+      expect(find.text('慕课已结束测验'), findsNothing);
+      expect(find.text('往期慕课作业'), findsNothing);
+
+      // Source pages /campus/exams and /campus/mooc still render all 3 with completed=false.
+      expect(
+        campus.data(CampusSource.exams)!.entries.single.completed,
+        isFalse,
+      );
+      expect(
+        campus.data(CampusSource.mooc)!.entries.every((e) => !e.completed),
+        isTrue,
+      );
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: StudyAssistantTheme.light,
+          home: CampusScreen(controller: campus, source: CampusSource.exams),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('教务已结束考试'), findsOneWidget);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: StudyAssistantTheme.light,
+          home: CampusScreen(controller: campus, source: CampusSource.mooc),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('慕课已结束测验'), findsOneWidget);
+      expect(find.text('往期慕课作业'), findsOneWidget);
+      expect(find.text('本学期逾期慕课作业'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'FB-005 shows no empty overdue header when only excluded campus entries exist and drops ended exam on minute tick',
+    (tester) async {
+      var currentNow = DateTime.utc(2026, 12, 12, 3, 59); // 11:59 CST
+      const studentId = 'campus-fb005-tick';
+      final endingExam = CampusEntry(
+        id: '55555555555555555555555555555555',
+        title: '12点整结束考试',
+        subtitle: '二教202',
+        startAt: currentNow.subtract(const Duration(hours: 1)),
+        endAt: DateTime.utc(2026, 12, 12, 4, 0), // 12:00 CST
+        eventKind: CampusEventKind.exam,
+      );
+      final pastMoocHw = CampusEntry(
+        id: '66666666666666666666666666666666',
+        title: '往期仅存在慕课作业',
+        subtitle: '编译原理',
+        details: const {'类别': '作业'},
+        endAt: DateTime.utc(2026, 8, 31, 15, 59, 59, 999),
+        eventKind: CampusEventKind.mooc,
+      );
+      await TestStorageSeeder.seedThroughRepositories(
+        campusSnapshot: CampusLocalSnapshot(
+          epoch: 1,
+          owner: AccountIdentity.hash(studentId),
+          unbindingPending: false,
+          showSchedule: false,
+          datasets: {
+            CampusSource.exams: (
+              at: currentNow,
+              data: CampusDataset(entries: [endingExam]),
+            ),
+            CampusSource.mooc: (
+              at: currentNow,
+              data: CampusDataset(entries: [pastMoocHw]),
+            ),
+          },
+        ),
+      );
+      final campus = createLocalCampusController(
+        credentials: _CampusCredentials(
+          const CampusCredentials(studentId: studentId, password: 'pw'),
+        ),
+        clock: () => currentNow,
+      );
+      addTearDown(campus.dispose);
+      await campus.restore();
+
+      await mountHome(
+        tester,
+        assignments: [
+          _work(
+            'cx-future',
+            title: '学习通未逾期作业',
+            due: currentNow.add(const Duration(days: 1)),
+          ),
+        ],
+        campusController: campus,
+        clockNow: currentNow,
+        clock: () => currentNow,
+      );
+      expect(find.byKey(_groupHeaderKey), findsNothing);
+      expect(find.text('12点整结束考试'), findsOneWidget);
+      expect(find.text('往期仅存在慕课作业'), findsNothing);
+
+      // Advance clock across 12:00 CST and pump 1 minute so minute-boundary tick rebuilds.
+      currentNow = DateTime.utc(2026, 12, 12, 4, 0);
+      await tester.pump(const Duration(minutes: 1));
+      await tester.pumpAndSettle();
+      expect(find.text('12点整结束考试'), findsNothing);
+      expect(find.byKey(_groupHeaderKey), findsNothing);
+    },
+  );
 }

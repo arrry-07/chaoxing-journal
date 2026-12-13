@@ -595,8 +595,8 @@ svg[data-node-ui][data-preset="editorial"] :is([data-graph-role="structural-fram
         <text data-detail="fine" x="506.5" y="1154" class="t-messagebus" font-size="7" text-anchor="middle">引擎前认领 + v3 渠道</text>
         </g>
 
-        <g id="node-reminder_sqlite_widget" data-node-id="reminder_sqlite_widget" data-node-label="原生提醒库（7 文件）与小组件" tabindex="0" role="button" aria-label="聚焦原生提醒库（7 文件）与小组件，ReminderDatabase* · Widget, Android 原生宿主、Pigeon 桥与后台层 (Kotlin / Java)" aria-pressed="false" data-node-kind="database" data-node-sublabel="ReminderDatabase* · Widget" data-node-tag="SQLite v11 单锁拆表" data-node-context="Android 原生宿主、Pigeon 桥与后台层 (Kotlin / Java)">
-          <title>原生提醒库（7 文件）与小组件 · ReminderDatabase* · Widget · Android 原生宿主、Pigeon 桥与后台层 (Kotlin / Java) · SQLite v11 单锁拆表</title>
+        <g id="node-reminder_sqlite_widget" data-node-id="reminder_sqlite_widget" data-node-label="原生提醒库（7 文件）与小组件" tabindex="0" role="button" aria-label="聚焦原生提醒库（7 文件）与小组件，ReminderDatabase* · Widget, Android 原生宿主、Pigeon 桥与后台层 (Kotlin / Java)" aria-pressed="false" data-node-kind="database" data-node-sublabel="ReminderDatabase* · Widget" data-node-tag="SQLite v12 单锁拆表" data-node-context="Android 原生宿主、Pigeon 桥与后台层 (Kotlin / Java)">
+          <title>原生提醒库（7 文件）与小组件 · ReminderDatabase* · Widget · Android 原生宿主、Pigeon 桥与后台层 (Kotlin / Java) · SQLite v12 单锁拆表</title>
           <rect x="78" y="1090" width="233" height="72" rx="8" class="c-mask"/>
           <rect x="78" y="1090" width="233" height="72" rx="8" class="c-database" data-animate="node" style="--step:12" stroke-width="1.5"/>
           <g aria-hidden="true" data-semantic-sigil="database" class="semantic-sigil s-database" transform="translate(84 1096) scale(0.6875)">
@@ -605,7 +605,7 @@ svg[data-node-ui][data-preset="editorial"] :is([data-graph-role="structural-fram
           </g>
           <text data-node-label="" data-detail-anchor="" x="194.5" y="1124" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">原生提醒库（7 文件）与小组件</text>
         <text data-detail="context" x="194.5" y="1140" class="t-muted" font-size="10.5" text-anchor="middle">ReminderDatabase* · Widget</text>
-        <text data-detail="fine" x="194.5" y="1154" class="t-database" font-size="7" text-anchor="middle">SQLite v11 单锁拆表</text>
+        <text data-detail="fine" x="194.5" y="1154" class="t-database" font-size="7" text-anchor="middle">SQLite v12 单锁拆表</text>
         </g>
 
         <g id="node-chaoxing_remote" data-node-id="chaoxing_remote" data-node-label="超星学习通与长理校方服务" tabindex="0" role="button" aria-label="聚焦超星学习通与长理校方服务，登录 · 课程 · 作业 · 考试 · 校园接口, 架构组件" aria-pressed="false" data-node-kind="external" data-node-sublabel="登录 · 课程 · 作业 · 考试 · 校园接口" data-node-tag="外部上游" data-node-context="架构组件">
