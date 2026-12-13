@@ -244,6 +244,19 @@ class TaskStateTests(unittest.TestCase):
         self.assertEqual(self.git("write-tree"), index)
         self.assertEqual((self.root / "notes").read_text(), "another change")
 
+    def test_fixed_grep_config_cannot_hide_or_partially_match_a_checkpoint(self):
+        self.git("config", "grep.patternType", "fixed")
+        self.interrupt_checkpoint()
+        checkpoint = self.git("rev-parse", "HEAD")
+        self.git("commit", "--allow-empty", "-m", "other", "-m", "Task-Checkpoint: probe/000030")
+        tip = self.git("rev-parse", "HEAD")
+        self.assertIn(f"提交待登记 probe/00003 {checkpoint}", self.tool("recover", "probe", success=False))
+        self.assertIn("先 link", self.save("--reconcile", "不应跳过实际提交", success=False))
+        self.tool("link", "probe", "--reconcile", "已核对后续相似编号")
+        self.assertIn(f"最近提交 probe/00003 {checkpoint}", self.tool("recover", "probe"))
+        self.assertEqual(self.git("rev-parse", "HEAD"), tip)
+        self.assertEqual(self.git("config", "--get", "grep.patternType"), "fixed")
+
     def test_fast_forward_without_checkpoint_allows_explicit_retry(self):
         self.interrupt_checkpoint(before_commit=True)
         self.write("independent", "other")
@@ -413,6 +426,24 @@ class TaskStateTests(unittest.TestCase):
         else:
             self.save("--path", "extra.MD")
             self.assertIn("extra.MD", self.tool("recover", "probe"))
+
+    def test_baseline_case_rename_requires_reconciliation_again_after_edit(self):
+        self.write("Draft.md", "original")
+        self.start("--path", "draft.md")
+        original = self.root / "Draft.md"
+        original.rename(self.root / "intermediate").rename(self.root / "draft.md")
+        self.assertIn("?? draft.md", self.git("status", "--porcelain").splitlines())
+        self.save("--reconcile", "已确认基线文件仅改名")
+        self.save("--fact", "没有新改动时无需重复确认")
+        self.write("draft.md", "later edit")
+        if os.name == "nt":
+            self.assertIn("外部改动", self.save(success=False))
+            self.assertFalse((self.root / ".ai/tasks/probe/00004.json").exists())
+            self.save("--reconcile", "已重新核实原有文件的内容改动")
+        else:
+            self.save()
+        self.assertEqual((self.root / "draft.md").read_text(), "later edit")
+        self.assertEqual(self.git("diff", "--cached", "--name-only"), "")
 
     def test_finish_checks_native_case_but_commit_requires_exact_git_paths(self):
         self.start("--path", "Extra.md")

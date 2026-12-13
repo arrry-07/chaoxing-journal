@@ -198,7 +198,7 @@ def pending_commit(pending, current):
         return None
     git("merge-base", "--is-ancestor", base, tip)
     marker = f"Task-Checkpoint: {pending['id']}"
-    matches = git("log", "--no-notes", "--format=%H", f"--grep=^{marker}$",
+    matches = git("log", "--no-notes", "--format=%H", "--basic-regexp", f"--grep=^{marker}$",
                   f"{base}..{tip}", "--").splitlines()
     if not matches:
         return None
@@ -314,7 +314,7 @@ def update(args, folder, checks, events, current):
         if latest["kind"] == "pending":
             require(args.reconcile and not pending_commit(latest, current), "先 link 或核实未提交原因")
         if (current["head"] != saved["head"] or set(differences) - scope
-                or set(differences).intersection(events[0]["git"]["dirty"])):
+                or path_keys(differences) & path_keys(events[0]["git"]["dirty"])):
             require(args.reconcile, "外部改动需核实归属后 --reconcile 记账")
             git("merge-base", "--is-ancestor", saved["head"], "HEAD")
         extra = set(scope_paths(args.path)) - scope
