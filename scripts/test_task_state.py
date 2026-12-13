@@ -279,6 +279,25 @@ class TaskStateTests(unittest.TestCase):
         self.assertEqual(self.base, self.git("rev-parse", "HEAD"))
         self.assertEqual((self.root / "existing").read_text(), "user edits")
 
+    def test_list_reports_corruption_without_hiding_other_tasks(self):
+        self.start()
+        self.write(".ai/tasks/broken/brief.md", BRIEF)
+        self.write(".ai/tasks/broken/00001.json", "{")
+        self.env["PYTHONIOENCODING"] = "ascii"
+        result = self.tool("list", success=False)
+        self.assertIn("probe init 启动 dev", result)
+        self.assertIn("broken", result)
+
+    def test_changed_last_record_and_changed_branch_head_are_detected(self):
+        self.start()
+        self.git("commit", "--allow-empty", "-m", "other task")
+        self.assertIn("head", self.tool("recover", "probe", success=False))
+        self.assertIn("外部改动", self.save(success=False))
+        self.save("--reconcile", "核实另一任务快进，无内容变更")
+        path = self.root / ".ai/tasks/probe/00002.json"
+        self.write(path, path.read_text(encoding="utf-8").replace("写入笔记", "错误指令"))
+        self.assertIn("校验失败", self.tool("recover", "probe", success=False))
+
 
 if __name__ == "__main__":
     unittest.main()

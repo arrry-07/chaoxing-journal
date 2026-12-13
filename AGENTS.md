@@ -9,11 +9,14 @@
 | L2 冷层 | 普通搜索由 `.ignore` 排除归档与架构渲染图。核实旧契约/验收时仅沿活跃链接或用户指定路径定点读；禁止扫归档或读 `docs/architecture/*.html|*.svg`。 |
 | Skill 路由 | 出方案、改码、排障、审码或发版前**必查** [Skill 强制路由表](.agents/rules/skill-routing.md)，命中先读对应 `SKILL.md`。 |
 
-压缩或换窗续接时，重读 L0、当前授权与真实 Git 状态；派工、设备验收、外部写入前先核额度、MuMu 保数据与 [交付关卡](docs/ai-workflow/VALIDATION.md#集成验收与正式发布)。
+复杂、长时、跨模块或需交接的写任务必读[任务恢复](docs/ai-workflow/TASK_STATE.md)。改前 `python scripts/task_state.py list`，新任务 `init` 固化脱敏原文、验收与基线，关键节点 `save`，逐项验收后 `finish`。简单小修与只读任务免建。
+
+压缩、换窗、换模型、交接或记忆不全时重读 L0 与当前授权，复杂任务 `python scripts/task_state.py recover <id>`，以源码、测试、真实 Git 核实后续做。派工、设备验收、外部写入前先核额度、MuMu 保数据与 [交付关卡](docs/ai-workflow/VALIDATION.md#集成验收与正式发布)。
 
 ## 日常开发与正式发布
 
-- **日常 `dev` 推送**：定向快检通过并提交后，按 [dev 日常推送门禁](docs/ai-workflow/VALIDATION.md#dev-日常推送门禁)核对已验 SHA，用 `git push origin HEAD:refs/heads/dev` 推送并回读远端 SHA（无需请示）；同阶段规则/验收补记随阶段集中推送。推后回复末尾固定附两行：最新 `origin/dev` 完整 SHA 与简短信息，以及 `https://github.com/arrry-07/chaoxing-journal/compare/main...dev` 与核心改动文件 `dev` 直达链接。
+- **本地检查点**。复杂任务授权 Codex 自主 `checkpoint`，仅提交已核验的本任务文件，排除既有和他人改动。此授权不含推送、重写历史或破坏性恢复。
+- **日常 `dev` 推送**。仅在日常集成交付范围内按 [dev 推送门禁](docs/ai-workflow/VALIDATION.md#dev-日常推送门禁)执行，阶段检查点和仅本地任务不触发。推后末尾固定附两行，分别给最新 `origin/dev` 完整 SHA 与简短信息、`https://github.com/arrry-07/chaoxing-journal/compare/main...dev` 与核心文件 `dev` 直达链接。
 - **隐私与安全底线**：保留已有修改及本地目录（`docs/feedback/`、`scripts/demo-video/`、`docs/Gemini的迭代优化方案/`）；凭据、Cookie、账号响应、敏感日志与 APK 严禁入库（底层由 `scripts/check_repo_safety.py` 与 `.githooks/` 拦截，推前仍核对 `git status` 与 Diff）。保持 Flutter、脚本、参考实现与 CI 目录约定。
 - **快检与契约守卫**：风险分档读全局 `staged-release-gate`，项目验证与「做到发布前」终点见 [VALIDATION.md](docs/ai-workflow/VALIDATION.md#local-checks)；Android/Kotlin 改动跑 `python scripts/run_android_tests.py --local-fast`；按功能模块就地维护契约测试（架构与 UI 静态红线由 `architecture_guard_test.dart`、`ui_design_system_guard_test.dart` 机检）。
 - **课业红线（FB-005）**：修改课业、时间信任或首页筛选前，读[学习通参考实现](docs/guides/开发与贡献.md#学习通参考实现)与[首页课业排序长期约束](docs/guides/开发与贡献.md#首页课业排序长期约束)；确认逾期在双向时间排序始终置底，保留 `FB-005` 回归。

@@ -123,17 +123,25 @@ def append(folder, events, current, kind, **fields):
     print(event["id"], kind, current["head"], flush=True)
 
 
+def read_event(path):
+    require(path.is_file() and not path.is_symlink(), "事件必须是本地文件")
+    data = path.read_text(encoding="utf-8")
+    event = json.loads(data)
+    require(isinstance(event, dict), "事件格式异常")
+    checksum = event.pop("checksum", None)
+    if checksum is not None:
+        require(checksum == digest(json.dumps(event, sort_keys=True)), "事件链校验失败，请核对该事件")
+    event["hash"] = digest(data)
+    return event
+
+
 def load(folder):
     events = []
     previous = None
     dirty = {}
     for number, path in enumerate(sorted(folder.glob("*.json")), 1):
-        require(path.name == f"{number:05d}.json" and not path.is_symlink(), "事件缺号或路径异常")
-        data = path.read_text(encoding="utf-8")
-        event = json.loads(data)
-        checksum = event.pop("checksum", None)
-        if checksum is not None:
-            require(checksum == digest(json.dumps(event, sort_keys=True)), "事件链校验失败，请核对该事件")
+        require(path.name == f"{number:05d}.json", "事件缺号或路径异常")
+        event = read_event(path)
         require(event["id"] == f"{folder.name}/{number:05d}" and event["parent"] == previous,
                 "事件链不一致，请核实前一版记录")
         for name, value in event["git"]["dirty"].items():
@@ -142,7 +150,7 @@ def load(folder):
             else:
                 dirty[name] = value
         event["git"]["dirty"] = dirty.copy()
-        event["hash"] = previous = digest(data)
+        previous = event["hash"]
         events.append(event)
     require(events and events[0]["kind"] == "init", "缺少初始化记录")
     return events
@@ -350,6 +358,26 @@ def parse_args():
     return args
 
 
+def list_tasks(include_finished):
+    broken = []
+    for entry in sorted(TASKS.iterdir()) if TASKS.is_dir() else []:
+        if not entry.is_dir():
+            continue
+        try:
+            folder = task_dir(entry.name)
+            require((folder / "brief.md").is_file(), "缺少原文")
+            files = sorted(folder.glob("*.json"))
+            if not files:
+                print(folder.name, "未初始化")
+                continue
+            latest = read_event(files[-1])
+            if include_finished or latest["kind"] != "finish":
+                print(folder.name, latest["kind"], latest["phase"], latest["git"]["branch"])
+        except (ValueError, OSError, KeyError, TypeError):
+            broken.append(entry.name)
+    require(not broken, "请核实异常任务目录 " + ", ".join(broken))
+
+
 def main():
     args = parse_args()
     require(Path(git("rev-parse", "--show-toplevel").strip()).resolve() == ROOT, "请在仓库根目录运行")
@@ -357,15 +385,7 @@ def main():
     require(git("check-ignore", "--", ".ai/tasks/").strip()
             and not git("ls-files", "--", ".ai/tasks"), "任务目录必须被忽略且未被跟踪")
     if args.command == "list":
-        for entry in sorted(TASKS.glob("*/brief.md")):
-            folder = task_dir(entry.parent.name)
-            files = sorted(folder.glob("*.json"))
-            if not files:
-                print(folder.name, "未初始化")
-                continue
-            latest = json.loads(files[-1].read_text(encoding="utf-8"))
-            if args.all or latest["kind"] != "finish":
-                print(folder.name, latest["kind"], latest["phase"], latest["git"]["branch"])
+        list_tasks(args.all)
         return
     folder = task_dir(args.task)
     brief, checks = read_brief(folder)
@@ -379,6 +399,8 @@ def main():
 
 
 if __name__ == "__main__":
+    sys.stdout.reconfigure(encoding="utf-8")
+    sys.stderr.reconfigure(encoding="utf-8")
     try:
         main()
     except (ValueError, OSError, KeyError, TypeError, subprocess.CalledProcessError) as error:
