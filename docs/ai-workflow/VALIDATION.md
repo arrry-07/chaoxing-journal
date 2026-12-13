@@ -9,10 +9,24 @@
 - **性能目标前置实测**：含明确耗时、帧率或体积指标的需求，在首个可运行预览即实测（关键阶段耗时、帧时间、目标 APK 字节数），超标立即定位原因。
 - **包名、签名与 Gitee 联动边界**：沿用现有包名与体验签名。公开 GitHub Release 自动触发 Gitee Step A 推进两份清单（指向 GitHub 保底地址）；APK 镜像默认由本机 `--local-apk` 上传切换国内主链，或按需手动触发 `workflow_dispatch`。若当次要求仅发 GitHub，须先披露此联动，明确禁写 Gitee 时须在公开前解决冲突。独立手动写索引、手动晋升稳定清单、上传镜像、变更仓库可见性/签名/渠道策略或外传凭据、用户数据均须另行授权。
 - **单清单推进**：范围明确直接执行，只在新增耗时检查或扩大范围时说明依据；同一交付范围沿用一份任务/验收记录，不随新消息、压缩或 Git 节点重复建清单。
+- 复杂写任务按[任务状态与本地检查点](TASK_STATE.md)在首改前 `init`，每阶段留下结论、验证输入和下一步。缺原文、版本归属未核、验证失败或独立复核未过时记录阻塞，不得 `finish`。改动该工具运行 `python scripts/test_task_state.py -v`，本地门禁和 CI 自动发现该套件。
+- 跨树交接按 [MA-1213 接入说明](TASK_STATE.md#用户级协作设施接入) 分别核对项目状态、共享记录和实际提交。
 
 <a id="local-checks"></a>
 
 ## 开发阶段按影响选检查（本地快检）
+
+涉及 MA-1213 工作流、任务恢复或交接时，在仓库根执行以下检查。个人同步器仅限已安装的可信环境，缺失时记录未测，CI 无须安装。
+
+```powershell
+if (Test-Path "$HOME/.config/magpie/sync_global_rules.py") { python "$HOME/.config/magpie/sync_global_rules.py" --check }
+python scripts/test_task_state.py -v
+python scripts/check_docs_freshness.py
+python scripts/check_repo_safety.py --worktree
+git diff --check
+```
+
+共享流程变更另用隔离仓库两棵树验证同 ID、漂移拒绝、交接确认和提交可达性。项目单测不覆盖用户工具。分别报告实测、模拟和未测，配置一致不能证明客户端已加载。
 
 - **纯文档 / 静态文案**：核对最终 Diff、受影响链接与命令/边界一致性；应用文案核查实际显示场景与断言。
 - **局部业务改动**：在 `local_app` 按范围格式与分析，运行 `flutter test --no-pub --timeout 30s test/<相关用例>.dart`（主仓现已位于英文路径 `D:\codex\chaoxing-journal`；若克隆在含中文路径下用 `dart analyze <目标>`，勿裸跑 `flutter analyze`）。需统一编排、Python 脚本测试或进程树超时时，跑 `python scripts/verify_local_gate.py --tests <相关测试>`（含格式、静态分析、安全、文档新鲜度与自动发现的 `scripts/test_*.py`；默认单测 30s、外层定向 300s / 全量 900s，Windows 全量默认 `--concurrency 2`，全步 UTF-8）。
@@ -67,7 +81,7 @@ python scripts/verify_local_gate.py --mode full --release
 
 ### dev 日常推送门禁
 
-在 `dev` 完成改动、通过适用检查并提交后直接轻量推送（无需重复请示）：
+本地阶段检查点及限定本地的任务不进入本节。复杂任务的检查点授权不含远端操作。另有日常集成授权时，先核对待推范围内每笔提交均可交付，禁止夹带其他本地任务。符合条件的 `dev` 日常集成完成改动、通过适用检查与复核并提交后直接轻量推送（无需重复请示）。
 
 0. **按阶段同步状态**：核对[文档验收门禁](#docs-acceptance)；阶段收口或中断交接更新 [DEV_STATE.md](DEV_STATE.md)（≤5 条），里程碑/打包/发版同步 `PROJECT_STATE.md`。同阶段规则更新与验收补记集中推送；PR 在跑 CI 时非紧急文档等下次推送（影响合并/发布/安全判断的更正及时推并核新 HEAD CI）。
 1. **安全检查**：核对 `git status` 与提交 Diff，由 `scripts/check_repo_safety.py` 与 `.githooks/` 底层拦截凭据、Cookie、账号响应、敏感日志、`docs/feedback/`、`scripts/demo-video/`、`docs/Gemini的迭代优化方案/` 与 `.apk`。
