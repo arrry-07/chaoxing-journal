@@ -1,0 +1,284 @@
+from __future__ import annotations
+
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+
+
+TOOL = Path(__file__).with_name("task_state.py").resolve()
+BRIEF = """## 原始需求
+在新进程接续，保留原文和全部约束。
+## 约束
+仅本地，保留用户修改。
+## 范围与非目标
+只改笔记，不动用户文件。
+## 前置条件
+已有 Git 仓库。
+## 交付
+笔记和证据。
+## 验收
+A1 首段有依据
+A2 末段可接续
+"""
+STAGE = ("--phase", "第一阶段", "--done", "笔记落地", "--risk", "未做设备验收",
+         "--test", "读取笔记通过", "--next", "按 A2 复核第二段")
+
+
+class TaskStateTests(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name)
+        self.env = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
+        self.env.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull)
+        self.git("init", "-b", "dev")
+        self.git("config", "user.name", "Task Test")
+        self.git("config", "user.email", "test@example.invalid")
+        self.write(".gitignore", "/.ai/\n")
+        self.write("existing", "original")
+        self.write("notes", "base")
+        self.git("add", "--", ".gitignore", "existing", "notes")
+        self.git("commit", "-m", "base")
+        self.base = self.git("rev-parse", "HEAD")
+        self.write("existing", "user edits")
+        self.write("用户 文件.md", "keep")
+        self.brief = ".ai/tasks/probe/brief.md"
+        self.write(self.brief, BRIEF)
+
+    def write(self, name, text):
+        target = self.root / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(text, encoding="utf-8")
+
+    def run_command(self, *args, success=True):
+        result = subprocess.run(args, cwd=self.root, env=self.env, capture_output=True,
+                                encoding="utf-8", errors="replace")
+        self.assertEqual(result.returncode, 0 if success else 2, result.stdout + result.stderr)
+        return result.stdout + result.stderr
+
+    def git(self, *args):
+        return self.run_command("git", *args).strip()
+
+    def tool(self, *args, success=True):
+        return self.run_command(sys.executable, "-X", "utf8", str(TOOL), *args, success=success)
+
+    def start(self, *extra, success=True):
+        return self.tool("init", "probe", "--path", "notes", "--test", "基线通过", "--next",
+                         "核实已有修改", *extra, success=success)
+
+    def save(self, *extra, success=True):
+        return self.tool("save", "probe", "--phase", "调查", "--next", "写入笔记",
+                         *extra, success=success)
+
+    def checkpoint(self, *extra, success=True):
+        return self.tool("checkpoint", "probe", *STAGE, "--path", "notes", "--commit",
+                         "docs: record the evidence", *extra, success=success)
+
+    def test_fresh_process_recovers_and_closes_only_after_all_checks(self):
+        self.start()
+        self.save("--done", "基线已存", "--doing", "核对调用方", "--todo", "补完 A2",
+                  "--fact", "notes 第一行是 base", "--assumption", "后续可能有冲突",
+                  "--decision", "只写 notes，便于核对", "--excluded", "不覆盖 existing，已有修改",
+                  "--test", "第一次验证失败", "--status", "paused")
+        self.assertIn("probe paused", self.tool("list"))
+        recovered = self.tool("recover", "probe")
+        for item in (BRIEF, "基线已存", "核对调用方", "补完 A2", "写入笔记", "不覆盖 existing",
+                     "notes 第一行", "第一次验证失败", "可能有冲突", "只写 notes", self.base):
+            self.assertIn(item, recovered)
+        self.write("notes", "passed")
+        self.git("add", "--", "notes")
+        self.save("--change", "笔记补入依据")
+        self.checkpoint()
+        commit = self.git("rev-parse", "HEAD")
+        self.assertNotEqual(commit, self.base)
+        self.assertEqual(self.git("diff", "--name-only", self.base, commit), "notes")
+        message = self.git("show", "-s", "--format=%B")
+        for item in ("Task-Checkpoint: probe/00004", "第一阶段", "读取笔记通过"):
+            self.assertIn(item, message)
+        view = self.tool("recover", "probe", "--history")
+        for item in (commit, "probe/00004", "不覆盖 existing", "按 A2 复核第二段", "第一次验证失败"):
+            self.assertIn(item, view)
+        self.assertEqual((self.root / "existing").read_text(), "user edits")
+        self.assertEqual((self.root / "用户 文件.md").read_text(), "keep")
+        finish = ("finish", "probe", *STAGE, "--pass", "A1 笔记首段核对通过")
+        self.assertIn("逐条", self.tool(*finish, success=False))
+        self.tool(*finish, "--pass", "A2 新进程回读通过")
+        self.assertNotIn("probe", self.tool("list"))
+        self.assertIn("probe finish", self.tool("list", "--all"))
+        self.assertIn("新进程回读通过", self.tool("recover", "probe"))
+        self.assertIn("已归档", self.save(success=False))
+
+    def test_detects_same_status_content_and_index_drift(self):
+        self.start()
+        self.write("notes", "first")
+        self.git("add", "--", "notes")
+        self.write("notes", "second")
+        self.save()
+        self.write("notes", "third")
+        self.assertIn("notes", self.tool("recover", "probe", success=False))
+        self.save()
+        self.assertIn("部分暂存", self.checkpoint(success=False))
+        self.write("notes", "fourth")
+        self.git("add", "--", "notes")
+        self.write("notes", "third")
+        self.assertIn("index", self.tool("recover", "probe", success=False))
+        self.assertIn("先核对", self.checkpoint(success=False))
+        self.assertEqual(self.base, self.git("rev-parse", "HEAD"))
+
+    def test_protects_preexisting_untracked_staged_and_unrelated_files(self):
+        self.git("add", "--", "existing")
+        self.start("--path", "existing", "--path", "用户 文件.md")
+        self.write("notes", "new")
+        self.git("add", "--", "notes", "用户 文件.md")
+        self.assertIn("外部改动", self.save(success=False))
+        self.save("--reconcile", "用户变化仍须保留")
+        tree = self.git("write-tree")
+        self.assertIn("精确匹配", self.checkpoint(success=False))
+        self.assertIn("基线已有", self.checkpoint("--path", "existing", "--path", "用户 文件.md", success=False))
+        self.assertEqual(tree, self.git("write-tree"))
+        self.assertEqual(self.base, self.git("rev-parse", "HEAD"))
+
+    def test_interruption_after_real_commit_before_link_can_resume(self):
+        self.start()
+        self.write("notes", "current")
+        self.git("add", "--", "notes")
+        self.save()
+        code = ("import sys; sys.path.insert(0, sys.argv.pop(1)); import task_state; "
+                "task_state.link = lambda *args: sys.exit(2); task_state.main()")
+        self.run_command(sys.executable, "-X", "utf8", "-c", code, str(TOOL.parent),
+                         "checkpoint", "probe", *STAGE, "--path", "notes", "--commit",
+                         "docs: first stage", success=False)
+        commit = self.git("rev-parse", "HEAD")
+        self.assertNotEqual(commit, self.base)
+        self.assertIn("可 link", self.tool("recover", "probe", success=False))
+        self.write("notes", "next change")
+        self.assertIn("核对后", self.tool("link", "probe", success=False))
+        self.tool("link", "probe", "--reconcile", "已确认笔记续写尚未提交")
+        self.assertIn(commit, self.tool("recover", "probe"))
+        self.assertEqual((self.root / "notes").read_text(), "next change")
+        self.assertEqual(commit, self.git("rev-parse", "HEAD"))
+        self.assertIn("未找到", self.tool("link", "probe", success=False))
+
+    def test_no_commit_and_task_isolation(self):
+        self.start()
+        self.write(".ai/tasks/other/brief.md", BRIEF.replace("笔记", "计划"))
+        self.tool("init", "other", "--path", "plan", "--test", "未测", "--next", "核实计划")
+        self.save("--decision", "保留本任务决定")
+        self.assertNotIn("保留本任务决定", self.tool("recover", "other"))
+        self.assertIn("已存在", self.start(success=False))
+        self.assertIn("任务 ID", self.tool("recover", "../probe", success=False))
+        self.tool("finish", "probe", *STAGE, "--pass", "A1 已查", "--pass", "A2 已查", "--state-only")
+        self.assertIn("仅进度记录", self.tool("recover", "probe"))
+        self.assertEqual(self.base, self.git("rev-parse", "HEAD"))
+        self.assertIn("other", self.tool("list"))
+
+    def test_rejects_unsafe_scope_sensitive_input_and_changed_requirements(self):
+        for path in ("../outside", ".ai/tasks/probe/brief.md", "docs/feedback/report.md", "scripts/demo-video/a"):
+            self.assertIn("相对文件", self.start("--path", path, success=False))
+        self.write(self.brief, BRIEF.replace("## 约束", "## 缺失"))
+        self.assertIn("六个", self.start(success=False))
+        self.write(self.brief, BRIEF)
+        self.start()
+        self.assertIn("脱敏", self.save("--fact", "token=" + "example", success=False))
+        self.write(self.brief, BRIEF.replace("A2 末段可接续", ""))
+        self.assertIn("原始需求", self.tool("recover", "probe", success=False))
+        self.write(self.brief, BRIEF)
+        self.save("--request", "用户补充说明，保持两项验收")
+        baseline = self.root / ".ai/tasks/probe/00001.json"
+        event = json.loads(baseline.read_text(encoding="utf-8"))
+        event["phase"] = "changed"
+        self.write(baseline, json.dumps(event))
+        self.assertIn("事件链", self.tool("recover", "probe", success=False))
+
+    def test_drift_reconciliation_and_failed_gate_do_not_modify_git(self):
+        self.start()
+        self.write("unrelated", "user")
+        self.assertIn("外部改动", self.save(success=False))
+        self.save("--reconcile", "新增 unrelated 经核对归用户")
+        self.write("notes", "gh" + "p_" + "a" * 24)
+        self.git("add", "--", "notes")
+        self.save()
+        index = self.git("write-tree")
+        self.assertIn("安全门禁", self.checkpoint(success=False))
+        self.assertEqual(index, self.git("write-tree"))
+        self.assertEqual(self.base, self.git("rev-parse", "HEAD"))
+
+    def test_interrupted_before_commit_can_retry_after_reconciliation(self):
+        self.start()
+        self.write("notes", "ready")
+        self.git("add", "--", "notes")
+        self.save()
+        code = ("import sys; sys.path.insert(0, sys.argv.pop(1)); import task_state; "
+                "task_state.commit_tree = lambda *args: sys.exit(2); task_state.main()")
+        self.run_command(sys.executable, "-X", "utf8", "-c", code, str(TOOL.parent),
+                         "checkpoint", "probe", *STAGE, "--path", "notes", "--commit",
+                         "docs: first stage", success=False)
+        self.assertEqual(self.base, self.git("rev-parse", "HEAD"))
+        self.assertIn("须人工对账", self.tool("recover", "probe", success=False))
+        self.assertIn("先 link", self.save(success=False))
+        self.save("--reconcile", "提交前中断，核实 HEAD 和已审暂存区未变")
+        self.checkpoint()
+        self.assertEqual(self.git("rev-parse", "HEAD^"), self.base)
+        self.assertEqual(self.git("diff", "--cached", "--name-only"), "")
+
+    def test_pending_commit_uses_frozen_input_and_preserves_later_edits(self):
+        self.start()
+        self.write("notes", "verified")
+        self.git("add", "--", "notes")
+        self.save()
+        code = (
+            "import sys; sys.path.insert(0, sys.argv.pop(1)); import task_state as tool\n"
+            "original = tool.git\n"
+            "def concurrent_edit(*args, **kwargs):\n"
+            "    if args[0] == 'commit':\n"
+            "        tool.Path('notes').write_text('later')\n"
+            "        tool.Path('unrelated').write_text('user')\n"
+            "        original('add', '--', 'unrelated')\n"
+            "    return original(*args, **kwargs)\n"
+            "tool.git = concurrent_edit\n"
+            "try: tool.main()\n"
+            "except ValueError as error: print(error); sys.exit(2)\n"
+        )
+        result = self.run_command(sys.executable, "-X", "utf8", "-c", code, str(TOOL.parent),
+                                  "checkpoint", "probe", *STAGE, "--path", "notes", "--commit",
+                                  "docs: approved tree", success=False)
+        self.assertIn("提交后工作区又有改动", result)
+        self.assertEqual(self.git("show", "HEAD:notes"), "verified")
+        self.assertEqual(self.git("diff", "--name-only", self.base, "HEAD"), "notes")
+        self.assertEqual(self.git("diff", "--cached", "--name-only"), "unrelated")
+        self.assertEqual((self.root / "notes").read_text(), "later")
+
+    def test_conflicting_writers_and_branch_drift(self):
+        self.start()
+        self.save("--fact", "已落盘的操作")
+        code = (
+            "import sys; sys.path.insert(0, sys.argv.pop(1)); import task_state as tool\n"
+            "folder = tool.task_dir('probe')\n"
+            "try: tool.append(folder, tool.load(folder)[:1], tool.snapshot(), 'active', phase='旧写入')\n"
+            "except FileExistsError: sys.exit(2)\n"
+        )
+        self.run_command(sys.executable, "-X", "utf8", "-c", code, str(TOOL.parent), success=False)
+        self.assertIn("已落盘的操作", self.tool("recover", "probe"))
+        self.git("branch", "-m", "other")
+        self.assertIn("branch", self.tool("recover", "probe", success=False))
+        self.assertIn("分支已变化", self.save(success=False))
+
+    def test_recreated_path_cannot_hide_a_staged_deletion(self):
+        self.start()
+        self.write("notes", "task change")
+        self.git("add", "--", "notes")
+        self.git("rm", "--cached", "-f", "--", "existing")
+        self.save("--reconcile", "用户另行暂存删除，保留其工作区文件")
+        tree = self.git("write-tree")
+        self.assertIn("精确匹配", self.checkpoint(success=False))
+        self.assertEqual(tree, self.git("write-tree"))
+        self.assertEqual(self.base, self.git("rev-parse", "HEAD"))
+        self.assertEqual((self.root / "existing").read_text(), "user edits")
+
+
+if __name__ == "__main__":
+    unittest.main()
