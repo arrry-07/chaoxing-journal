@@ -42,9 +42,9 @@
 <a id="工作流成效观察"></a>
 
 ## 工作流成效观察
+各取典型小修、常规 UI、数据/同步任务记录总时长、维护者投入、返工轮数与发布后补修次数。缺失项标「未测」，更早样本见 Git 历史与归档验收。
+- **2026-12-14 · [任务恢复全流程复查](../待处理体验反馈.md#已交付)（L1）**。Gemini 4 Neon 首审 `61f72de8` 发现 3 项 P1、3 项 P2，六项均实测复现。Neon 续修，Astra 独立复核 `61f72de8..3122e799` 全部 `PASS`。Windows 和 WSL Ubuntu 各 31/31，跨版本接续各 4/4，旧任务 49 条事件、7 笔提交核对通过。Windows Python 3.13 原入口与 3.12 预初始化 SSL 均 240/240。额外 Ubuntu 全量中，3.12.3 参数互斥及缺 `jq` 均在基线复现，借宿主 `jq` 复测保活 4/4。自然压缩、远端 CI 未测。本机原证见 `.ai/tasks/20261214-recovery-audit/` 的 `fixes.md`、`final-review.log`、`verified-history.log`、`ubuntu-verified.log`、`windows-native-all.log` 与 `ubuntu-baseline.log`。
 - 2026-12-13 MA-1213 接入见[跨树流程](TASK_STATE.md#用户级协作设施接入)。项目状态回归 13 项通过，隔离树已验证共享 ID 和首次漂移，真实自然压缩未测。
-各取典型小修、常规 UI、数据/同步任务记录总时长、维护者投入、返工轮数与发布后补修次数（缺失项标「未测」，历史更早样本见 Git 历史与归档验收）：
-
 - **2026-12-14 · [复杂任务恢复](TASK_STATE.md)（L1）**。`b0ba1e21` 修复三项 P2（23/23，历史 21 条可读，证据 `.ai/tasks/20261214-recovery-p2/`）。`dd723440..7e448880` 修复[后续两项观察](../待处理体验反馈.md#已交付)，两轮均经 Gemini 4 Neon 独立终审 `PASS`。本轮 Windows 与 WSL Ubuntu 各 25/25，四种 Git 搜索模式均命中原提交，预初始化 SSL 后 Python 234/234，文档、安全、棘轮及五目标同步通过。原证见 `.ai/tasks/20261214-recovery-observations/` 的 `task-gate.log`、`ubuntu-tests.log`、`verified-modes.log`、`all-ssl-initialized.log`、`gates.log` 与 `docs.log`。自然压缩和远端 CI 未测。
 - **2026-12-13 · 2.9.0+180（升级存量保全、提醒隐私与历史批写及 FB-005/018/020/021/#128 + Stage 2 发布，L2）**。沿用 Stage 1 各段跨厂商复审 `PASS` 走单次冻结 PR #129，本地 UTC `--release`（`+2743 ~1`）、Android `--local-fast` 与 PR/main/Tag CI 一次全绿；干净导出原签包经 MuMu 保数据覆装（SQLite v12、双主题）与隔离 AVD `2.8.0→2.9.0` 线上新版弹窗全过，三渠道与官网 51s/92s 全绿上线，发布后回退 **0 次**。[发布复盘](../reviews/2026-12-13-v2.9.0-发布复盘与防再犯清单.md)
 - **2026-12-11 · 2.8.0+179（FB-019 更新弹窗、LS-001/零点窗固定时钟与 Stage 2 发布，L1）**。沿用 Stage 1 跨厂商复审 `PASS` 走单次冻结 PR #122，本地 UTC `--release` 与 PR/main/Tag 三条 CI 一次全绿；MuMu 保数据浅/深主题覆装与隔离 AVD `-gpu swiftshader_indirect` 实测 `2.6.0→2.8.0` 线上「发现新版本」原图全过，GitHub/Gitee 双清单镜像（2m6s）与官网全绿上线，发布后回退 **0 次**。[发布复盘](../reviews/2026-12-11-v2.8.0-发布复盘与防再犯清单.md)
