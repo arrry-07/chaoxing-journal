@@ -930,7 +930,9 @@ object BackgroundReminderBridge {
         epoch: Long,
         clearOldAccount: Boolean,
     ) {
-        requireCleanupIdentity(database, activeHash, epoch)
+        val anonymousOldCleanup = activeHash == null && epoch == 0L &&
+            targetHash != null && clearOldAccount
+        if (!anonymousOldCleanup) requireCleanupIdentity(database, activeHash, epoch)
         if (targetHash == null && activeHash == null && !clearOldAccount) return
         if (targetHash == null) {
             throw FlutterError("stale_session", "原生提醒清理目标未确认", null)
