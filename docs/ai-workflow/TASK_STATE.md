@@ -2,6 +2,22 @@
 
 在仓库根目录执行。复杂、长时、跨模块、预计多次压缩或交接的写任务必须使用。讨论、独审、只读调查不落盘，简单小修沿用日常快检。工具只依赖 Git、Python 标准库和[仓库安全检查](../../scripts/check_repo_safety.py)。执行者负责在关键节点调用，客户端无需提前通知压缩。
 
+## 用户级协作设施接入
+
+复杂写任务跨工具、跨树或预计压缩时，先查本树 `python scripts/task_state.py list` 和用户级 MA-1213 的 `list`。本树 `.ai/tasks/` 是项目事实源。共享记录在 `~/.local/state/agent-tasks/`，同一 Git 公共目录下各树共用。仅在可信本机、允许保存脱敏材料时使用，先读 `~/.config/magpie/agent-infra/README.md`。未安装时沿用项目流程，由协调者在原树保留状态，用获准渠道交接脱敏原文、验收和证据并记录接收确认。
+
+```powershell
+$tool = "$HOME/.config/magpie/agent-infra/bin/agent_state.py"
+python $tool list
+# 新任务先按下节完成项目 init，沿用 $task，仅首次登记
+python $tool init $task --by lead --request ".ai/tasks/$task/brief.md" --accept '见原文验收各项' --scope '实际文件与非目标' --text '原树、项目事件号、分工和下一步'
+python $tool recover $task
+```
+
+1. 协调者在关键节点用共享 `save` 追加项目事件号、需求补充、证据位置、风险和下一步。用项目 `checkpoint` 提交，再登记 SHA 和路径。共享侧满足直接后继及基线条件时用 `checkpoint`，否则 `save` 注明手核依据。两套序号独立，禁止为登记重复提交。
+2. Orca 优先用受管工人和独立工作树，记录父子 ID、依赖、负责人、允许路径、产物和验收。工人用 `note` 回传。换手前原树项目 `save --status paused`，共享 `handoff --to peer`。Orca 离线时串行。消息送达不算接收确认。
+3. 接收者先共享 `recover`，有本树记录再执行项目 `recover`。新树首次提示漂移属预期。先查实际分支、HEAD、暂存、工作区、检查点和测试，核原文与剩余验收，再 `ack`。共享写入带实际 `--by`、最新 `--rev` 和 `--text`，漂移核实后才加 `--reconcile`，冲突重读。原树不可达且证据不足时暂停。新树写任务按下节独立建子任务并关联父 ID，不复制原树事件链。回原树集成复测后由负责人 `finish`。
+
 ## 先找任务，再动文件
 
 1. 读 L0、当前用户指令与[技能路由](../../.agents/rules/skill-routing.md)。核对 `git status -sb -uall`、`git rev-parse HEAD`、`git diff` 和 `git diff --cached`。只查相关路径，保留原有暂存、未暂存、未跟踪和忽略文件。

@@ -9,7 +9,7 @@
 | L2 冷层 | 普通搜索由 `.ignore` 排除归档与架构渲染图。核实旧契约/验收时仅沿活跃链接或用户指定路径定点读；禁止扫归档或读 `docs/architecture/*.html|*.svg`。 |
 | Skill 路由 | 出方案、改码、排障、审码或发版前**必查** [Skill 强制路由表](.agents/rules/skill-routing.md)，命中先读对应 `SKILL.md`。 |
 
-复杂、长时、跨模块或需交接的写任务必读[任务恢复](docs/ai-workflow/TASK_STATE.md)。改前 `python scripts/task_state.py list`，新任务 `init` 固化脱敏原文、验收与基线，关键节点 `save`，逐项验收后 `finish`。简单小修与只读任务免建。
+复杂、长时、跨模块或需交接的写任务必读[任务恢复](docs/ai-workflow/TASK_STATE.md)。改前 `python scripts/task_state.py list`，新任务 `init` 固化脱敏原文、验收与基线，关键节点 `save`，逐项验收后 `finish`。简单小修与只读任务免建。跨工具、跨 worktree 或上下文可能丢失时，按 [MA-1213 接入说明](docs/ai-workflow/TASK_STATE.md#用户级协作设施接入) 使用用户级设施；项目工具优先，用户级工具只补共享索引和交接。
 
 压缩、换窗、换模型、交接或记忆不全时重读 L0 与当前授权，复杂任务 `python scripts/task_state.py recover <id>`，以源码、测试、真实 Git 核实后续做。派工、设备验收、外部写入前先核额度、MuMu 保数据与 [交付关卡](docs/ai-workflow/VALIDATION.md#集成验收与正式发布)。
 

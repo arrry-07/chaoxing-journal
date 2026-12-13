@@ -10,10 +10,23 @@
 - **包名、签名与 Gitee 联动边界**：沿用现有包名与体验签名。公开 GitHub Release 自动触发 Gitee Step A 推进两份清单（指向 GitHub 保底地址）；APK 镜像默认由本机 `--local-apk` 上传切换国内主链，或按需手动触发 `workflow_dispatch`。若当次要求仅发 GitHub，须先披露此联动，明确禁写 Gitee 时须在公开前解决冲突。独立手动写索引、手动晋升稳定清单、上传镜像、变更仓库可见性/签名/渠道策略或外传凭据、用户数据均须另行授权。
 - **单清单推进**：范围明确直接执行，只在新增耗时检查或扩大范围时说明依据；同一交付范围沿用一份任务/验收记录，不随新消息、压缩或 Git 节点重复建清单。
 - 复杂写任务按[任务状态与本地检查点](TASK_STATE.md)在首改前 `init`，每阶段留下结论、验证输入和下一步。缺原文、版本归属未核、验证失败或独立复核未过时记录阻塞，不得 `finish`。改动该工具运行 `python scripts/test_task_state.py -v`，本地门禁和 CI 自动发现该套件。
+- 跨树交接按 [MA-1213 接入说明](TASK_STATE.md#用户级协作设施接入) 分别核对项目状态、共享记录和实际提交。
 
 <a id="local-checks"></a>
 
 ## 开发阶段按影响选检查（本地快检）
+
+涉及 MA-1213 工作流、任务恢复或交接时，在仓库根执行以下检查。个人同步器仅限已安装的可信环境，缺失时记录未测，CI 无须安装。
+
+```powershell
+if (Test-Path "$HOME/.config/magpie/sync_global_rules.py") { python "$HOME/.config/magpie/sync_global_rules.py" --check }
+python scripts/test_task_state.py -v
+python scripts/check_docs_freshness.py
+python scripts/check_repo_safety.py --worktree
+git diff --check
+```
+
+共享流程变更另用隔离仓库两棵树验证同 ID、漂移拒绝、交接确认和提交可达性。项目单测不覆盖用户工具。分别报告实测、模拟和未测，配置一致不能证明客户端已加载。
 
 - **纯文档 / 静态文案**：核对最终 Diff、受影响链接与命令/边界一致性；应用文案核查实际显示场景与断言。
 - **局部业务改动**：在 `local_app` 按范围格式与分析，运行 `flutter test --no-pub --timeout 30s test/<相关用例>.dart`（主仓现已位于英文路径 `D:\codex\chaoxing-journal`；若克隆在含中文路径下用 `dart analyze <目标>`，勿裸跑 `flutter analyze`）。需统一编排、Python 脚本测试或进程树超时时，跑 `python scripts/verify_local_gate.py --tests <相关测试>`（含格式、静态分析、安全、文档新鲜度与自动发现的 `scripts/test_*.py`；默认单测 30s、外层定向 300s / 全量 900s，Windows 全量默认 `--concurrency 2`，全步 UTF-8）。
