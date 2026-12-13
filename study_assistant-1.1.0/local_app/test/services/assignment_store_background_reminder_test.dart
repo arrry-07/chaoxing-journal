@@ -22,8 +22,6 @@ import 'package:journal_core/journal_core.dart';
 import 'package:study_assistant_mobile/src/services/background_reminder_gateway.dart';
 import 'package:study_assistant_mobile/src/services/local_notification_service.dart';
 import 'package:study_assistant_mobile/src/services/secure_session_store.dart';
-import '../support/fakes/fake_background_reminder_gateway.dart';
-import '../support/fakes/fake_notification_service.dart';
 import '../support/test_assembler.dart';
 
 void main() {
