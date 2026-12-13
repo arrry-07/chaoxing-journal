@@ -352,8 +352,8 @@ class ReminderController extends ChangeNotifier {
     );
     if (!isCurrent()) return;
     _pendingNativeCleanupAccounts
-      ..clear()
-      ..addAll(targets);
+      ..add(outgoingAccountHash)
+      ..retainAll(targets);
     _privacyCleanupPending = true;
     syncNotifiersOnly();
   }
@@ -2158,12 +2158,23 @@ class ReminderController extends ChangeNotifier {
     bool explicitHide = false,
   }) async {
     bool isCurrent() => _privacySessionCurrent(snap);
+    final activeHash = snap.accountHash;
+    // A later read can revoke a known anonymous target. Only a fresh restore
+    // or this controller's own logout can authorize a new one.
+    final knownAnonymousTargets = activeHash == null
+        ? _pendingNativeCleanupAccounts.toSet()
+        : null;
     await _requirePrivacySession(snap);
     final initial = await deviceSettings.loadPrivacyState(reload: true);
     if (!isCurrent()) return;
     final nativeAvailable = _session.nativeReminderAvailable;
-    final activeHash = snap.accountHash;
-    final oldTargets = initial.pendingNativeCleanupAccounts;
+    final persistedTargets = initial.pendingNativeCleanupAccounts;
+    final oldTargets = knownAnonymousTargets == null
+        ? persistedTargets
+        : persistedTargets.intersection(knownAnonymousTargets);
+    if (knownAnonymousTargets != null) {
+      _pendingNativeCleanupAccounts.retainAll(persistedTargets);
+    }
     final clearedTargets = <String>{};
     if (manageBackgroundSchedule) {
       _privacyCleanupPending = true;
@@ -2289,12 +2300,16 @@ class ReminderController extends ChangeNotifier {
     bool publishDetails = true,
   }) {
     if (publishDetails) notificationService.showDetails = privacy.showDetails;
-    _pendingNativeCleanupAccounts
-      ..clear()
-      ..addAll(privacy.pendingNativeCleanupAccounts);
+    final persistedTargets = privacy.pendingNativeCleanupAccounts;
+    if (_session.accountHash == null) {
+      _pendingNativeCleanupAccounts.retainAll(persistedTargets);
+    } else {
+      _pendingNativeCleanupAccounts
+        ..clear()
+        ..addAll(persistedTargets);
+    }
     _privacyCleanupPending =
-        privacy.privacyCleanupPending ||
-        _pendingNativeCleanupAccounts.isNotEmpty;
+        privacy.privacyCleanupPending || persistedTargets.isNotEmpty;
     syncNotifiersOnly();
   }
 
