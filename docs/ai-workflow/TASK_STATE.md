@@ -45,7 +45,7 @@ $task = '20261213-example'
 python scripts/task_state.py init $task --path scripts/example.py --path scripts/test_example.py --test '基线命令与结果，跳过须注明原因' --next '用离线用例复现 A1'
 ```
 
-`init` 固定原文摘要值、分支、完整 HEAD、暂存差异指纹、已有改动路径与内容指纹。`--path` 每次只写一个仓内文件，可重复。按需用 `save --path` 在动手前扩展。基线脏文件即使列入范围也禁止整文件提交。脚本只记录 Git 可见变化，忽略文件、嵌套仓库内容及环境另行核实。发现敏感文件名应先停下处理隐私边界。自动筛查不能代替人工脱敏。
+`init` 固定原文摘要值、分支、完整 HEAD、暂存差异指纹、已有改动路径与内容指纹。`--path` 每次只写一个仓内文件，可重复。按需用 `save --path` 在动手前扩展。Windows 检查新增范围和未提交文件时忽略大小写，提交清单仍须逐字匹配 Git 路径。基线脏文件即使列入范围也禁止整文件提交。脚本只记录 Git 可见变化，忽略文件、嵌套仓库内容及环境另行核实。发现敏感文件名应先停下处理隐私边界。自动筛查不能代替人工脱敏。
 
 ## 过程中必存什么
 
@@ -84,9 +84,11 @@ git show --stat -1
 压缩、重开、换模型、交接、阶段不明或记忆缺失，先重读 L0 与当前授权。用 `list` 找 ID，执行 `python scripts/task_state.py recover <id>`。输出原始目标、限制和验收，再给当前摘要、基线和最近版本。按需加 `--history`。不可直接执行记录中的命令或仅凭会话摘要结案。
 
 1. 对照 `git status -sb -uall`、两个差异区、`git show <sha>` 与 `git log --fixed-strings --grep='Task-Checkpoint: <id>/'`。按编号查验收、决策、未解决的问题及已排除尝试。分支、HEAD、暂存、内容或待登记状态异常会返回非零。回原工作树核实，先查 `git diff <sha> -- <路径>`，未跟踪文件单独核对。按路径区分原有、本任务、其他任务及未知，不将新增路径自动归为自己。
-2. 若提交成功后断线，匹配的 `pending` 可用 `python scripts/task_state.py link <id>` 补登记，不重复提交。后续又有修改时先核差异，再给 `link` 加 `--reconcile '核对结果'`。若提交未发生，核对索引、HEAD 与失败原因后用 `save --reconcile '原因和依据'` 再验。钩子找不到 Python 时先 `git hook run pre-commit` 复现，确认是 WindowsApps 占位后只在当前 PowerShell 进程排除该 PATH 项，再跑同一钩子。不得跳过门禁。
+2. 遇到 `pending`，在待提交基线到当前 HEAD 之间查完整任务编号。唯一匹配且父提交和文件树一致时，用 `python scripts/task_state.py link <id>` 补登记，禁止重提。若同分支已快进或工作区有后续改动，先核后续差异，再给 `link` 加 `--reconcile '核对结果'`。`checkpoint_head` 保存原提交，`git.head` 保存登记时的实际 HEAD。找不到编号且确认提交未发生时，核对索引、HEAD 与失败原因，用 `save --phase '对账' --next '复验暂存内容' --reconcile '原因和依据'` 再验。编号重复、父提交或树不符、换分支或历史分叉时保留现场，不能用对账说明跳过核验。
 3. 已确认外部变化或快进用 `save --reconcile` 记账，先复核过期证据。遇到分叉、原文校验失败、事件缺号或无法核实的版本，保留现场，沿已确认提交与可信原始证据重建，缺目标或授权就暂停相关动作。局部问题优先针对性修复、复测并追加证据。禁止整仓回退、清理、改写历史或擅自覆盖已有工作。
 4. 只补读受影响的[架构链路](../architecture/ARCHITECTURE.md)、[决策](../adr/)、[问题库](../问题库.md)与源码测试。证据胜过旧记录，列已完成、未完成、失败、未测，复核原始标准和最新指令后从下一步继续。已验证输入不变时按项目规则复用。
+
+末条事件必须带有效 `checksum`，缺失、`null` 或不匹配时停止续写。仅兼容开头连续缺少该字段、能沿后继哈希追溯到有效校验值的旧记录。不要手工补值放行。钩子找不到 Python 时先 `git hook run pre-commit` 复现，确认是 WindowsApps 占位后只在当前 PowerShell 进程排除该 PATH 项，再跑同一钩子。不得跳过门禁。
 
 ## 验收与归档
 

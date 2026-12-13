@@ -123,14 +123,15 @@ def append(folder, events, current, kind, **fields):
     print(event["id"], kind, current["head"], flush=True)
 
 
-def read_event(path):
+def read_event(path, *, allow_legacy=False):
     require(path.is_file() and not path.is_symlink(), "事件必须是本地文件")
     data = path.read_text(encoding="utf-8")
     event = json.loads(data)
     require(isinstance(event, dict), "事件格式异常")
-    checksum = event.pop("checksum", None)
-    if checksum is not None:
+    if "checksum" in event or not allow_legacy:
+        checksum = event.pop("checksum", None)
         require(checksum == digest(json.dumps(event, sort_keys=True)), "事件链校验失败，请核对该事件")
+        event["checksum"] = checksum
     event["hash"] = digest(data)
     return event
 
@@ -139,9 +140,11 @@ def load(folder):
     events = []
     previous = None
     dirty = {}
-    for number, path in enumerate(sorted(folder.glob("*.json")), 1):
+    files = sorted(folder.glob("*.json"))
+    for number, path in enumerate(files, 1):
         require(path.name == f"{number:05d}.json", "事件缺号或路径异常")
-        event = read_event(path)
+        legacy_prefix = number < len(files) and (not events or "checksum" not in events[-1])
+        event = read_event(path, allow_legacy=legacy_prefix)
         require(event["id"] == f"{folder.name}/{number:05d}" and event["parent"] == previous,
                 "事件链不一致，请核实前一版记录")
         for name, value in event["git"]["dirty"].items():
@@ -165,6 +168,10 @@ def scope_paths(paths):
     return sorted(set(paths))
 
 
+def path_keys(paths):
+    return {os.path.normcase(path) for path in paths}
+
+
 def initialize(args, folder, brief, current):
     require(not list(folder.glob("*.json")), "任务已存在，请 recover")
     append(folder, [], current, "init", brief=digest(brief), scope=scope_paths(args.path),
@@ -183,20 +190,36 @@ def summarize(events):
     return summary
 
 
-def pending_match(previous, current):
-    return (current["branch"] == previous["git"]["branch"]
-            and git("show", "-s", "--format=%P", "HEAD").strip() == previous["git"]["head"]
-            and git("rev-parse", "HEAD^{tree}").strip() == previous["tree"]
-            and f"Task-Checkpoint: {previous['id']}" in git("show", "-s", "--format=%B", "HEAD").splitlines())
+def pending_commit(pending, current):
+    base = pending["git"]["head"]
+    tip = current["head"]
+    require(current["branch"] == pending["git"]["branch"], "分支已变化，回原工作树核实")
+    if base == tip:
+        return None
+    git("merge-base", "--is-ancestor", base, tip)
+    marker = f"Task-Checkpoint: {pending['id']}"
+    matches = git("log", "--no-notes", "--format=%H", f"--grep=^{marker}$",
+                  f"{base}..{tip}", "--").splitlines()
+    if not matches:
+        return None
+    require(len(matches) == 1, "检查点编号重复，请人工核对提交")
+    commit = matches[0]
+    require(git("show", "-s", "--format=%P", commit).strip() == base
+            and git("rev-parse", f"{commit}^{{tree}}").strip() == pending["tree"]
+            and marker in git("show", "-s", "--format=%B", commit).splitlines(),
+            "检查点的父提交、文件树或编号不匹配，请人工核对")
+    return commit
 
 
 def link(folder, events, current, reconcile=None):
     pending = events[-1]
-    require(pending["kind"] == "pending" and pending_match(pending, current),
-            "未找到匹配的待登记提交，请核对父提交、文件树、分支及任务编号")
+    commit = pending_commit(pending, current) if pending["kind"] == "pending" else None
+    require(commit, "未找到匹配的待登记提交，请核对父提交、文件树、分支及任务编号")
+    require(commit == current["head"] or reconcile, "检查点后分支已快进，核对后用 link --reconcile 登记")
     expected = {path: item for path, item in pending["git"]["dirty"].items() if path not in pending["paths"]}
     require(expected == current["dirty"] or reconcile, "提交后工作区又有改动，核对后用 link --reconcile 登记")
-    append(folder, events, current, "commit", checkpoint=pending["id"], paths=pending["paths"],
+    append(folder, events, current, "commit", checkpoint=pending["id"], checkpoint_head=commit,
+           paths=pending["paths"],
            phase=pending["phase"], scope=pending["scope"], test=pending["test"], next=pending["next"],
            **({"reconcile": reconcile} if reconcile else {}))
 
@@ -215,8 +238,7 @@ def checkpoint(folder, events, current, scope, args, fields):
     staged = sorted(git("diff", "--name-only", "--no-renames", "-z",
                         current["head"], tree, "--").split("\0")[:-1])
     require(staged == paths and set(paths) <= scope, "暂存区必须精确匹配本任务已声明的文件清单")
-    require(not {os.path.normcase(path) for path in paths}.intersection(
-        os.path.normcase(path) for path in events[0]["git"]["dirty"]), "不能提交基线已有修改")
+    require(not path_keys(paths) & path_keys(events[0]["git"]["dirty"]), "不能提交基线已有修改")
     require(all(current["dirty"].get(path, [""])[0] in ("A ", "M ", "D ", "T ") for path in paths),
             "存在部分暂存、冲突或未核实的改动")
     require(current["branch"] not in ("main", "(detached)"), "不在开发分支")
@@ -252,18 +274,24 @@ def recover(folder, events, current, drift, history):
     commits = [event for event in events if event["kind"] == "commit"]
     if commits:
         last = commits[-1]
-        print("最近提交", last["checkpoint"], last["git"]["head"], last["phase"], last["paths"], last["test"])
-        git("merge-base", "--is-ancestor", last["git"]["head"], "HEAD")
+        commit = last.get("checkpoint_head", last["git"]["head"])
+        print("最近提交", last["checkpoint"], commit, last["phase"], last["paths"], last["test"])
+        git("merge-base", "--is-ancestor", commit, current["head"])
         require(f"Task-Checkpoint: {last['checkpoint']}" in
-                git("show", "-s", "--format=%B", last["git"]["head"]).splitlines(), "检查点标识不匹配")
+                git("show", "-s", "--format=%B", commit).splitlines(), "检查点标识不匹配")
     else:
         print("仅进度记录，无本任务版本快照")
     if history:
         for event in events:
             print(event["id"], event["time"], event["kind"], event["phase"], event["git"]["head"],
-                  {key: event[key] for key in (*NOTES, "passed", "paths") if key in event})
+                  {key: event[key] for key in (*NOTES, "passed", "paths", "checkpoint_head") if key in event})
     if latest["kind"] == "pending":
-        print("提交待登记", latest["id"], "匹配，可 link" if pending_match(latest, current) else "须人工对账")
+        commit = pending_commit(latest, current)
+        if commit:
+            command = "link" if commit == current["head"] else "link --reconcile"
+            print("提交待登记", latest["id"], commit, "匹配，可", command)
+        else:
+            print("提交待登记", latest["id"], "须人工对账，确认未提交后用 save --reconcile")
         drift.append("pending")
     require(not drift, "记录与实况不一致，请先对账 " + ", ".join(drift))
 
@@ -284,13 +312,13 @@ def update(args, folder, checks, events, current):
     require(current["branch"] == saved["branch"], "分支已变化，回原工作树核实")
     if args.command == "save":
         if latest["kind"] == "pending":
-            require(current["head"] == saved["head"] and args.reconcile, "先 link 或核实未提交原因")
+            require(args.reconcile and not pending_commit(latest, current), "先 link 或核实未提交原因")
         if (current["head"] != saved["head"] or set(differences) - scope
                 or set(differences).intersection(events[0]["git"]["dirty"])):
             require(args.reconcile, "外部改动需核实归属后 --reconcile 记账")
             git("merge-base", "--is-ancestor", saved["head"], "HEAD")
         extra = set(scope_paths(args.path)) - scope
-        require(not extra.intersection(current["dirty"]), "扩展范围须在改动前声明")
+        require(not path_keys(extra) & path_keys(current["dirty"]), "扩展范围须在改动前声明")
         scope.update(extra)
     else:
         require(not drift and latest["kind"] != "pending", "请先核对变化并 save 或 link")
@@ -303,7 +331,7 @@ def update(args, folder, checks, events, current):
         passed = [value.split(maxsplit=1) for value in args.passed]
         require(all(len(row) == 2 for row in passed) and len(passed) == len(checks)
                 and dict(passed).keys() == checks.keys(), "逐条填写 --pass 'A1 证据'，不得遗漏或重复")
-        require(args.state_only or not scope.intersection(current["dirty"]), "仍有未提交任务改动")
+        require(args.state_only or not path_keys(scope) & path_keys(current["dirty"]), "仍有未提交任务改动")
         require(args.state_only or any(event["kind"] == "commit" for event in events),
                 "未创建提交时须明确 --state-only")
         require(not args.doing and not args.todo, "未完成事项不能随验收清空")

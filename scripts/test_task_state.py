@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -142,16 +143,20 @@ class TaskStateTests(unittest.TestCase):
         self.assertEqual(tree, self.git("write-tree"))
         self.assertEqual(self.base, self.git("rev-parse", "HEAD"))
 
-    def test_interruption_after_real_commit_before_link_can_resume(self):
+    def interrupt_checkpoint(self, before_commit=False):
         self.start()
         self.write("notes", "current")
         self.git("add", "--", "notes")
         self.save()
+        stop_at = "commit_tree" if before_commit else "link"
         code = ("import sys; sys.path.insert(0, sys.argv.pop(1)); import task_state; "
-                "task_state.link = lambda *args: sys.exit(2); task_state.main()")
+                f"task_state.{stop_at} = lambda *args: sys.exit(2); task_state.main()")
         self.run_command(sys.executable, "-X", "utf8", "-c", code, str(TOOL.parent),
                          "checkpoint", "probe", *STAGE, "--path", "notes", "--commit",
                          "docs: first stage", success=False)
+
+    def test_interruption_after_real_commit_before_link_can_resume(self):
+        self.interrupt_checkpoint()
         commit = self.git("rev-parse", "HEAD")
         self.assertNotEqual(commit, self.base)
         self.assertIn("可 link", self.tool("recover", "probe", success=False))
@@ -208,15 +213,7 @@ class TaskStateTests(unittest.TestCase):
         self.assertEqual(self.base, self.git("rev-parse", "HEAD"))
 
     def test_interrupted_before_commit_can_retry_after_reconciliation(self):
-        self.start()
-        self.write("notes", "ready")
-        self.git("add", "--", "notes")
-        self.save()
-        code = ("import sys; sys.path.insert(0, sys.argv.pop(1)); import task_state; "
-                "task_state.commit_tree = lambda *args: sys.exit(2); task_state.main()")
-        self.run_command(sys.executable, "-X", "utf8", "-c", code, str(TOOL.parent),
-                         "checkpoint", "probe", *STAGE, "--path", "notes", "--commit",
-                         "docs: first stage", success=False)
+        self.interrupt_checkpoint(before_commit=True)
         self.assertEqual(self.base, self.git("rev-parse", "HEAD"))
         self.assertIn("须人工对账", self.tool("recover", "probe", success=False))
         self.assertIn("先 link", self.save(success=False))
@@ -224,6 +221,81 @@ class TaskStateTests(unittest.TestCase):
         self.checkpoint()
         self.assertEqual(self.git("rev-parse", "HEAD^"), self.base)
         self.assertEqual(self.git("diff", "--cached", "--name-only"), "")
+
+    def test_link_after_fast_forward_keeps_checkpoint_separate_from_tip(self):
+        self.interrupt_checkpoint()
+        checkpoint = self.git("rev-parse", "HEAD")
+        self.write("notes", "another change")
+        self.git("commit", "-m", "later work", "--", "notes")
+        self.git("commit", "--allow-empty", "-m", "other task")
+        tip = self.git("rev-parse", "HEAD")
+        self.git("add", "--", "existing")
+        index = self.git("write-tree")
+        self.assertIn(checkpoint, self.tool("recover", "probe", success=False))
+        self.assertIn("--reconcile", self.tool("link", "probe", success=False))
+        self.assertIn("link", self.save("--reconcile", "不能跳过待登记提交", success=False))
+        self.tool("link", "probe", "--reconcile", "已检查后续两笔提交与现有暂存")
+        recovered = self.tool("recover", "probe", "--history")
+        self.assertIn(f"最近提交 probe/00003 {checkpoint}", recovered)
+        self.assertIn(f"当前 dev {tip}", recovered)
+        self.save("--done", "可继续")
+        self.assertIn(checkpoint, self.tool("recover", "probe"))
+        self.assertEqual(self.git("rev-parse", "HEAD"), tip)
+        self.assertEqual(self.git("write-tree"), index)
+        self.assertEqual((self.root / "notes").read_text(), "another change")
+
+    def test_fast_forward_without_checkpoint_allows_explicit_retry(self):
+        self.interrupt_checkpoint(before_commit=True)
+        self.write("independent", "other")
+        self.git("add", "--", "independent")
+        self.git("commit", "-m", "unrelated change", "--", "independent")
+        tip = self.git("rev-parse", "HEAD")
+        index = self.git("write-tree")
+        self.assertIn("未找到", self.tool("link", "probe", "--reconcile", "核实外部提交", success=False))
+        self.assertIn("先 link", self.save(success=False))
+        self.save("--reconcile", "外部提交只含 independent，原暂存未提交")
+        self.assertIn("仅进度记录", self.tool("recover", "probe"))
+        self.assertEqual(index, self.git("write-tree"))
+        self.checkpoint()
+        self.assertEqual(tip, self.git("rev-parse", "HEAD^"))
+        self.assertEqual("notes", self.git("diff", "--name-only", tip, "HEAD"))
+
+    def test_pending_mismatched_tree_cannot_be_linked_or_silently_abandoned(self):
+        self.interrupt_checkpoint(before_commit=True)
+        self.write("notes", "different")
+        self.git("add", "--", "notes")
+        self.git("commit", "-m", "other", "-m", "Task-Checkpoint: probe/00003")
+        self.git("commit", "--allow-empty", "-m", "later")
+        for action in ("link", "save"):
+            extra = ("--phase", "核对", "--next", "保留现场") if action == "save" else ()
+            result = self.tool(action, "probe", "--reconcile", "核对版本", *extra, success=False)
+            self.assertIn("文件树", result)
+        self.assertFalse((self.root / ".ai/tasks/probe/00004.json").exists())
+
+    def test_pending_different_marker_and_wrong_parent_do_not_match(self):
+        self.interrupt_checkpoint(before_commit=True)
+        self.git("commit", "-m", "other", "-m", "Task-Checkpoint: probe/000030")
+        self.assertIn("未找到", self.tool("link", "probe", "--reconcile", "编号不符", success=False))
+        self.git("commit", "--allow-empty", "-m", "other", "-m", "Task-Checkpoint: probe/00003")
+        self.assertIn("父提交", self.tool("link", "probe", "--reconcile", "父提交不符", success=False))
+
+    def test_duplicate_checkpoint_marker_prevents_both_recovery_paths(self):
+        self.interrupt_checkpoint()
+        self.git("commit", "--allow-empty", "-m", "duplicate", "-m", "Task-Checkpoint: probe/00003")
+        self.assertIn("编号重复", self.tool("link", "probe", "--reconcile", "有歧义", success=False))
+        self.assertIn("编号重复", self.save("--reconcile", "有歧义", success=False))
+        self.assertFalse((self.root / ".ai/tasks/probe/00004.json").exists())
+
+    def test_pending_cannot_follow_a_different_branch_or_unrelated_history(self):
+        self.interrupt_checkpoint()
+        self.git("branch", "-m", "elsewhere")
+        self.tool("link", "probe", "--reconcile", "换分支", success=False)
+        self.save("--reconcile", "换分支", success=False)
+        root_commit = self.git("commit-tree", self.git("write-tree"), "-m", "different root")
+        self.git("switch", "-c", "dev", root_commit)
+        self.tool("link", "probe", "--reconcile", "非快进", success=False)
+        self.save("--reconcile", "非快进", success=False)
+        self.assertFalse((self.root / ".ai/tasks/probe/00004.json").exists())
 
     def test_pending_commit_uses_frozen_input_and_preserves_later_edits(self):
         self.start()
@@ -297,6 +369,68 @@ class TaskStateTests(unittest.TestCase):
         path = self.root / ".ai/tasks/probe/00002.json"
         self.write(path, path.read_text(encoding="utf-8").replace("写入笔记", "错误指令"))
         self.assertIn("校验失败", self.tool("recover", "probe", success=False))
+
+    def test_missing_or_null_tip_checksum_blocks_read_write_and_list(self):
+        self.start()
+        self.save()
+        path = self.root / ".ai/tasks/probe/00002.json"
+        event = json.loads(path.read_text(encoding="utf-8"))
+        event.pop("checksum")
+        for invalid in (event, dict(event, checksum=None), dict(event, checksum="")):
+            with self.subTest(checksum=invalid.get("checksum", "missing")):
+                self.write(path, json.dumps(invalid))
+                self.assertIn("校验失败", self.tool("recover", "probe", success=False))
+                self.assertIn("校验失败", self.save(success=False))
+                self.assertIn("probe", self.tool("list", success=False))
+        self.assertFalse((self.root / ".ai/tasks/probe/00003.json").exists())
+
+    def test_legacy_prefix_requires_a_valid_successor_hash(self):
+        self.start()
+        self.save()
+        first = self.root / ".ai/tasks/probe/00001.json"
+        last = first.with_name("00002.json")
+        original = json.loads(first.read_text(encoding="utf-8"))
+        original.pop("checksum")
+        legacy = json.dumps(original)
+        self.write(first, legacy)
+        latest = json.loads(last.read_text(encoding="utf-8"))
+        latest.pop("checksum")
+        latest["parent"] = hashlib.sha256(legacy.encode()).hexdigest()
+        latest["checksum"] = hashlib.sha256(json.dumps(latest, sort_keys=True).encode()).hexdigest()
+        self.write(last, json.dumps(latest))
+        self.assertIn("写入笔记", self.tool("recover", "probe"))
+        self.write(first, legacy + " ")
+        self.assertIn("事件链", self.tool("recover", "probe", success=False))
+
+    def test_scope_expansion_checks_native_case_before_adding_dirty_files(self):
+        self.start()
+        self.write("Extra.md", "untracked")
+        self.save("--reconcile", "其他任务创建 Extra.md")
+        self.assertIn("改动前声明", self.save("--path", "Extra.md", success=False))
+        if os.name == "nt":
+            self.assertIn("改动前声明", self.save("--path", "extra.MD", success=False))
+            self.assertNotIn("extra.MD", self.tool("recover", "probe"))
+        else:
+            self.save("--path", "extra.MD")
+            self.assertIn("extra.MD", self.tool("recover", "probe"))
+
+    def test_finish_checks_native_case_but_commit_requires_exact_git_paths(self):
+        self.start("--path", "Extra.md")
+        self.write("notes", "task")
+        self.git("add", "--", "notes")
+        self.save()
+        self.checkpoint()
+        self.write("extra.MD", "later")
+        self.git("add", "--", "extra.MD")
+        self.save("--reconcile", "核实新增路径")
+        result = self.tool("checkpoint", "probe", *STAGE, "--path", "Extra.md",
+                           "--commit", "docs: verify spelling", success=False)
+        self.assertIn("精确匹配", result)
+        finish = ("finish", "probe", *STAGE, "--pass", "A1 已查", "--pass", "A2 已查")
+        if os.name == "nt":
+            self.assertIn("未提交", self.tool(*finish, success=False))
+        else:
+            self.tool(*finish)
 
 
 if __name__ == "__main__":
