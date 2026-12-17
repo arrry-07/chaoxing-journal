@@ -93,14 +93,16 @@ def version_tuple(value: str) -> tuple[int, int, int]:
     match = RAW_VERSION_PATTERN.fullmatch(value)
     if match is None:
         raise ValueError("Version must contain major.minor.patch; patch may use 01-09.")
-    return tuple(int(part) for part in match.groups())
+    major, minor, patch = match.groups()
+    return (int(major), int(minor), int(patch))
 
 
 def tag_tuple(tag: str) -> tuple[int, int, int]:
     match = TAG_PATTERN.fullmatch(tag)
     if match is None:
         raise ValueError("Tag must match vX.Y.Z.")
-    return tuple(int(part) for part in match.groups())
+    major, minor, patch = match.groups()
+    return (int(major), int(minor), int(patch))
 
 
 def version_from_tag(tag: str) -> str:
@@ -1760,6 +1762,8 @@ def synchronize_index(
                 "Indexed manual versionCode did not advance the current release."
             )
     if current_manual is not None and target_manual is current_manual:
+        if current_manual_json is None:
+            raise SyncError("Current manual manifest is missing.")
         manual_manifest = current_manual_json
     else:
         manual_manifest = build_index_manifest(
@@ -1775,6 +1779,8 @@ def synchronize_index(
         promote_stable=getattr(args, "promote_stable", False),
     )
     if target_stable is current_stable:
+        if current_stable_json is None:
+            raise SyncError("Current stable manifest is missing.")
         stable_manifest = current_stable_json
     else:
         if target_stable.version_code <= current_stable.version_code:
@@ -1881,9 +1887,9 @@ def synchronize(args: argparse.Namespace) -> int:
         raise SyncError("Seed mode requires comma-separated tags.")
     tags: list[str | None]
     if args.mode == "index":
-        tags = seed_tags
+        tags = list(seed_tags)
     elif args.mode == "seed":
-        tags = seed_tags
+        tags = list(seed_tags)
     else:
         tags = [None]
     if args.mode == "index":
@@ -2058,8 +2064,10 @@ def synchronize(args: argparse.Namespace) -> int:
         gitee_repository=args.gitee_repository,
         github_repository=args.github_repository,
     )
-    if current_manual_json is not None and _same_release_identity(
-        target_manual, current_manual
+    if (
+        current_manual_json is not None
+        and current_manual is not None
+        and _same_release_identity(target_manual, current_manual)
     ):
         if manual_is_mirrored and target_manual.notes == current_manual.notes:
             manual_manifest = current_manual_json

@@ -15,6 +15,7 @@ import subprocess
 import sys
 import threading
 import time
+from typing import Any
 
 DEFAULT_TEST_CASE_TIMEOUT = "30s"
 DEFAULT_QUICK_FLUTTER_TIMEOUT_SECONDS = 300
@@ -139,7 +140,7 @@ def _build_flutter_test_cmd(
     return cmd
 
 
-def _terminate_process_tree(proc: subprocess.Popen[bytes] | subprocess.Popen[str]) -> None:
+def _terminate_process_tree(proc: subprocess.Popen[Any]) -> None:
     if proc.poll() is not None:
         return
     if sys.platform == "win32":
@@ -174,14 +175,13 @@ def _run_flutter_step(
     suffix = f" (hard timeout: {timeout_seconds}s)" if timeout_seconds and timeout_seconds > 0 else ""
     print(f"==> {label}{suffix}", flush=True)
     started = time.monotonic()
-    popen_kwargs: dict[str, object] = {
-        "cwd": cwd,
-        "stdout": subprocess.PIPE,
-        "stderr": subprocess.STDOUT,
-    }
-    if sys.platform != "win32":
-        popen_kwargs["start_new_session"] = True
-    proc = subprocess.Popen(cmd, **popen_kwargs)
+    proc: subprocess.Popen[bytes] = subprocess.Popen(
+        cmd,
+        cwd=cwd,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        start_new_session=(sys.platform != "win32"),
+    )
 
     state_lock = threading.Lock()
     recent_lines: deque[str] = deque(maxlen=10)

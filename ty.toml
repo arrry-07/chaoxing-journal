@@ -1,0 +1,6 @@
+[environment]
+python-version = "3.12"
+
+[src]
+include = ["scripts"]
+exclude = ["scripts/demo-video/**", "scripts/test_*.py"]

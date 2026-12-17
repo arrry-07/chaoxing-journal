@@ -1,0 +1,12 @@
+target-version = "py312"
+line-length = 120
+include = ["scripts/**/*.py"]
+exclude = ["scripts/demo-video/**", "**/__pycache__/**"]
+
+[lint]
+select = ["E", "F", "W"]
+ignore = ["E501"]
+
+[format]
+quote-style = "double"
+indent-style = "space"
