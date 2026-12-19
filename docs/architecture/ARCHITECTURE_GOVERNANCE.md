@@ -1,0 +1,146 @@
+# 架构治理台账
+
+## 目的与事实边界
+
+本文记录架构治理任务中的源码核实结果、候选问题、已完成批次和后续任务池。`docs/architecture/ARCHITECTURE.md` 负责稳定的架构导航，领域不变量由对应 ADR 和源码维护，本文不复制那些事实。
+
+本轮基线是 `dev` 的 `4b440fa9f29f283157d97c8d859ef8974fca3810`。治理工作在独立的 architecture-governance worktree 中进行。主工作区的未跟踪目录和其他 worktree 不属于本轮写入范围。
+
+## 已核实的系统地图
+
+### 技术栈与模块
+
+| 模块 | 事实 | 主要所有权 |
+| --- | --- | --- |
+| `local_app` | Flutter 应用、Dart 领域控制器、SharedPreferences 仓储、Pigeon 桥和 Android 宿主 | 交互编排、状态投影、本机持久化和平台接入 |
+| `journal_core` | 纯 Dart 领域模型、时间信任、排序、提醒策略和合并规则 | 不依赖 Flutter 的业务规则 |
+| `journal_data` | 纯 Dart 仓储接口、存储异常和契约测试套件 | 数据访问接口与行为契约 |
+| `chaoxing_client` | 纯 Dart 学习通会话、传输、课业、考试和解析客户端 | 学习通协议和外部数据入口 |
+| `campus_client` | 纯 Dart 长沙理工校园协议客户端 | 校园协议、认证和校园数据入口 |
+| `scripts` | Python 门禁、发布、Android 测试和仓库安全脚本 | 工程流程与可执行约束 |
+| `.github/workflows` | CI、分发和站点联动 | 远端验证与发布编排 |
+| `supabase/migrations` | 云同步 RPC、鉴权、限流、密文和历史窗口 | 服务端数据契约 |
+| `references/xuexitong-cli` | 只读上游协议参考 | 参考资料，不参与构建 |
+
+基线跟踪文件共 1,298 个。Dart 579 个，约 305,859 行。`local_app/lib` 有 177 个文件，约 100,592 行。Android Kotlin 共 95 个文件，约 31,886 行。仓库还包含 198 个 Flutter 测试文件和 4 个纯 Dart 包的测试套件。
+
+### 包依赖方向
+
+依赖方向保持单向。
+
+```text
+journal_core
+    ↑
+journal_data        chaoxing_client        campus_client
+    ↑                    ↑                     ↑
+    └────────────────────┴─────────────────────┘
+                         local_app
+```
+
+源码和 `pubspec.yaml` 核实到的约束如下。
+
+- 四个纯 Dart 包不依赖 Flutter、`flutter_test` 或 Android 插件。
+- `journal_data`、`chaoxing_client` 和 `campus_client` 只向 `journal_core` 依赖仓内业务包。
+- `local_app` 通过包接口依赖四个纯 Dart 包。
+- `architecture_guard_test.dart` 对纯包依赖 DAG、Flutter 依赖禁入和 `local_app/lib` 文件级循环依赖执行检查。
+
+### `local_app` 分层与允许的接缝
+
+| 层 | 主要职责 | 当前稳定接缝 |
+| --- | --- | --- |
+| `bootstrap` | 生产装配和依赖注入 | 向 `domain`、`services`、`local` 和 `platform` 注入具体实现 |
+| `domain` | 领域控制器和状态所有权 | 通过 `scope` 暴露窄接口，通过协作 hooks 连接其他领域控制器 |
+| `features` | 页面和交互 | 通过 `domain/scope` 读取状态，通过 `app` 使用设计系统和通用交互组件 |
+| `app` | 应用壳、设计系统、动效、版本和伴生角色 | `Journal`、`JournalPalette`、`JournalLayout`、`ClawdCompanionController` |
+| `services` | 外部服务编排、通知、备份、更新和后台网关 | 通过 `local` 仓储实现、`platform` 生成通道和纯 Dart 规则交互 |
+| `local` | SharedPreferences 仓储和恢复状态机 | `journal_data` 仓储接口、`StorageKeyRegistry` 和 `ScopedPrefDriver` |
+| `platform` | Pigeon 生成通道和平台凭据 | `pigeons/` schema 生成的强类型接口 |
+| `models` | 受控模型和序列化 | 只允许模型内部依赖 |
+
+源码依赖扫描得到的主要跨层边如下。它们是已有 ADR 明确允许或由装配职责导致的边，暂不当作违规。
+
+- `features → app` 143 条，主要指向 `app/journal.dart` 的设计系统入口。
+- `features → domain/scope` 37 条，页面通过窄接口读取领域投影。
+- `domain → services` 38 条，主要集中于 `JournalControllers` 和协作 hooks。
+- `bootstrap → local` 7 条，属于生产装配。
+- `services → local` 4 条，属于仓储实现接缝。
+- `services → platform` 11 条，属于平台通道接入。
+
+### 状态所有权
+
+| 业务状态 | 权威所有者 | 对外读取方式 | 持久化或外部接缝 |
+| --- | --- | --- | --- |
+| 登录账号、会话代次、恢复围栏 | `SessionController` | `SessionAuthActions` 和 `SessionContext` | `AccountSessionRepository`、凭据平台接口 |
+| 课业同步、课业快照、同步报告和返回检查 | `SyncController` | `SyncStatusFeed`、`HomeCourseworkFeed` | `CourseworkRepository`、`SyncMetadataRepository`、`chaoxing_client` |
+| 个人待办、笔记、课程偏好和课程目录投影 | `PersonalController` | `HomeCourseworkFeed`、`CourseCatalogActions`、`ManualNotebookActions` | `PersonalStateRepository`、`journal_core` 规则 |
+| 提醒设置、健康、历史和后台检查状态 | `ReminderController` | `ReminderSettingsActions` | `ReminderSettingsRepository`、`NotificationLedgerRepository`、Pigeon 和 SQLite |
+| 显示偏好 | `DisplayPreferencesController` | `DisplayPreferencesActions` | `DeviceSettingsAndFenceRepository` |
+| 待办云同步状态和云端冲突 | `CloudSyncController` | `CloudSyncActions` | 云同步引擎、`CloudSyncRepository`、Supabase RPC |
+| 校园绑定和校园数据 | `CampusController` | `JournalScope` 的校园接口 | `CampusCacheRepository`、`CampusCredentialsHostApi`、`campus_client` |
+| 更新检查与忽略版本 | `AppUpdateController` | 更新相关页面接口 | `AppUpdateService`、设备设置和原生安装接口 |
+| 页面可见投影与窄接口装配 | `JournalControllers` | `JournalScope` 八组接口 | 只做组合和事件转发，不拥有底层存储 |
+
+### Single Source of Truth 清单
+
+| 概念 | 权威来源 | 机器约束 |
+| --- | --- | --- |
+| SharedPreferences 物理键和动态前缀 | `journal_data` 的 `StorageKeyRegistry` | 架构守卫、调试期断言和运行时键子集测试 |
+| Flutter 与 Android 平台通道 | `local_app/pigeons/*.dart` | `verify_pigeon_freshness.py` 和架构守卫 |
+| 领域错误类型和展示文案 | `domain_errors.dart` 及各领域错误文件 | Dart 类型系统和领域测试 |
+| UI 色板、字体、间距、圆角和动效 | `app/journal.dart`、`journal_tokens.dart`、`journal_motion.dart` | `ui_design_system_guard_test.dart` 和棘轮检查 |
+| 更新源环境配置 | `journal_core` 的 `BuildEnvConfig` | `fromEnvironment` 集中化守卫 |
+| 纯领域排序、截止时间和提醒策略 | `journal_core` 服务与模型 | 纯 Dart 测试和 Flutter 架构守卫 |
+| 云同步 RPC 与服务端字段 | Supabase migration | migration 测试、契约测试和架构守卫 |
+| 本地门禁编排 | `scripts/verify_local_gate.py` | `scripts/test_justfile.py` 和 CI 调用方 |
+
+## 规范偏离与复杂度清单
+
+### 已完成
+
+| 编号 | 问题 | 处理 | 证据 |
+| --- | --- | --- | --- |
+| GOV-001 | `Justfile` 使用已经删除的 `--quick`，完整 recipe 依赖错误的默认 quick 模式 | 迁移两个真实 recipe 到 `verify_local_gate.py --mode quick/full`，删除旧调用并添加契约测试 | `88357517dd8ccbb166c0e4365b469a67248f149b`、ADR-0013 |
+
+### 待治理任务池
+
+| 优先级 | 编号 | 证据和现状 | 推荐动作 | 风险 |
+| --- | --- | --- | --- | --- |
+| P1 | GOV-002 | `calendar_screen.dart`、`profile_screen.dart` 和 `stats_screen.dart` 各自实现滚动偏移、RenderBox 检查、Clawd cameo 锚点测量和 post-frame 调度。三个页面存在同一段可比对逻辑 | 抽取 `ClawdCameoAnchor` 内部接缝，迁移三页调用方，保留页面自己的状态快照和视觉布局 | 中低。需要页面定向测试，不能改变坐标语义 |
+| P1 | GOV-003 | `SyncController` 约 3,271 行，公开操作、后台检查、外部对账、预览投影和同步提交混在一个实现中。现有 `SyncCollaborationHooks` 有 30 余个回调 | 先以现有 `sync_controller_test.dart` 和 `sync_commit_order_test.dart` 建立切片基线，再把纯同步请求协调和投影缓存放入内部模块。保持 `SyncStatusFeed` 不变 | 高。涉及学习通请求、账号代次、提醒提交和 `9010` 语义 |
+| P1 | GOV-004 | `JournalControllers` 约 2,241 行，包含装配、八组快照构建、错误汇总和八个 scope adapter | 先将 adapter 按接口拆为 `part` 或内部文件，保持 `JournalControllers` 公开行为不变，再评估是否需要改变装配所有权 | 中。物理拆分应先保证无循环和无私有状态泄漏 |
+| P2 | GOV-005 | `local_assignment_repository.dart` 约 2,682 行，覆盖多个仓储接口、恢复兼容和原子提交。它是 SharedPreferences 9 文件棘轮中的最大实现 | 以仓储契约为 seam，按持久化子域拆内部实现，禁止改变键注册、写租约、恢复副本和 CAS 行为 | 高。涉及存量数据、账号隔离和跨引擎时序 |
+| P2 | GOV-006 | `architecture_guard_test.dart` 约 3,012 行，包含依赖 DAG、键注册、Pigeon、测试接缝和多类词法守卫 | 先提取共享扫描器，再按约束类别拆成独立守卫文件。保留一个总入口或 CI 汇总 | 中。守卫本身是工程契约，拆分必须先做等价回归 |
+| P2 | GOV-007 | `app/journal.dart` 约 1,255 行，统一持有色板、字体、布局、课程图标和少量通用 widget。`features` 对它有 143 条依赖边 | 先验证该文件是设计系统的深模块。只在能缩小接口并保持 import 局部性的情况下拆分，不进行仅为目录形式的搬迁 | 中。错误拆分会制造更多浅层 UI 模块 |
+| P2 | GOV-008 | 生产 Dart 代码存在 72 个 `catch (_)`, 分布在更新、日志、通知、恢复、解析和页面 IO 路径。许多是有意的 best-effort 兼容处理 | 按失败语义逐处分类，先给真实失败点补日志或结构化错误，再增加禁止新增无说明 silent catch 的守卫 | 中高。盲目替换会改变容错和升级兼容 |
+| P2 | GOV-009 | `test/support/fake_journal_scope.dart` 约 2,590 行，`test_assembler.dart` 被 130 个测试导入 | 以测试接缝为边界按领域拆分，保留共享装配器的最小入口。先统计具体字段调用方，禁止只移动文件 | 中。测试辅助接口变化会放大改动面 |
+
+### 待确认事项
+
+- 是否允许把 `SyncController` 的内部实现拆为多个文件或内部模块。其对外 `SyncStatusFeed` 可以保持不变，但内部协作 hooks 的所有权需要维护者认可。
+- 是否继续保留 `SharedPreferences` 作为本地后端。ADR-0008 已明确推迟换引擎，本轮不重开该决策。
+- 是否为 `JournalControllers` 的 adapter 物理拆分增加独立文件。该项不改变产品行为，可以在 GOV-004 的第一阶段直接完成。
+
+## 验证基线
+
+已运行并通过以下确定性检查。
+
+- `python scripts/check_governance_ratchets.py --print-json`
+- `python scripts/check_docs_freshness.py`
+- `python scripts/verify_pigeon_freshness.py`
+- `python scripts/check_repo_safety.py --worktree`
+- `python scripts/test_justfile.py`
+- `python scripts/test_verify_local_gate.py`
+- `python scripts/check_repo_safety.py --staged`，用于首批提交
+
+`python scripts/verify_local_gate.py --mode full` 和 `just gate-quick` 已执行到自动发现的 Python 测试阶段，均被同一个既有环境问题阻断。`scripts/test_read_feedback_reports.py` 在构造 HTTPS 测试上下文时抛出 `ssl.SSLError: [SSL] unknown error`。该失败未归因于本轮源码改动，也未被隐藏。
+
+文档检查还报告既有架构导航基线未包含 `v2.9.0`，以及只读参考文档中的缺图警告。这些事项不影响本台账中的源码依赖结论，已留在后续文档维护范围。
+
+## 批次记录
+
+| 批次 | 提交 | 范围 | 状态 |
+| --- | --- | --- | --- |
+| 1 | `88357517dd8ccbb166c0e4365b469a67248f149b` | Justfile 门禁入口和入口契约测试 | 已提交，定向测试通过，完整门禁受 SSL 环境问题阻断 |
+| 2 | 待提交 | 架构事实源、ADR-0013 和任务池 | 当前批次 |
+
+后续批次必须先补行为基线，再完成真实调用方迁移、删除被替代实现、运行受影响测试并独立核对。只增加新接口或新目录而不迁移调用方的改动不进入本表。
