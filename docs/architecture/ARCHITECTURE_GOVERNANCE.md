@@ -105,6 +105,7 @@ journal_data        chaoxing_client        campus_client
 | GOV-010 | 反馈读取测试清空环境后，合成重定向 handler 仍隐式创建 HTTPS context，完整门禁依赖宿主运行时环境 | 在测试接缝显式注入一次 `TEST_SSL_CONTEXT`，保留敏感环境隔离和生产网络实现不变 | ADR-0016；8 个 Python 测试与 UTC 完整门禁 |
 | GOV-009 | `fake_journal_scope.dart` 将 8 组页面契约的 Delegating/Stub 测试实现聚合在约 2,590 行单文件中 | 按 8 个 `JournalScope` 契约拆为 part 文件，每个文件成对承载 Delegating 与 Stub 实现，保留唯一 import 路径和 public helper 名称，并增加物理归属守卫 | ADR-0017；92 个定向测试与 Dart 分析 |
 | GOV-007 | `app/journal.dart` 将主题、布局和通用 widget 角色聚合在约 1,304 行设计系统入口中，形成 UI 改动共享冲突区 | 保留唯一 import/export 入口，按主题、布局和 widget 角色拆为 3 个 part 文件，并增加物理归属守卫 | ADR-0018；67 个定向测试与 Dart 分析 |
+| GOV-011 | `test_assembler.dart` 将测试存储播种器和 Journal 控制器装配 harness 聚合在约 900 行单文件中，被 137 个测试文件共享 | 保留唯一 import/export 入口，按 fixture role 拆为 `TestStorageSeeder` 和 `JournalTestHarness` 两个 part 文件，并增加物理归属守卫 | ADR-0019；103 个定向测试与 Dart 分析 |
 
 ### 待治理任务池
 
@@ -141,6 +142,8 @@ GOV-009 的行为基线包含 5 个代表性 widget/navigation 测试文件，�
 
 GOV-007 的行为基线覆盖 UI 设计系统、字体角色、动效和代表性布局，共 `66` 个测试。迁移后同一组测试与新增物理归属守卫共 `67` 个通过，`dart analyze lib test` 无问题。随后在独立 `TZ=UTC` 进程中完成完整门禁，Flutter `2748` 个测试全部通过，另有 `1` 个既有跳过项。`app/journal.dart` 仍是 116 个调用方的唯一 import 入口，主题值和视觉参数未变。
 
+GOV-011 的行为基线覆盖应用壳、路由、同步状态、云同步和仓储契约，共 `102` 个测试。拆分后同一组测试与新增物理归属守卫共 `103` 个通过，`dart analyze lib test` 无问题。随后在独立 `TZ=UTC` 进程中完成完整门禁，Flutter `2749` 个测试全部通过，另有 `1` 个既有跳过项。两个测试 fixture class 的 public API、存储播种语义和 assembly 语义保持不变。治理棘轮 allowlist 同步登记两个 part 路径，raw seeding 指标保持原有 `0/29` 基线。
+
 文档检查还报告既有架构导航基线未包含 `v2.9.0`，以及只读参考文档中的缺图警告。这些事项不影响本台账中的源码依赖结论，已留在后续文档维护范围。
 
 ## 批次记录
@@ -153,5 +156,6 @@ GOV-007 的行为基线覆盖 UI 设计系统、字体角色、动效和代表�
 | 4 | GOV-010 | 反馈读取测试的显式 HTTPS context、ADR-0016 和全量门禁复核 | 已完成验证，独立提交由任务状态记录 |
 | 5 | GOV-009 | `fake_journal_scope.dart` 的 8 个契约 part 文件、物理归属守卫和 ADR-0017 | 已完成验证并提交，SHA 由任务状态记录 |
 | 6 | GOV-007 | `app/journal.dart` 的主题、布局和 widget part 文件、物理归属守卫和 ADR-0018 | 已完成验证并提交，SHA 由任务状态记录 |
+| 7 | GOV-011 | `test_assembler.dart` 的 seeder/harness part 文件、物理归属守卫、ADR-0019 和棘轮 allowlist | 已完成验证并提交，SHA 由任务状态记录 |
 
 后续批次必须先补行为基线，再完成真实调用方迁移、删除被替代实现、运行受影响测试并独立核对。只增加新接口或新目录而不迁移调用方的改动不进入本表。
