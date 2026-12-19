@@ -3,13 +3,13 @@ set shell := ["pwsh", "-NoLogo", "-NoProfile", "-NonInteractive", "-Command"]
 default:
     @just --list
 
-# Quick local Flutter + Dart gate
+# Quick local static gate without Flutter or Dart tests
 gate-quick:
-    python -B -X utf8 scripts/verify_local_gate.py --quick
+    python -B -X utf8 scripts/verify_local_gate.py --mode quick --skip-flutter-tests
 
 # Full local verification gate
 gate:
-    python -B -X utf8 scripts/verify_local_gate.py
+    python -B -X utf8 scripts/verify_local_gate.py --mode full
 
 # Fast Android/Kotlin local tests
 android-fast:
