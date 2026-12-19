@@ -102,6 +102,7 @@ journal_data        chaoxing_client        campus_client
 | GOV-001 | `Justfile` 使用已经删除的 `--quick`，完整 recipe 依赖错误的默认 quick 模式 | 迁移两个真实 recipe 到 `verify_local_gate.py --mode quick/full`，删除旧调用并添加契约测试 | `88357517dd8ccbb166c0e4365b469a67248f149b`、ADR-0013 |
 | GOV-002 | 三个页面复制 Clawd cameo 的滚动、RenderBox 测量和资源生命周期 | 抽取 `ClawdCameoAnchorController`，迁移三页调用方，保留页面快照和业务状态 | ADR-0014；本轮定向回归与架构守卫 |
 | GOV-004 | `JournalControllers` 将 8 个 scope adapter 与装配根放在同一文件，形成约 1,000 行高冲突维护区 | 使用 8 个 `part` 文件按契约职责拆分，保持私有访问、单一库接口和运行时行为不变，并增加物理归属守卫 | ADR-0015；`architecture_guard_test.dart` |
+| GOV-010 | 反馈读取测试清空环境后，合成重定向 handler 仍隐式创建 HTTPS context，完整门禁依赖宿主运行时环境 | 在测试接缝显式注入一次 `TEST_SSL_CONTEXT`，保留敏感环境隔离和生产网络实现不变 | ADR-0016；8 个 Python 测试与 UTC 完整门禁 |
 
 ### 待治理任务池
 
@@ -132,7 +133,9 @@ journal_data        chaoxing_client        campus_client
 - `python scripts/test_verify_local_gate.py`
 - `python scripts/check_repo_safety.py --staged`，用于首批提交
 
-`python scripts/verify_local_gate.py --mode full` 和 `just gate-quick` 已执行到自动发现的 Python 测试阶段，均被同一个既有环境问题阻断。`scripts/test_read_feedback_reports.py` 在构造 HTTPS 测试上下文时抛出 `ssl.SSLError: [SSL] unknown error`。该失败未归因于本轮源码改动，也未被隐藏。
+GOV-010 修复前，`python scripts/verify_local_gate.py --mode full` 在 `scripts/test_read_feedback_reports.py` 的 HTTPS 测试上下文构造处受宿主环境影响。修复后在独立进程设置 `TZ=UTC` 的条件下运行 `python -B -X utf8 scripts/verify_local_gate.py --mode full --flutter-timeout 900 --concurrency 2`，全量门禁通过，Flutter 测试 `2746` 个全部通过，另有 `1` 个既有跳过项，退出码为 `0`。`test_read_feedback_reports.py` 的 8 个测试也在完整流程中通过。
+
+该批次只修复测试接缝。生产 `scripts/read_feedback_reports.py`、凭据校验、重定向策略和真实网络行为均未修改。测试的 `clear=True` 环境隔离保留为防回归约束，合成 handler 必须显式持有测试 context，详见 ADR-0016。
 
 文档检查还报告既有架构导航基线未包含 `v2.9.0`，以及只读参考文档中的缺图警告。这些事项不影响本台账中的源码依赖结论，已留在后续文档维护范围。
 
@@ -142,6 +145,7 @@ journal_data        chaoxing_client        campus_client
 | --- | --- | --- | --- |
 | 1 | `88357517dd8ccbb166c0e4365b469a67248f149b` | Justfile 门禁入口和入口契约测试 | 已提交，定向测试通过，完整门禁受 SSL 环境问题阻断 |
 | 2 | GOV-002 | `ClawdCameoAnchorController`、三页调用方、几何契约测试和 ADR-0014 | 已完成验证，随本批检查点提交，SHA 由任务状态记录 |
-| 3 | GOV-004 | `JournalControllers` 的 8 个 part 文件、物理归属守卫和 ADR-0015 | 当前批次 |
+| 3 | GOV-004 | `JournalControllers` 的 8 个 part 文件、物理归属守卫和 ADR-0015 | 已完成验证并提交，SHA 由任务状态记录 |
+| 4 | GOV-010 | 反馈读取测试的显式 HTTPS context、ADR-0016 和全量门禁复核 | 已完成验证，独立提交由任务状态记录 |
 
 后续批次必须先补行为基线，再完成真实调用方迁移、删除被替代实现、运行受影响测试并独立核对。只增加新接口或新目录而不迁移调用方的改动不进入本表。
