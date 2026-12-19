@@ -21,7 +21,7 @@ repository files and scripts before copying a command or version.
   after every shell command.
 - **Stage 2 pre-flight checklist**: before editing version files, verify remote
   Tag/Release and device `versionCode` occupancy, confirm local `GITEE_TOKEN`
-  availability (never echo secrets) and website backup workflow authorization,
+  availability with `with-secret list` (never echo secrets) and website backup workflow authorization,
   check whether `origin/main` is already an ancestor of reviewed `dev` (if so,
   freeze directly into a single `dev -> main` PR rather than two back-to-back PRs),
   and verify target Orca devices are ready.
