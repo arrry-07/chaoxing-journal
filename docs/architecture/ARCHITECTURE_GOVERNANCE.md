@@ -101,13 +101,13 @@ journal_data        chaoxing_client        campus_client
 | --- | --- | --- | --- |
 | GOV-001 | `Justfile` 使用已经删除的 `--quick`，完整 recipe 依赖错误的默认 quick 模式 | 迁移两个真实 recipe 到 `verify_local_gate.py --mode quick/full`，删除旧调用并添加契约测试 | `88357517dd8ccbb166c0e4365b469a67248f149b`、ADR-0013 |
 | GOV-002 | 三个页面复制 Clawd cameo 的滚动、RenderBox 测量和资源生命周期 | 抽取 `ClawdCameoAnchorController`，迁移三页调用方，保留页面快照和业务状态 | ADR-0014；本轮定向回归与架构守卫 |
+| GOV-004 | `JournalControllers` 将 8 个 scope adapter 与装配根放在同一文件，形成约 1,000 行高冲突维护区 | 使用 8 个 `part` 文件按契约职责拆分，保持私有访问、单一库接口和运行时行为不变，并增加物理归属守卫 | ADR-0015；`architecture_guard_test.dart` |
 
 ### 待治理任务池
 
 | 优先级 | 编号 | 证据和现状 | 推荐动作 | 风险 |
 | --- | --- | --- | --- | --- |
 | P1 | GOV-003 | `SyncController` 约 3,271 行，公开操作、后台检查、外部对账、预览投影和同步提交混在一个实现中。现有 `SyncCollaborationHooks` 有 30 余个回调 | 先以现有 `sync_controller_test.dart` 和 `sync_commit_order_test.dart` 建立切片基线，再把纯同步请求协调和投影缓存放入内部模块。保持 `SyncStatusFeed` 不变 | 高。涉及学习通请求、账号代次、提醒提交和 `9010` 语义 |
-| P1 | GOV-004 | `JournalControllers` 约 2,241 行，包含装配、八组快照构建、错误汇总和八个 scope adapter | 先将 adapter 按接口拆为 `part` 或内部文件，保持 `JournalControllers` 公开行为不变，再评估是否需要改变装配所有权 | 中。物理拆分应先保证无循环和无私有状态泄漏 |
 | P2 | GOV-005 | `local_assignment_repository.dart` 约 2,682 行，覆盖多个仓储接口、恢复兼容和原子提交。它是 SharedPreferences 9 文件棘轮中的最大实现 | 以仓储契约为 seam，按持久化子域拆内部实现，禁止改变键注册、写租约、恢复副本和 CAS 行为 | 高。涉及存量数据、账号隔离和跨引擎时序 |
 | P2 | GOV-006 | `architecture_guard_test.dart` 约 3,012 行，包含依赖 DAG、键注册、Pigeon、测试接缝和多类词法守卫 | 先提取共享扫描器，再按约束类别拆成独立守卫文件。保留一个总入口或 CI 汇总 | 中。守卫本身是工程契约，拆分必须先做等价回归 |
 | P2 | GOV-007 | `app/journal.dart` 约 1,255 行，统一持有色板、字体、布局、课程图标和少量通用 widget。`features` 对它有 143 条依赖边 | 先验证该文件是设计系统的深模块。只在能缩小接口并保持 import 局部性的情况下拆分，不进行仅为目录形式的搬迁 | 中。错误拆分会制造更多浅层 UI 模块 |
@@ -118,7 +118,7 @@ journal_data        chaoxing_client        campus_client
 
 - 是否允许把 `SyncController` 的内部实现拆为多个文件或内部模块。其对外 `SyncStatusFeed` 可以保持不变，但内部协作 hooks 的所有权需要维护者认可。
 - 是否继续保留 `SharedPreferences` 作为本地后端。ADR-0008 已明确推迟换引擎，本轮不重开该决策。
-- 是否为 `JournalControllers` 的 adapter 物理拆分增加独立文件。该项不改变产品行为，可以在 GOV-004 的第一阶段直接完成。
+- `JournalControllers` adapter 的 part 拆分已完成。后续若要改变装配所有权，需另开 ADR，不在本批延伸。
 
 ## 验证基线
 
@@ -142,5 +142,6 @@ journal_data        chaoxing_client        campus_client
 | --- | --- | --- | --- |
 | 1 | `88357517dd8ccbb166c0e4365b469a67248f149b` | Justfile 门禁入口和入口契约测试 | 已提交，定向测试通过，完整门禁受 SSL 环境问题阻断 |
 | 2 | GOV-002 | `ClawdCameoAnchorController`、三页调用方、几何契约测试和 ADR-0014 | 已完成验证，随本批检查点提交，SHA 由任务状态记录 |
+| 3 | GOV-004 | `JournalControllers` 的 8 个 part 文件、物理归属守卫和 ADR-0015 | 当前批次 |
 
 后续批次必须先补行为基线，再完成真实调用方迁移、删除被替代实现、运行受影响测试并独立核对。只增加新接口或新目录而不迁移调用方的改动不进入本表。
