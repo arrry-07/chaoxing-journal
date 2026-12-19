@@ -103,6 +103,7 @@ journal_data        chaoxing_client        campus_client
 | GOV-002 | 三个页面复制 Clawd cameo 的滚动、RenderBox 测量和资源生命周期 | 抽取 `ClawdCameoAnchorController`，迁移三页调用方，保留页面快照和业务状态 | ADR-0014；本轮定向回归与架构守卫 |
 | GOV-004 | `JournalControllers` 将 8 个 scope adapter 与装配根放在同一文件，形成约 1,000 行高冲突维护区 | 使用 8 个 `part` 文件按契约职责拆分，保持私有访问、单一库接口和运行时行为不变，并增加物理归属守卫 | ADR-0015；`architecture_guard_test.dart` |
 | GOV-010 | 反馈读取测试清空环境后，合成重定向 handler 仍隐式创建 HTTPS context，完整门禁依赖宿主运行时环境 | 在测试接缝显式注入一次 `TEST_SSL_CONTEXT`，保留敏感环境隔离和生产网络实现不变 | ADR-0016；8 个 Python 测试与 UTC 完整门禁 |
+| GOV-009 | `fake_journal_scope.dart` 将 8 组页面契约的 Delegating/Stub 测试实现聚合在约 2,590 行单文件中 | 按 8 个 `JournalScope` 契约拆为 part 文件，每个文件成对承载 Delegating 与 Stub 实现，保留唯一 import 路径和 public helper 名称，并增加物理归属守卫 | ADR-0017；92 个定向测试与 Dart 分析 |
 
 ### 待治理任务池
 
@@ -113,7 +114,6 @@ journal_data        chaoxing_client        campus_client
 | P2 | GOV-006 | `architecture_guard_test.dart` 约 3,012 行，包含依赖 DAG、键注册、Pigeon、测试接缝和多类词法守卫 | 先提取共享扫描器，再按约束类别拆成独立守卫文件。保留一个总入口或 CI 汇总 | 中。守卫本身是工程契约，拆分必须先做等价回归 |
 | P2 | GOV-007 | `app/journal.dart` 约 1,255 行，统一持有色板、字体、布局、课程图标和少量通用 widget。`features` 对它有 143 条依赖边 | 先验证该文件是设计系统的深模块。只在能缩小接口并保持 import 局部性的情况下拆分，不进行仅为目录形式的搬迁 | 中。错误拆分会制造更多浅层 UI 模块 |
 | P2 | GOV-008 | 生产 Dart 代码存在 72 个 `catch (_)`, 分布在更新、日志、通知、恢复、解析和页面 IO 路径。许多是有意的 best-effort 兼容处理 | 按失败语义逐处分类，先给真实失败点补日志或结构化错误，再增加禁止新增无说明 silent catch 的守卫 | 中高。盲目替换会改变容错和升级兼容 |
-| P2 | GOV-009 | `test/support/fake_journal_scope.dart` 约 2,590 行，`test_assembler.dart` 被 130 个测试导入 | 以测试接缝为边界按领域拆分，保留共享装配器的最小入口。先统计具体字段调用方，禁止只移动文件 | 中。测试辅助接口变化会放大改动面 |
 
 ### 待确认事项
 
@@ -137,6 +137,8 @@ GOV-010 修复前，`python scripts/verify_local_gate.py --mode full` 在 `scrip
 
 该批次只修复测试接缝。生产 `scripts/read_feedback_reports.py`、凭据校验、重定向策略和真实网络行为均未修改。测试的 `clear=True` 环境隔离保留为防回归约束，合成 handler 必须显式持有测试 context，详见 ADR-0016。
 
+GOV-009 的行为基线包含 5 个代表性 widget/navigation 测试文件，共 `91` 个测试。拆分后同一组测试与新增物理归属守卫共 `92` 个通过，`dart analyze lib test` 无问题。随后在独立 `TZ=UTC` 进程中完成完整门禁，Flutter `2747` 个测试全部通过，另有 `1` 个既有跳过项。调用方继续导入 `support/fake_journal_scope.dart`，没有新增平行测试夹具或公开接口。
+
 文档检查还报告既有架构导航基线未包含 `v2.9.0`，以及只读参考文档中的缺图警告。这些事项不影响本台账中的源码依赖结论，已留在后续文档维护范围。
 
 ## 批次记录
@@ -147,5 +149,6 @@ GOV-010 修复前，`python scripts/verify_local_gate.py --mode full` 在 `scrip
 | 2 | GOV-002 | `ClawdCameoAnchorController`、三页调用方、几何契约测试和 ADR-0014 | 已完成验证，随本批检查点提交，SHA 由任务状态记录 |
 | 3 | GOV-004 | `JournalControllers` 的 8 个 part 文件、物理归属守卫和 ADR-0015 | 已完成验证并提交，SHA 由任务状态记录 |
 | 4 | GOV-010 | 反馈读取测试的显式 HTTPS context、ADR-0016 和全量门禁复核 | 已完成验证，独立提交由任务状态记录 |
+| 5 | GOV-009 | `fake_journal_scope.dart` 的 8 个契约 part 文件、物理归属守卫和 ADR-0017 | 已完成验证并提交，SHA 由任务状态记录 |
 
 后续批次必须先补行为基线，再完成真实调用方迁移、删除被替代实现、运行受影响测试并独立核对。只增加新接口或新目录而不迁移调用方的改动不进入本表。
