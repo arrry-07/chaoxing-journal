@@ -357,32 +357,6 @@ void main() {
     },
   );
 
-  test('JournalControllers scope adapters stay in cohesive part files', () {
-    const adapters = <String, String>{
-      '_SessionScopeAdapter': 'journal_controllers_session_scope.dart',
-      '_DisplayScopeAdapter': 'journal_controllers_display_scope.dart',
-      '_SyncScopeAdapter': 'journal_controllers_sync_scope.dart',
-      '_ReminderScopeAdapter': 'journal_controllers_reminder_scope.dart',
-      '_CloudSyncScopeAdapter': 'journal_controllers_cloud_sync_scope.dart',
-      '_HomeScopeAdapter': 'journal_controllers_home_scope.dart',
-      '_CourseCatalogScopeAdapter':
-          'journal_controllers_course_catalog_scope.dart',
-      '_ManualNotebookScopeAdapter':
-          'journal_controllers_manual_notebook_scope.dart',
-    };
-    final rootSource = File(
-      '${libDir.path}/src/domain/journal_controllers.dart',
-    ).readAsStringSync();
-    for (final entry in adapters.entries) {
-      final partSource = File('${libDir.path}/src/domain/${entry.value}');
-      expect(partSource.existsSync(), isTrue, reason: entry.value);
-      final source = partSource.readAsStringSync();
-      expect(source, contains("part of 'journal_controllers.dart';"));
-      expect(source, contains('class ${entry.key}'));
-      expect(rootSource, isNot(contains('class ${entry.key}')));
-    }
-  });
-
   test('lib/ respects layered module DAG boundaries (ADR-0001)', () {
     const allowedLocalToServices = <String>{};
     expect(allowedLocalToServices, isEmpty);

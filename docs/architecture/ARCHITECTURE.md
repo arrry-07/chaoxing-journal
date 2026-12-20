@@ -1,8 +1,9 @@
 # 学习通课业手记 · 架构导航（人机共用）
 
-- **基线 Commit**　架构总图、同步数据流、SQLite v12 物理表图与架构漫游锚定 `600e84713456041558ff7bb488d0cb94e9a16940`（`v2.10.0` 正式发布提交，图件沿用并随治理基线更新）。
+- **基线 Commit**　生产实现以 `v2.9.0` 正式提交 `3479269afc8474b4349c178397a5eca824172663` 为回退基线。架构图件沿用治理期间的图稿，生产拆分与源码不一致处以 ADR-0021 和源码为准。
 - **更新日期** 2026-12-20
 - **图件与发布身份**。候选和已公开版本分别见[当前工程状态](../ai-workflow/PROJECT_STATE.md)。
+- **生产回退说明**。`2.11.0+182` 恢复 `2.9.0` 已验证的 `app/journal.dart`、`domain/journal_controllers.dart` 和三个页面实现。`ADR-0014`、`ADR-0015`、`ADR-0018` 中的生产拆分方案已回退，当前以源码为准，详情见 [ADR-0021](../adr/0021-rollback-v210-production-refactors.md)。
 - **适用范围**：`study_assistant-1.1.0/packages/`（4 个零 Flutter 纯 Dart 包）、`study_assistant-1.1.0/local_app/`（Flutter 界面/领域控制器/仓储实现与 Android 原生宿主/Pigeon 桥/后台提醒层）、`scripts/` 与 `.github/workflows/` 门禁及分发链路；`references/xuexitong-cli/` 仅作只读上游协议参考。
 - **架构治理台账**：[ARCHITECTURE_GOVERNANCE.md](./ARCHITECTURE_GOVERNANCE.md)记录当前源码核实结果、规范偏离、已完成批次和后续任务池。它补充治理事实，不替代本导航和各领域 ADR。
 

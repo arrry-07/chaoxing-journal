@@ -9,7 +9,6 @@ import '../app/journal_motion.dart';
 import '../app/transient_feedback.dart';
 import 'package:journal_core/journal_core.dart';
 import '../app/clawd_companion_controller.dart';
-import '../app/clawd_cameo_anchor.dart';
 import '../domain/scope/journal_scope.dart';
 import 'widgets/clawd_speech_bubble.dart';
 import 'widgets/clawd_title_stage.dart';
@@ -78,7 +77,14 @@ class _StatsScreenState extends State<StatsScreen> with WidgetsBindingObserver {
   String? _feedbackAccount;
   ClawdCompanionController? _clawdController;
   ClawdCompanionController? _localClawdController;
-  final _cameoAnchor = ClawdCameoAnchorController();
+  final GlobalKey _cameoKey = GlobalKey();
+  final GlobalKey _titleRowKey = GlobalKey();
+  final GlobalKey _stackKey = GlobalKey();
+  final ScrollController _scrollController = ScrollController();
+  final ValueNotifier<double> _scrollOffset = ValueNotifier<double>(0.0);
+  final ValueNotifier<Offset> _cameoAnchor = ValueNotifier<Offset>(
+    const Offset(156.0, 48.0),
+  );
   bool _appResumed = true;
   bool _tickerEnabled = true;
   bool _isCurrentRoute = true;
@@ -177,6 +183,69 @@ class _StatsScreenState extends State<StatsScreen> with WidgetsBindingObserver {
     );
   }
 
+  double _currentScrollOffset() {
+    if (_scrollController.hasClients &&
+        _scrollController.positions.length == 1) {
+      return _scrollController.offset;
+    }
+    return _scrollOffset.value;
+  }
+
+  void _onScroll() {
+    if (!_scrollController.hasClients ||
+        _scrollController.positions.length != 1) {
+      return;
+    }
+    final raw = _scrollController.offset;
+    if ((raw - _scrollOffset.value).abs() >= 0.5 ||
+        (raw == 0.0 && _scrollOffset.value != 0.0)) {
+      _scrollOffset.value = raw;
+    }
+  }
+
+  void _measureCameoAnchorNow() {
+    if (!mounted) return;
+    final cameoBox = _cameoKey.currentContext?.findRenderObject() as RenderBox?;
+    final stackBox = _stackKey.currentContext?.findRenderObject() as RenderBox?;
+    if (cameoBox == null ||
+        !cameoBox.attached ||
+        !cameoBox.hasSize ||
+        stackBox == null ||
+        !stackBox.attached ||
+        !stackBox.hasSize) {
+      return;
+    }
+    final scrollOffset = _currentScrollOffset();
+    if ((scrollOffset - _scrollOffset.value).abs() >= 0.5 ||
+        (scrollOffset == 0.0 && _scrollOffset.value != 0.0)) {
+      _scrollOffset.value = scrollOffset;
+    }
+    final topLeft = cameoBox.localToGlobal(Offset.zero, ancestor: stackBox);
+    var bottomInStack = topLeft.dy + cameoBox.size.height;
+    final rowBox =
+        _titleRowKey.currentContext?.findRenderObject() as RenderBox?;
+    if (rowBox != null && rowBox.attached && rowBox.hasSize) {
+      final rowTopLeft = rowBox.localToGlobal(Offset.zero, ancestor: stackBox);
+      bottomInStack = math.max(
+        bottomInStack,
+        rowTopLeft.dy + rowBox.size.height,
+      );
+    }
+    final nextAtZero = Offset(
+      topLeft.dx + cameoBox.size.width * 0.5,
+      bottomInStack + scrollOffset,
+    );
+    if ((nextAtZero - _cameoAnchor.value).distance > 0.5) {
+      _cameoAnchor.value = nextAtZero;
+    }
+  }
+
+  void _scheduleCameoAnchorMeasure() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _measureCameoAnchorNow();
+    });
+  }
+
   ClawdPageContextSnapshot _buildStatsSnapshot() {
     final home = _home;
     final now = _now;
@@ -248,6 +317,7 @@ class _StatsScreenState extends State<StatsScreen> with WidgetsBindingObserver {
         (WidgetsBinding.instance.lifecycleState ?? AppLifecycleState.resumed) ==
         AppLifecycleState.resumed;
     WidgetsBinding.instance.addObserver(this);
+    _scrollController.addListener(_onScroll);
     _now = widget.clock?.call() ?? DateTime.now();
     _bindDependencies(subscribeContext: false);
     _feedbackEpoch = _home.accountEpoch;
@@ -310,6 +380,9 @@ class _StatsScreenState extends State<StatsScreen> with WidgetsBindingObserver {
     WidgetsBinding.instance.removeObserver(this);
     _boundListenable?.removeListener(_checkFeedbackAccount);
     _boundListenable = null;
+    _scrollController.removeListener(_onScroll);
+    _scrollController.dispose();
+    _scrollOffset.dispose();
     _cameoAnchor.dispose();
     _localClawdController?.dispose();
     _feedback.dispose();
@@ -524,7 +597,7 @@ class _StatsScreenState extends State<StatsScreen> with WidgetsBindingObserver {
         statsPendingCount: stats.pending + stats.expired + stats.unknown,
       );
       if (showCameo) {
-        _cameoAnchor.scheduleMeasure();
+        _scheduleCameoAnchorMeasure();
       }
 
       final busy =
@@ -558,7 +631,7 @@ class _StatsScreenState extends State<StatsScreen> with WidgetsBindingObserver {
           );
           return ListView(
             key: const PageStorageKey('stats-list'),
-            controller: _cameoAnchor.scrollController,
+            controller: _scrollController,
             physics: const AlwaysScrollableScrollPhysics(),
             padding: EdgeInsets.fromLTRB(
               horizontal,
@@ -574,7 +647,7 @@ class _StatsScreenState extends State<StatsScreen> with WidgetsBindingObserver {
                     child: Align(
                       alignment: Alignment.centerLeft,
                       child: Row(
-                        key: _cameoAnchor.titleRowKey,
+                        key: _titleRowKey,
                         mainAxisSize: MainAxisSize.min,
                         crossAxisAlignment: CrossAxisAlignment.center,
                         children: [
@@ -585,19 +658,18 @@ class _StatsScreenState extends State<StatsScreen> with WidgetsBindingObserver {
                             Padding(
                               padding: const EdgeInsets.only(left: 6),
                               child: ValueListenableBuilder<double>(
-                                valueListenable:
-                                    _cameoAnchor.scrollOffsetListenable,
+                                valueListenable: _scrollOffset,
                                 builder: (context, offset, child) => TickerMode(
                                   enabled: offset < 96.0,
                                   child: child!,
                                 ),
                                 child: KeyedSubtree(
-                                  key: _cameoAnchor.cameoKey,
+                                  key: _cameoKey,
                                   child: ClawdTabCameo(
                                     key: const ValueKey('stats-pixel-buddy'),
                                     controller: controller,
                                     snapshotBuilder: () {
-                                      _cameoAnchor.measureNow();
+                                      _measureCameoAnchorNow();
                                       return statsSnapshot;
                                     },
                                   ),
@@ -825,7 +897,7 @@ class _StatsScreenState extends State<StatsScreen> with WidgetsBindingObserver {
               controller.dismissBubble();
             }
           } else if (notification is ScrollEndNotification) {
-            _cameoAnchor.measureNow();
+            _measureCameoAnchorNow();
           }
           return false;
         },
@@ -842,15 +914,15 @@ class _StatsScreenState extends State<StatsScreen> with WidgetsBindingObserver {
       return Material(
         type: MaterialType.transparency,
         child: Stack(
-          key: _cameoAnchor.stackKey,
+          key: _stackKey,
           children: [
             scrollContent,
             Positioned.fill(
               child: AnimatedBuilder(
                 animation: Listenable.merge([
                   controller,
-                  _cameoAnchor.anchorListenable,
-                  _cameoAnchor.scrollOffsetListenable,
+                  _cameoAnchor,
+                  _scrollOffset,
                 ]),
                 builder: (context, _) {
                   final bubble = controller.activeBubble;
@@ -863,15 +935,12 @@ class _StatsScreenState extends State<StatsScreen> with WidgetsBindingObserver {
                   }
                   final screenW = MediaQuery.sizeOf(context).width;
                   final maxW = math.min(220.0, math.max(96.0, screenW - 36.0));
-                  final anchor = _cameoAnchor.anchor;
+                  final anchor = _cameoAnchor.value;
                   return ClawdAnchoredSpeechBubble(
                     bubbleKey: const ValueKey('clawd-speech-bubble'),
                     message: bubble,
                     anchorX: anchor.dx,
-                    top: math.max(
-                      8.0,
-                      anchor.dy - _cameoAnchor.scrollOffset + 4.0,
-                    ),
+                    top: math.max(8.0, anchor.dy - _scrollOffset.value + 4.0),
                     minLeft: 18.0,
                     safeRight: math.max(18.0, screenW - 18.0),
                     maxWidth: maxW,
