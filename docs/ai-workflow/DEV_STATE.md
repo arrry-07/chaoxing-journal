@@ -9,11 +9,11 @@
 - 启动探测原生桥失败时，登出可能跳过旧账号待清登记与原生告警，跨引擎写锁会关闭。是否属于 `65d29dfc` 基线既有行为未实测。
 - `65d29dfc` 已可在旧投递批进入历史 Store 前丢失发起身份。同号换代并重新启用历史后，整批可能归到新 owner。Astra 节点 3b 确认按原范围施工，发起身份传递留待下一轮。证据见 `D:/campus-tools/release-evidence/v2.8.1-privacy-history-batch/node-3b-astra-verdict.md`。
 
-## 2026-12-20 · GOV-003 · SyncController 行为基线与发布前彻底收口
+## 2026-12-20 · 2.10.0+181 · 工程稳定性与同步行为基线维护版
 
 - 已完成改动。14 个定向测试锁定 `syncAssignments` 成功提交顺序、同账号取消与晚到响应，三个协调函数完成依赖闭包和 Deletion Test。反馈邮件测试、`v2.9.0` 导航和 5 张参考图片已补齐。
-- 当前提交与状态。PR #133 合入 `main` `0bd56ebd`，PR/main CI `50567518759`、`50568435063` 全绿。原签双 ABI `2.9.0+180` APK 验包通过，SHA-256 `4ac9fbc690cc0454841cccd91774f371a06999766cc89766a565120335300996`。Huawei 保数据安装保留 `firstInstallTime`，启动和主导航冒烟通过。证据见 `D:/campus-tools/release-evidence/gov003-main-0bd56ebd/`。
-- 下一步。当前不提取宽协调模块，不改 `SyncStatusFeed`、仓储或提醒实现。该批沿用 `v2.9.0` Release，不创建同版本新 Tag/Release；后续先为窄纯提交决策函数建立独立值测试。
+- 当前提交与状态。已冻结 `2.10.0+181` 元数据，准备在最终 `main` 上运行正式 UTC 门禁、原签双 ABI 构建和设备验收。生产同步实现保持不变，待发布证据写回本节。
+- 下一步。完成 Stage 2 的 CI、APK、设备、Tag、GitHub Release、Gitee 索引/镜像和官网同步核验，再回填正式发布记录。
 
 ## 2026-12-13 · v2.9.0+180 升级存量保全、提醒隐私与历史批写及多项体验修复正式发布
 
@@ -47,7 +47,7 @@
 - 2026-12-13 MA-1213 接入见[跨树流程](TASK_STATE.md#用户级协作设施接入)。项目状态回归 13 项通过，隔离树已验证共享 ID 和首次漂移，真实自然压缩未测。
 - **2026-12-14 · [复杂任务恢复](TASK_STATE.md)（L1）**。`b0ba1e21` 修复三项 P2（23/23，历史 21 条可读，证据 `.ai/tasks/20261214-recovery-p2/`）。`dd723440..7e448880` 修复[后续两项观察](../待处理体验反馈.md#已交付)，两轮均经 Gemini 4 Neon 独立终审 `PASS`。本轮 Windows 与 WSL Ubuntu 各 25/25，四种 Git 搜索模式均命中原提交，预初始化 SSL 后 Python 234/234，文档、安全、棘轮及五目标同步通过。原证见 `.ai/tasks/20261214-recovery-observations/` 的 `task-gate.log`、`ubuntu-tests.log`、`verified-modes.log`、`all-ssl-initialized.log`、`gates.log` 与 `docs.log`。自然压缩和远端 CI 未测。
 - **2026-12-13 · 2.9.0+180（升级存量保全、提醒隐私与历史批写及 FB-005/018/020/021/#128 + Stage 2 发布，L2）**。沿用 Stage 1 各段跨厂商复审 `PASS` 走单次冻结 PR #129，本地 UTC `--release`（`+2743 ~1`）、Android `--local-fast` 与 PR/main/Tag CI 一次全绿；干净导出原签包经 MuMu 保数据覆装（SQLite v12、双主题）与隔离 AVD `2.8.0→2.9.0` 线上新版弹窗全过，三渠道与官网 51s/92s 全绿上线，发布后回退 **0 次**。[发布复盘](../reviews/2026-12-13-v2.9.0-发布复盘与防再犯清单.md)
-- **2026-12-11 · 2.8.0+179（FB-019 更新弹窗、LS-001/零点窗固定时钟与 Stage 2 发布，L1）**。沿用 Stage 1 跨厂商复审 `PASS` 走单次冻结 PR #122，本地 UTC `--release` 与 PR/main/Tag 三条 CI 一次全绿；MuMu 保数据浅/深主题覆装与隔离 AVD `-gpu swiftshader_indirect` 实测 `2.6.0→2.8.0` 线上「发现新版本」原图全过，GitHub/Gitee 双清单镜像（2m6s）与官网全绿上线，发布后回退 **0 次**。[发布复盘](../reviews/2026-12-11-v2.8.0-发布复盘与防再犯清单.md)
+- **2026-12-11 · 2.8.0+179（FB-019 更新弹窗、LS-001/零点窗固定时钟与 Stage 2 发布，L1）**。沿用 Stage 1 跨厂商复审 `PASS` 走单次冻结 PR #122，本地 UTC `--release` 与 PR/main/Tag 三条 CI 一次全绿；MuMu 保数据浅/深主题覆装与隔离 AVD `-gpu swiftshader_indirect` 实测 `2.6.0→2.8.0` 线上「发现新版本」原图全过，GitHub/Gitee 双清单镜像（2m6s）与官网全绿上线，发布后回退 **0 次**。[发布复盘](../archive/reviews/2026-12-11-v2.8.0-发布复盘与防再犯清单.md)
 - **2026-12-09 · 2.7.0+178（问题 b 多账号异常恢复重设计与 Stage 2 发布，L2）**。跨厂商复审（Codex Astra R1–R3b + 方案 A `900f076f` + Gemini 4 Neon 复核 `PASS`）关闭 9+3 项阻断及 Windows UCRT 真多时区/变异同块校验缺口；PR #110 与 `main` CI 均一次 6/6 全绿，Tag CI 复用 `main` 秒过；MuMu 与 AVD 12 图 `PASS`（视觉 QA 拦截浅/深主题缺口后补齐），GitHub/Gitee 双清单与国内镜像/官网全绿同步完成，发布后回退 **0 次**。[发布复盘](../archive/reviews/2026-12-09-v2.7.0-发布复盘与防再犯清单.md)
 - **2026-12-08 · 2.6.0+177（Route A P3–P5 收口与 Stage 2 发布，L2）**。跨厂商复审（Astra/Sol）拦截 P4A 取消竞态、P4B 前驱/惰性读取与 P5 纯注释三类问题并清零；本地额外拦截 `pigeons/` CI 分析盲点使 PR #108 一次 6/6 全绿；Tag 47s 复用 `main` 重型任务，三端实测+82/82 仪器用例与三渠道公网核验全绿，发布后回退 **0 次**。[发布复盘](../archive/reviews/2026-12-08-v2.6.0-发布复盘与防再犯清单.md)
 - **2026-12-08 · 2.5.0+176（工程治理与 Stage 2 发布）**。冻结 PR 因固定日期通知用例失败返工一次，修复经 Gemini 4 Neon 跨厂商复审通过。Tag 复用最终 main CI 的重型任务，双端覆盖与三渠道验收通过。总活动耗时与维护者投入未测。[发布复盘](../archive/reviews/2026-12-08-v2.5.0-发布复盘与防再犯清单.md)
