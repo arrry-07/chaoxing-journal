@@ -147,7 +147,7 @@ GOV-011 的行为基线覆盖应用壳、路由、同步状态、云同步和仓
 
 GOV-003-B0 建立了同步行为矩阵。成功路径断言 `state running → request start/finish → reminder pending → merge → sync timestamps → success report → reload journal → reminder plan → idle success` 的相对顺序。同账号取消路径断言取消发生在请求结束前，晚到响应完成后不再 merge、应用提醒计划或写 success report，同时保留 cancelled report。账号切换晚到响应继续由既有 `sync_controller_test.dart` 覆盖，本批不复制该夹具。提交后依赖审查显示 `_syncForTrigger`、`_performCoordinatedSync` 和 `_syncAssignmentsBody` 分别绑定并发状态、会话租约与 35 个控制器私有成员，当前抽取会形成宽 façade，未建立生产 seam。
 
-文档检查还报告既有架构导航基线未包含 `v2.9.0`，以及只读参考文档中的缺图警告。这些事项不影响本台账中的源码依赖结论，已留在后续文档维护范围。
+本轮完整收口已修复架构导航的 `v2.9.0` 基线指针，并从上游 `DanMo661/xuexitong-cli` 恢复只读参考文档缺失的 `shot_t0.png`、`shot_t1.png`、`shot_t2.png`、`shot_d0.png` 和 `shot_d2.png`。文档新鲜度检查不再报告这两类 warning。
 
 ## 批次记录
 

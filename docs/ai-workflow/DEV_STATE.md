@@ -13,7 +13,7 @@
 
 - 已完成改动。新增确定性矩阵锁定 `syncAssignments` 成功提交顺序、同账号取消与晚到响应，完成 `_syncForTrigger`、`_performCoordinatedSync`、`_syncAssignmentsBody` 依赖闭包和 Deletion Test 评估。
 - 当前提交与状态。行为基线提交 `30728022`，评估记录提交 `45033b9f`；14 个定向测试、Dart 分析、UTC 完整门禁（Flutter `2751 passed`、1 个既有 skip）、文档/安全/治理检查均通过。生产 `lib` 无本批差异，隔离 worktree clean。
-- 下一步。当前不提取宽协调模块，不改 `SyncStatusFeed`、仓储或提醒实现。若继续 GOV-003，先为窄纯提交决策函数建立独立值测试；既有文档导航版本和参考图片 warning 顺延。
+- 下一步。当前不提取宽协调模块，不改 `SyncStatusFeed`、仓储或提醒实现。若继续 GOV-003，先为窄纯提交决策函数建立独立值测试。架构导航 `v2.9.0` 基线和参考图片缺失已在本轮完整收口中修复。
 
 ## 2026-12-13 · v2.9.0+180 升级存量保全、提醒隐私与历史批写及多项体验修复正式发布
 
