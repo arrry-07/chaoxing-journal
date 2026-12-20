@@ -10,6 +10,7 @@ import '../app/journal_motion.dart';
 import '../app/transient_feedback.dart';
 import 'package:journal_core/journal_core.dart';
 import '../app/clawd_companion_controller.dart';
+import '../app/clawd_cameo_anchor.dart';
 import '../domain/scope/journal_scope.dart';
 import 'assignment_list_screen.dart';
 import 'daily_plan_screen.dart';
@@ -78,14 +79,7 @@ class _CalendarScreenState extends State<CalendarScreen>
   String? _refreshMessage;
   ClawdCompanionController? _clawdController;
   ClawdCompanionController? _localClawdController;
-  final GlobalKey _cameoKey = GlobalKey();
-  final GlobalKey _titleRowKey = GlobalKey();
-  final GlobalKey _stackKey = GlobalKey();
-  final ScrollController _scrollController = ScrollController();
-  final ValueNotifier<double> _scrollOffset = ValueNotifier<double>(0.0);
-  final ValueNotifier<Offset> _cameoAnchor = ValueNotifier<Offset>(
-    const Offset(156.0, 48.0),
-  );
+  final _cameoAnchor = ClawdCameoAnchorController();
   int _lastAccountEpoch = 0;
   String? _lastAccountHash;
   String? _lastAccount;
@@ -95,7 +89,6 @@ class _CalendarScreenState extends State<CalendarScreen>
   bool _isCurrentRoute = true;
   bool _reducedMotion = false;
   bool _manualBusy = false;
-  bool _cameoMeasureScheduled = false;
   final _feedback = TransientFeedbackController();
 
   HomeCourseworkFeed get _home =>
@@ -376,72 +369,6 @@ class _CalendarScreenState extends State<CalendarScreen>
     _syncClawdEnvironment();
   }
 
-  double _currentScrollOffset() {
-    if (_scrollController.hasClients &&
-        _scrollController.positions.length == 1) {
-      return _scrollController.offset;
-    }
-    return _scrollOffset.value;
-  }
-
-  void _onScroll() {
-    if (!_scrollController.hasClients ||
-        _scrollController.positions.length != 1) {
-      return;
-    }
-    final raw = _scrollController.offset;
-    if ((raw - _scrollOffset.value).abs() >= 0.5 ||
-        (raw == 0.0 && _scrollOffset.value != 0.0)) {
-      _scrollOffset.value = raw;
-    }
-  }
-
-  void _measureCameoAnchorNow() {
-    if (!mounted) return;
-    final cameoBox = _cameoKey.currentContext?.findRenderObject() as RenderBox?;
-    final stackBox = _stackKey.currentContext?.findRenderObject() as RenderBox?;
-    if (cameoBox == null ||
-        !cameoBox.attached ||
-        !cameoBox.hasSize ||
-        stackBox == null ||
-        !stackBox.attached ||
-        !stackBox.hasSize) {
-      return;
-    }
-    final scrollOffset = _currentScrollOffset();
-    if ((scrollOffset - _scrollOffset.value).abs() >= 0.5 ||
-        (scrollOffset == 0.0 && _scrollOffset.value != 0.0)) {
-      _scrollOffset.value = scrollOffset;
-    }
-    final topLeft = cameoBox.localToGlobal(Offset.zero, ancestor: stackBox);
-    var bottomInStack = topLeft.dy + cameoBox.size.height;
-    final rowBox =
-        _titleRowKey.currentContext?.findRenderObject() as RenderBox?;
-    if (rowBox != null && rowBox.attached && rowBox.hasSize) {
-      final rowTopLeft = rowBox.localToGlobal(Offset.zero, ancestor: stackBox);
-      bottomInStack = math.max(
-        bottomInStack,
-        rowTopLeft.dy + rowBox.size.height,
-      );
-    }
-    final nextAtZero = Offset(
-      topLeft.dx + cameoBox.size.width * 0.5,
-      bottomInStack + scrollOffset,
-    );
-    if ((nextAtZero - _cameoAnchor.value).distance > 0.5) {
-      _cameoAnchor.value = nextAtZero;
-    }
-  }
-
-  void _scheduleCameoAnchorMeasure() {
-    if (_cameoMeasureScheduled) return;
-    _cameoMeasureScheduled = true;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      _cameoMeasureScheduled = false;
-      _measureCameoAnchorNow();
-    });
-  }
-
   @override
   void initState() {
     super.initState();
@@ -462,7 +389,6 @@ class _CalendarScreenState extends State<CalendarScreen>
     month = _baseMonth;
     selected = today;
     _weekAnchorDate = today;
-    _scrollController.addListener(_onScroll);
     _pageController = PageController(initialPage: _basePageIndex);
     _weekPageController = PageController(initialPage: _baseWeekPageIndex);
     _clock = Timer.periodic(const Duration(minutes: 1), (_) {
@@ -526,9 +452,6 @@ class _CalendarScreenState extends State<CalendarScreen>
     _boundListenable = null;
     _pageController.dispose();
     _weekPageController.dispose();
-    _scrollController.removeListener(_onScroll);
-    _scrollController.dispose();
-    _scrollOffset.dispose();
     _cameoAnchor.dispose();
     _localClawdController?.dispose();
     _feedback.dispose();
@@ -1171,7 +1094,7 @@ class _CalendarScreenState extends State<CalendarScreen>
           calendarShowsWholeMonth: selectedDay == null,
         );
         if (showCameo) {
-          _scheduleCameoAnchorMeasure();
+          _cameoAnchor.scheduleMeasure();
         }
 
         final syncNeedsAttention =
@@ -1195,12 +1118,12 @@ class _CalendarScreenState extends State<CalendarScreen>
               child: Text('课业日历', style: journal.tabTitle),
             );
             final cameoInner = KeyedSubtree(
-              key: _cameoKey,
+              key: _cameoAnchor.cameoKey,
               child: ClawdTabCameo(
                 key: const ValueKey('calendar-pixel-buddy'),
                 controller: controller,
                 snapshotBuilder: () {
-                  _measureCameoAnchorNow();
+                  _cameoAnchor.measureNow();
                   return calendarSnapshot;
                 },
               ),
@@ -1210,7 +1133,8 @@ class _CalendarScreenState extends State<CalendarScreen>
                     padding: const EdgeInsets.only(left: 6),
                     child: sleepOnScroll
                         ? ValueListenableBuilder<double>(
-                            valueListenable: _scrollOffset,
+                            valueListenable:
+                                _cameoAnchor.scrollOffsetListenable,
                             builder: (context, offset, child) => TickerMode(
                               enabled: offset < 96.0,
                               child: child!,
@@ -1256,7 +1180,7 @@ class _CalendarScreenState extends State<CalendarScreen>
                         child: Align(
                           alignment: Alignment.centerLeft,
                           child: Row(
-                            key: _titleRowKey,
+                            key: _cameoAnchor.titleRowKey,
                             mainAxisSize: MainAxisSize.min,
                             children: [
                               Flexible(
@@ -1284,7 +1208,7 @@ class _CalendarScreenState extends State<CalendarScreen>
                   runSpacing: 6,
                   children: [
                     Row(
-                      key: _titleRowKey,
+                      key: _cameoAnchor.titleRowKey,
                       mainAxisSize: MainAxisSize.min,
                       children: [titleWidget, if (cameo != null) cameo],
                     ),
@@ -2139,7 +2063,7 @@ class _CalendarScreenState extends State<CalendarScreen>
                           const SizedBox(width: JournalSpacing.xl),
                           Expanded(
                             child: CustomScrollView(
-                              controller: _scrollController,
+                              controller: _cameoAnchor.scrollController,
                               slivers: [
                                 SliverToBoxAdapter(
                                   child: Padding(
@@ -2173,7 +2097,7 @@ class _CalendarScreenState extends State<CalendarScreen>
               (constraints.maxWidth - 680.0) / 2.0,
             );
             return CustomScrollView(
-              controller: _scrollController,
+              controller: _cameoAnchor.scrollController,
               slivers: [
                 SliverPadding(
                   padding: EdgeInsets.fromLTRB(horizontal, 14, horizontal, 0),
@@ -2210,7 +2134,7 @@ class _CalendarScreenState extends State<CalendarScreen>
           },
         );
         return Stack(
-          key: _stackKey,
+          key: _cameoAnchor.stackKey,
           children: [
             NotificationListener<ScrollNotification>(
               onNotification: (notification) {
@@ -2226,7 +2150,7 @@ class _CalendarScreenState extends State<CalendarScreen>
                     controller.dismissBubble();
                   }
                 } else if (notification is ScrollEndNotification) {
-                  _measureCameoAnchorNow();
+                  _cameoAnchor.measureNow();
                 }
                 return false;
               },
@@ -2236,8 +2160,8 @@ class _CalendarScreenState extends State<CalendarScreen>
               child: AnimatedBuilder(
                 animation: Listenable.merge([
                   controller,
-                  _cameoAnchor,
-                  _scrollOffset,
+                  _cameoAnchor.anchorListenable,
+                  _cameoAnchor.scrollOffsetListenable,
                 ]),
                 builder: (context, _) {
                   final bubble = controller.activeBubble;
@@ -2251,12 +2175,15 @@ class _CalendarScreenState extends State<CalendarScreen>
                   }
                   final screenW = MediaQuery.sizeOf(context).width;
                   final maxW = math.min(210.0, math.max(96.0, screenW - 32.0));
-                  final anchor = _cameoAnchor.value;
+                  final anchor = _cameoAnchor.anchor;
                   return ClawdAnchoredSpeechBubble(
                     bubbleKey: const ValueKey('clawd-speech-bubble'),
                     message: bubble,
                     anchorX: anchor.dx,
-                    top: math.max(8.0, anchor.dy - _scrollOffset.value + 4.0),
+                    top: math.max(
+                      8.0,
+                      anchor.dy - _cameoAnchor.scrollOffset + 4.0,
+                    ),
                     minLeft: 16.0,
                     safeRight: math.max(16.0, screenW - 16.0),
                     maxWidth: maxW,

@@ -1,5 +1,3 @@
-import 'dart:io';
-
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -87,7 +85,14 @@ void main() {
     tester,
   ) async {
     final links = _Links(result: true);
-    await tester.pumpWidget(MaterialApp(home: FeedbackScreen(links: links)));
+    await tester.pumpWidget(
+      MaterialApp(
+        home: FeedbackScreen(
+          links: links,
+          systemInfo: (platform: 'linux', osVersion: 'Linux CI'),
+        ),
+      ),
+    );
     const problem = '同步后少了作业 & 状态不对？';
     const steps = '第一步：打开首页\n第二步：刷新 #1 50%';
     await tester.enterText(find.byType(TextField).at(0), problem);
@@ -104,12 +109,7 @@ void main() {
     expect(links.calls, hasLength(1));
     expect(links.calls.single.$1, '学习通课业手记 ${AppVersion.display} 反馈');
     expect(links.calls.single.$2, contains('学习通课业手记 ${AppVersion.display}'));
-    expect(
-      links.calls.single.$2,
-      contains(
-        '系统：${Platform.operatingSystem} ${Platform.operatingSystemVersion}',
-      ),
-    );
+    expect(links.calls.single.$2, contains('系统：linux Linux CI'));
     expect(links.calls.single.$2, contains('问题：$problem'));
     expect(links.calls.single.$2, contains('复现步骤：$steps'));
     expect(find.text('已打开邮件草稿，请在邮箱中确认发送'), findsOneWidget);

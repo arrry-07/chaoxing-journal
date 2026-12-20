@@ -24,6 +24,7 @@ import re
 import shutil
 import subprocess
 import sys
+from typing import Any
 import zipfile
 
 
@@ -220,8 +221,8 @@ def inspect_zip_and_abis(
     return len(names), crc_ok, observed, errors
 
 
-def parse_badging_output(output: str) -> dict[str, object]:
-    result: dict[str, object] = {
+def parse_badging_output(output: str) -> dict[str, Any]:
+    result: dict[str, Any] = {
         "package_name": None,
         "version_code": None,
         "version_name": None,
@@ -343,11 +344,11 @@ def verify_apk(
             report.errors.append(f"aapt dump badging failed: {proc.stderr.strip() or proc.stdout.strip()}")
         else:
             parsed = parse_badging_output(proc.stdout)
-            report.package_name = parsed["package_name"]  # type: ignore[assignment]
-            report.version_name = parsed["version_name"]  # type: ignore[assignment]
-            report.version_code = parsed["version_code"]  # type: ignore[assignment]
-            report.min_sdk = parsed["min_sdk"]  # type: ignore[assignment]
-            report.target_sdk = parsed["target_sdk"]  # type: ignore[assignment]
+            report.package_name = parsed["package_name"]
+            report.version_name = parsed["version_name"]
+            report.version_code = parsed["version_code"]
+            report.min_sdk = parsed["min_sdk"]
+            report.target_sdk = parsed["target_sdk"]
             report.debuggable = bool(parsed["debuggable"])
 
             if expected_package and report.package_name != expected_package:

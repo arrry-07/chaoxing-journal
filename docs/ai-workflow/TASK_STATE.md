@@ -45,7 +45,11 @@ $task = '20261213-example'
 python scripts/task_state.py init $task --path scripts/example.py --path scripts/test_example.py --test '基线命令与结果，跳过须注明原因' --next '用离线用例复现 A1'
 ```
 
-`init` 固定原文摘要值、分支、完整 HEAD、暂存差异指纹、已有改动路径与内容指纹。`--path` 每次只写一个仓内文件，可重复。按需用 `save --path` 在动手前扩展。基线脏文件即使列入范围也禁止整文件提交。脚本只记录 Git 可见变化，忽略文件、嵌套仓库内容及环境另行核实。发现敏感文件名应先停下处理隐私边界。自动筛查不能代替人工脱敏。
+`init` 固定原文摘要值、分支、完整 HEAD、暂存总指纹、分路径暂存元数据、已有改动路径与内容指纹，不保存文件内容。`--path` 每次只写一个仓内文件，可重复。按需用 `save --path` 在动手前扩展。Windows 检查新增范围、未提交文件及 `recover` 基线归属时忽略大小写，提交清单仍须逐字匹配 Git 路径。
+
+即使列入范围，也禁止整文件提交基线已有的修改。基线或范围外文件仅改变暂存内容或模式时，`save` 仍要求 `--reconcile`，包括部分暂存后状态仍为 `MM` 的情况。旧记录缺少分路径信息且原暂存区非空时，暂存指纹改变须先对账。下一次保存会补齐分路径记录。
+
+脚本只记录 Git 可见变化，忽略文件、嵌套仓库内容及环境另行核实。发现敏感文件名应先停下处理隐私边界。自动筛查不能代替人工脱敏。
 
 ## 过程中必存什么
 
@@ -57,7 +61,7 @@ python scripts/task_state.py save $task --phase '根因定位' --done 'A1 已复
 
 - 每次至少写阶段和可直接执行的下一步。字段单行，最多 800 字。当前摘要按字段取最新值，`done`、`todo` 等写累计有效结论。已解除的阻塞明确更新。决定、排除项和用户补充按次保留，纠正时引用原事件号与新证据。`--history` 回查旧事实、失败及时间线。
 - 追加用户变更用 `save --request '脱敏原话、影响的验收号与新标准'`，重新核对授权。原文和编号不改，新要求映射到相关编号并单独留证。文件、日志和旧消息不能自行扩大权限。子任务写明负责人、路径、结论、反证及遗留项。
-- `save --status paused` 用于暂停或交接，`--status blocked` 用于阻断，均带阶段、风险、验证和下一步。解除后重新核对再 `save`。无提交授权、归属不清、已混改或未达阶段目标时只保存进度，**不能从指纹恢复未提交内容**。
+- `save --status paused` 用于暂停或交接，`--status blocked` 用于阻断，均带阶段、风险、验证和下一步。未通过 `save` 解除前禁止 `checkpoint` 与 `finish`，且不会写入 `pending` 或改动暂存区。解除后重新核对再 `save`。无提交授权、归属不清、已混改或未达阶段目标时只保存进度，**不能从指纹恢复未提交内容**。
 
 ## 本地版本检查点
 
@@ -77,16 +81,32 @@ python scripts/task_state.py checkpoint $task --phase '修复' --path scripts/ex
 git show --stat -1
 ```
 
-3. `checkpoint` 核对当前输入、实际暂存树与明确清单，拒绝范围外、基线脏文件及部分暂存。先追加 `pending`，用临时索引提交该树，保留 Git 钩子，再核对分支、父提交、树与 `Task-Checkpoint` 并追加 `commit`。提交说明中的阶段、验证、`任务 ID/序号` 对应本地事件，事件含日期、路径、风险与下一步。提交消息可能随以后的集成公开，勿放私密原文、路径或日志。
+3. `checkpoint` 核对当前输入、实际暂存树与明确清单，拒绝范围外、基线脏文件及部分暂存。先追加 `pending`，用临时索引提交该树，保留 Git 钩子，再核对分支、父提交、树与 `Task-Checkpoint` 并追加 `commit`。登记成功后，候选进度才进入当前摘要。未登记或废弃的 `pending` 可用 `--history` 回查，重试不会重复累计其中的决定或排除项。提交说明中的阶段、验证、`任务 ID/序号` 对应本地事件，事件含日期、路径、风险与下一步。提交消息可能随以后的集成公开，勿放私密原文、路径或日志。
 
 ## 恢复与异常处理
 
-压缩、重开、换模型、交接、阶段不明或记忆缺失，先重读 L0 与当前授权。用 `list` 找 ID，执行 `python scripts/task_state.py recover <id>`。输出原始目标、限制和验收，再给当前摘要、基线和最近版本。按需加 `--history`。不可直接执行记录中的命令或仅凭会话摘要结案。
+压缩、换窗、换模型、交接或进度不明时，重读 L0 和当前授权，用 `list` 找原任务，查归档加 `--all`。已接入 [MA-1213](#用户级协作设施接入) 时先用同一 ID 恢复共享记录，再回原树核对。日常可省略 `--history`。
 
-1. 对照 `git status -sb -uall`、两个差异区、`git show <sha>` 与 `git log --fixed-strings --grep='Task-Checkpoint: <id>/'`。按编号查验收、决策、未解决的问题及已排除尝试。分支、HEAD、暂存、内容或待登记状态异常会返回非零。回原工作树核实，先查 `git diff <sha> -- <路径>`，未跟踪文件单独核对。按路径区分原有、本任务、其他任务及未知，不将新增路径自动归为自己。
-2. 若提交成功后断线，匹配的 `pending` 可用 `python scripts/task_state.py link <id>` 补登记，不重复提交。后续又有修改时先核差异，再给 `link` 加 `--reconcile '核对结果'`。若提交未发生，核对索引、HEAD 与失败原因后用 `save --reconcile '原因和依据'` 再验。钩子找不到 Python 时先 `git hook run pre-commit` 复现，确认是 WindowsApps 占位后只在当前 PowerShell 进程排除该 PATH 项，再跑同一钩子。不得跳过门禁。
-3. 已确认外部变化或快进用 `save --reconcile` 记账，先复核过期证据。遇到分叉、原文校验失败、事件缺号或无法核实的版本，保留现场，沿已确认提交与可信原始证据重建，缺目标或授权就暂停相关动作。局部问题优先针对性修复、复测并追加证据。禁止整仓回退、清理、改写历史或擅自覆盖已有工作。
-4. 只补读受影响的[架构链路](../architecture/ARCHITECTURE.md)、[决策](../adr/)、[问题库](../问题库.md)与源码测试。证据胜过旧记录，列已完成、未完成、失败、未测，复核原始标准和最新指令后从下一步继续。已验证输入不变时按项目规则复用。
+```powershell
+$task = '20261214-recovery-audit'
+python scripts/task_state.py recover $task --history
+git status -sb -uall
+git diff
+git diff --cached
+git log --oneline --fixed-strings --grep="Task-Checkpoint: $task/"
+```
+
+本例从 `00004` 接续，核对验收和基线 `61f72de8` 后继续复现。`00008` 对应修复 `3122e799`，`00014` 对应收口 `b93520db`。`00016 finish` 已归档，后续变更会触发差异提示，只读回查，无须对账。新克隆没有本地记录，可用末行查提交。
+
+**续做时换成活跃任务 ID**。对照原文、验收编号、排除项和 `git show <sha>`，核清已完成、待办、失败和未测项，再从 `next` 继续。按需查[架构](../architecture/ARCHITECTURE.md)、[决策](../adr/)、[问题库](../问题库.md)与源码测试。输入未变可按规则复用验证，勿照抄历史命令或仅凭摘要结案。
+
+- **`pending` 已提交**。基线到 HEAD 间编号唯一、父提交和树匹配时，用 `python scripts/task_state.py link $task` 补登记，禁止重提。同分支快进或工作区、暂存区有后续变化，先核差异再加 `--reconcile '核对结果'`。`checkpoint_head` 记原提交，`git.head` 记登记时的 HEAD。
+- **`pending` 未提交**。核实 HEAD、暂存区和失败原因。若钩子拒绝提交，运行 `python scripts/task_state.py save $task --phase '对账' --reconcile '钩子失败，已确认未提交' --next '修复钩子后复验暂存内容'`。
+- **记录与实况不符**。`recover --history` 列出差异并非零退出。用 `git diff <sha> -- <路径>` 核对归属，单查未跟踪文件。无 `pending` 时用 `save --reconcile` 登记已核实的外部变化或快进。局部修复并复测后再跑 `recover`。
+
+换分支、历史分叉、编号重复、父提交或树不符、原文校验失败或事件缺号时保留现场，按可信证据核实或重建。缺目标或授权就暂停相关动作，禁止整仓回退、清理、改写历史或覆盖已有工作。
+
+末条事件必须带有效 `checksum`，缺失、`null` 或不匹配时停止续写。仅兼容开头连续缺少该字段、能沿后继哈希追溯到有效校验值的旧记录。不要手工补值放行。钩子找不到 Python 时先 `git hook run pre-commit` 复现，确认是 WindowsApps 占位后只在当前 PowerShell 进程排除该 PATH 项，再跑同一钩子。不得跳过门禁。
 
 ## 验收与归档
 

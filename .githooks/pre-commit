@@ -2,11 +2,14 @@
 set -eu
 
 repo_root=$(git rev-parse --show-toplevel)
-if command -v python3 >/dev/null 2>&1; then
-  py=python3
-elif command -v python >/dev/null 2>&1; then
-  py=python
-else
+py=""
+for cand in python3 python; do
+  if command -v "$cand" >/dev/null 2>&1 && "$cand" -c "import sys" >/dev/null 2>&1; then
+    py="$cand"
+    break
+  fi
+done
+if [ -z "$py" ]; then
   echo "[FAIL] Python is required for .githooks/pre-commit" >&2
   exit 1
 fi

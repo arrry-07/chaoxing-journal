@@ -20,7 +20,8 @@ Use `verified-delivery` for general delivery evidence and the approved project p
    endpoint before checking remote release state; docs-only work needs no
    version-occupancy query or app build. For Stage 2 formal releases, complete
    one upfront pre-flight check (version/buildCode occupancy, Orca device
-   readiness, local `GITEE_TOKEN` availability without echoing, and website
+   readiness, local `GITEE_TOKEN` availability without echoing (sealed locally:
+   `with-secret list`, use via `with-secret run GITEE_TOKEN -- <command>`), and website
    backup sync authorization) before freezing.
 2. Preserve unrelated changes; never stage the whole dirty worktree.
 3. Continue one compact ledger per delivery scope: version/build code, base commit, included changes,

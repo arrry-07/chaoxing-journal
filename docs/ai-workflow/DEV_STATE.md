@@ -9,6 +9,12 @@
 - 启动探测原生桥失败时，登出可能跳过旧账号待清登记与原生告警，跨引擎写锁会关闭。是否属于 `65d29dfc` 基线既有行为未实测。
 - `65d29dfc` 已可在旧投递批进入历史 Store 前丢失发起身份。同号换代并重新启用历史后，整批可能归到新 owner。Astra 节点 3b 确认按原范围施工，发起身份传递留待下一轮。证据见 `D:/campus-tools/release-evidence/v2.8.1-privacy-history-batch/node-3b-astra-verdict.md`。
 
+## 2026-12-20 · GOV-003 · SyncController 行为基线与协调 seam 评估
+
+- 已完成改动。新增确定性矩阵锁定 `syncAssignments` 成功提交顺序、同账号取消与晚到响应，完成 `_syncForTrigger`、`_performCoordinatedSync`、`_syncAssignmentsBody` 依赖闭包和 Deletion Test 评估。
+- 当前提交与状态。行为基线提交 `30728022`，评估记录提交 `45033b9f`；14 个定向测试、Dart 分析、UTC 完整门禁（Flutter `2751 passed`、1 个既有 skip）、文档/安全/治理检查均通过。生产 `lib` 无本批差异，隔离 worktree clean。
+- 下一步。当前不提取宽协调模块，不改 `SyncStatusFeed`、仓储或提醒实现。若继续 GOV-003，先为窄纯提交决策函数建立独立值测试。架构导航 `v2.9.0` 基线和参考图片缺失已在本轮完整收口中修复。
+
 ## 2026-12-13 · v2.9.0+180 升级存量保全、提醒隐私与历史批写及多项体验修复正式发布
 
 - 已完成改动。按 `VALIDATION.md` 冻结常规正式版 `2.9.0+180`（`6eece7bf`，5 份版本与发布文档；沿用覆盖 `24eb6f98` 各段 Stage 1 跨厂商复审 `PASS`），正式交付升级防误隔离与存量保全、提醒隐私核验与 SQLite v12 历史事务批写、FB-018/FB-005 刷新并发与首页筛选、FB-021 日历横线、FB-020 长理电费续期及 #128 统计数字字体与 README 截图。
@@ -33,19 +39,13 @@
 - 当前提交与状态。产品候选 `981fdcca`（基线 `170b0285`）经 Gemini 4 Neon 独立复核 `PASS`，6 项阻断核销，UTC 全量（`+2638 ~1`）、B1/B2 三时区（每区 `+44/+69`）、净差异和探针扫描均已重跑通过。120 ms 离线无探针回放中，四个自动入口中位 `4822–4841 ms`（各 109 请求、峰值 3），账号考试待交/已交单页 `131/130 ms`（各 1 请求），原始回放与门禁证据见 `D:/campus-tools/release-evidence/v2.8.1-fb018-fb005/stage2/`。
 - 下一步。已随 `2.9.0+180` 正式发布；真号 RTT 基线对照与 Neon P2 顺延。
 
-## 2026-12-11 · v2.8.1（暂定）Stage 1：FB-021 日历当天标记、FB-020 长理电费冷启续期与 FB-019 核实记账
-
-- 已完成改动。FB-021 横线置于圆圈下方，几何测试覆盖双主题、三字号和周/月，MuMu 原图经首审通过并由维护者签收 2.0x 周视图原图缺口，仅更新两张日历金样。FB-020 续修让跨源请求共享一次网关续期，保护 CAS Cookie 和有效会话，仅官方卡 WebVPN 登录 GET 可用 16 跳，电费夹具用合成数据，FB-019 旧端弹窗复报结论留台账。
-- 当前提交与状态。基于 `origin/dev @ 32b51f35` 压扁合批提交并推送 `origin/dev`（仅含合成夹具、零真号宿舍余额进历史）；经跨厂商首审、续修与 Neon 对端复核 `PASS`，原签候选 `2.8.0+179`（SHA-256 `9803ffdc13a742dcde0f47bc4d9e59821772d7d99a494aa02b35f086ce180141`）在联网 `cx-journal-iso35` 保数据覆装并冷启直查电费一次成功（免重登，`20:32→22:02`，已关机），证据见 `D:/campus-tools/release-evidence/v2.8.1-fb020/online-recheck/` 与 `D:/campus-tools/release-evidence/v2.8.1-after/`（华为真机未连接单列）。
-- 下一步。已随 `2.9.0+180` 正式发布。
-
 <a id="工作流成效观察"></a>
 
 ## 工作流成效观察
+各取典型小修、常规 UI、数据/同步任务记录总时长、维护者投入、返工轮数与发布后补修次数。缺失项标「未测」，更早样本见 Git 历史与归档验收。
+- **2026-12-14 · [任务恢复全流程复查](../待处理体验反馈.md#已交付)（L1）**。Gemini 4 Neon 首审 `61f72de8` 发现 3 项 P1、3 项 P2，六项均实测复现。Neon 续修，Astra 独立复核 `61f72de8..3122e799` 全部 `PASS`。Windows 和 WSL Ubuntu 各 31/31，跨版本接续各 4/4，旧任务 49 条事件、7 笔提交核对通过。Windows Python 3.13 原入口与 3.12 预初始化 SSL 均 240/240。额外 Ubuntu 全量中，3.12.3 参数互斥及缺 `jq` 均在基线复现，借宿主 `jq` 复测保活 4/4。自然压缩、远端 CI 未测。本机原证见 `.ai/tasks/20261214-recovery-audit/` 的 `fixes.md`、`final-review.log`、`verified-history.log`、`ubuntu-verified.log`、`windows-native-all.log` 与 `ubuntu-baseline.log`。
 - 2026-12-13 MA-1213 接入见[跨树流程](TASK_STATE.md#用户级协作设施接入)。项目状态回归 13 项通过，隔离树已验证共享 ID 和首次漂移，真实自然压缩未测。
-各取典型小修、常规 UI、数据/同步任务记录总时长、维护者投入、返工轮数与发布后补修次数（缺失项标「未测」，历史更早样本见 Git 历史与归档验收）：
-
-- **2026-12-13 · [复杂任务恢复](TASK_STATE.md)（L1）**。本地 `24eb6f98..032b8736` 经 Gemini 4 Neon 独立只读终审 `PASS`，隔离 Git 与新进程 13/13，真实钩子失败后对账重试、提交双向核验及原有 31 文件指纹比对通过。Windows 旧反馈用例清空环境后 SSL 初始化失败，同进程预初始化 SSL 后全套 222/222，证据见本机 `.ai/tasks/20261213-recovery/` 的 `task-final.log`、`candidate-warm.log`、`candidate-gates.log`。自然压缩和远端 CI 未测，[三项 P2](../待处理体验反馈.md#已知边界)顺延。
+- **2026-12-14 · [复杂任务恢复](TASK_STATE.md)（L1）**。`b0ba1e21` 修复三项 P2（23/23，历史 21 条可读，证据 `.ai/tasks/20261214-recovery-p2/`）。`dd723440..7e448880` 修复[后续两项观察](../待处理体验反馈.md#已交付)，两轮均经 Gemini 4 Neon 独立终审 `PASS`。本轮 Windows 与 WSL Ubuntu 各 25/25，四种 Git 搜索模式均命中原提交，预初始化 SSL 后 Python 234/234，文档、安全、棘轮及五目标同步通过。原证见 `.ai/tasks/20261214-recovery-observations/` 的 `task-gate.log`、`ubuntu-tests.log`、`verified-modes.log`、`all-ssl-initialized.log`、`gates.log` 与 `docs.log`。自然压缩和远端 CI 未测。
 - **2026-12-13 · 2.9.0+180（升级存量保全、提醒隐私与历史批写及 FB-005/018/020/021/#128 + Stage 2 发布，L2）**。沿用 Stage 1 各段跨厂商复审 `PASS` 走单次冻结 PR #129，本地 UTC `--release`（`+2743 ~1`）、Android `--local-fast` 与 PR/main/Tag CI 一次全绿；干净导出原签包经 MuMu 保数据覆装（SQLite v12、双主题）与隔离 AVD `2.8.0→2.9.0` 线上新版弹窗全过，三渠道与官网 51s/92s 全绿上线，发布后回退 **0 次**。[发布复盘](../reviews/2026-12-13-v2.9.0-发布复盘与防再犯清单.md)
 - **2026-12-11 · 2.8.0+179（FB-019 更新弹窗、LS-001/零点窗固定时钟与 Stage 2 发布，L1）**。沿用 Stage 1 跨厂商复审 `PASS` 走单次冻结 PR #122，本地 UTC `--release` 与 PR/main/Tag 三条 CI 一次全绿；MuMu 保数据浅/深主题覆装与隔离 AVD `-gpu swiftshader_indirect` 实测 `2.6.0→2.8.0` 线上「发现新版本」原图全过，GitHub/Gitee 双清单镜像（2m6s）与官网全绿上线，发布后回退 **0 次**。[发布复盘](../reviews/2026-12-11-v2.8.0-发布复盘与防再犯清单.md)
 - **2026-12-09 · 2.7.0+178（问题 b 多账号异常恢复重设计与 Stage 2 发布，L2）**。跨厂商复审（Codex Astra R1–R3b + 方案 A `900f076f` + Gemini 4 Neon 复核 `PASS`）关闭 9+3 项阻断及 Windows UCRT 真多时区/变异同块校验缺口；PR #110 与 `main` CI 均一次 6/6 全绿，Tag CI 复用 `main` 秒过；MuMu 与 AVD 12 图 `PASS`（视觉 QA 拦截浅/深主题缺口后补齐），GitHub/Gitee 双清单与国内镜像/官网全绿同步完成，发布后回退 **0 次**。[发布复盘](../archive/reviews/2026-12-09-v2.7.0-发布复盘与防再犯清单.md)
