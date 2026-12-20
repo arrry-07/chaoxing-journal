@@ -209,7 +209,7 @@ See the [release retrospective](../../../../docs/reviews/2026-12-13-v2.9.0-发�
 
 ## Lessons from v2.8.0
 
-See the [release retrospective](../../../../docs/reviews/2026-12-11-v2.8.0-发布复盘与防再犯清单.md).
+See the [release retrospective](../../../../docs/archive/reviews/2026-12-11-v2.8.0-发布复盘与防再犯清单.md).
 
 - On headless Android SDK AVDs (`cx-journal-iso35`), Orca's default `-no-window` launch without `-gpu swiftshader_indirect` can produce black `SurfaceView` frames under both `adb screencap` and `adb emu screenrecord screenshot`; when capturing real Flutter screenshots on an isolated AVD, launch with `-no-window -gpu swiftshader_indirect` and guarantee `adb emu kill` cleanup in a `finally` block.
 - Keep formal GitHub Release bodies (reused as Gitee `notes`) free of a redundant top version heading and start directly with `### 本版变化` plus concise bullets so older clients (`<= 2.7.0`, `140–180px` notes box) display the main changes on the first screen without scrolling.
