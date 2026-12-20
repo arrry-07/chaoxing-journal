@@ -9,11 +9,11 @@
 - 启动探测原生桥失败时，登出可能跳过旧账号待清登记与原生告警，跨引擎写锁会关闭。是否属于 `65d29dfc` 基线既有行为未实测。
 - `65d29dfc` 已可在旧投递批进入历史 Store 前丢失发起身份。同号换代并重新启用历史后，整批可能归到新 owner。Astra 节点 3b 确认按原范围施工，发起身份传递留待下一轮。证据见 `D:/campus-tools/release-evidence/v2.8.1-privacy-history-batch/node-3b-astra-verdict.md`。
 
-## 2026-12-20 · GOV-003 · SyncController 行为基线与协调 seam 评估
+## 2026-12-20 · GOV-003 · SyncController 行为基线与发布前彻底收口
 
-- 已完成改动。新增确定性矩阵锁定 `syncAssignments` 成功提交顺序、同账号取消与晚到响应，完成 `_syncForTrigger`、`_performCoordinatedSync`、`_syncAssignmentsBody` 依赖闭包和 Deletion Test 评估。
-- 当前提交与状态。行为基线提交 `30728022`，评估记录提交 `45033b9f`；14 个定向测试、Dart 分析、UTC 完整门禁（Flutter `2751 passed`、1 个既有 skip）、文档/安全/治理检查均通过。生产 `lib` 无本批差异，隔离 worktree clean。
-- 下一步。当前不提取宽协调模块，不改 `SyncStatusFeed`、仓储或提醒实现。若继续 GOV-003，先为窄纯提交决策函数建立独立值测试。架构导航 `v2.9.0` 基线和参考图片缺失已在本轮完整收口中修复。
+- 已完成改动。14 个定向测试锁定 `syncAssignments` 成功提交顺序、同账号取消与晚到响应，三个协调函数完成依赖闭包和 Deletion Test。反馈邮件测试、`v2.9.0` 导航和 5 张参考图片已补齐。
+- 当前提交与状态。PR #133 合入 `main` `0bd56ebd`，PR/main CI `50567518759`、`50568435063` 全绿。原签双 ABI `2.9.0+180` APK 验包通过，SHA-256 `4ac9fbc690cc0454841cccd91774f371a06999766cc89766a565120335300996`。Huawei 保数据安装保留 `firstInstallTime`，启动和主导航冒烟通过。证据见 `D:/campus-tools/release-evidence/gov003-main-0bd56ebd/`。
+- 下一步。当前不提取宽协调模块，不改 `SyncStatusFeed`、仓储或提醒实现。该批沿用 `v2.9.0` Release，不创建同版本新 Tag/Release；后续先为窄纯提交决策函数建立独立值测试。
 
 ## 2026-12-13 · v2.9.0+180 升级存量保全、提醒隐私与历史批写及多项体验修复正式发布
 

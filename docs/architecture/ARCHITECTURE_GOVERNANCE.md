@@ -106,7 +106,7 @@ journal_data        chaoxing_client        campus_client
 | GOV-009 | `fake_journal_scope.dart` 将 8 组页面契约的 Delegating/Stub 测试实现聚合在约 2,590 行单文件中 | 按 8 个 `JournalScope` 契约拆为 part 文件，每个文件成对承载 Delegating 与 Stub 实现，保留唯一 import 路径和 public helper 名称，并增加物理归属守卫 | ADR-0017；92 个定向测试与 Dart 分析 |
 | GOV-007 | `app/journal.dart` 将主题、布局和通用 widget 角色聚合在约 1,304 行设计系统入口中，形成 UI 改动共享冲突区 | 保留唯一 import/export 入口，按主题、布局和 widget 角色拆为 3 个 part 文件，并增加物理归属守卫 | ADR-0018；67 个定向测试与 Dart 分析 |
 | GOV-011 | `test_assembler.dart` 将测试存储播种器和 Journal 控制器装配 harness 聚合在约 900 行单文件中，被 137 个测试文件共享 | 保留唯一 import/export 入口，按 fixture role 拆为 `TestStorageSeeder` 和 `JournalTestHarness` 两个 part 文件，并增加物理归属守卫 | ADR-0019；103 个定向测试与 Dart 分析 |
-| GOV-003-B0 | `SyncController` 同时编排请求、状态发布、持久化、提醒计划和取消竞态，缺少同一条可读行为证据链 | 新增公共 seam 行为矩阵并完成三个协调函数的依赖闭包评估，锁定成功提交顺序和同账号取消后的晚到响应，暂不改变生产实现 | ADR-0020；14 个同步定向测试、Dart 分析与 UTC 完整门禁 |
+| GOV-003 | `SyncController` 同时编排请求、状态发布、持久化、提醒计划和取消竞态，缺少同一条可读行为证据链 | 完成公共 seam 行为矩阵、三个协调函数依赖闭包和 Deletion Test，锁定成功提交顺序与同账号取消后的晚到响应。确认当前不应拆生产模块，不改变生产实现 | ADR-0020；14 个同步定向测试、PR/main CI 6/6、最终 APK 与设备验收见 `DEV_STATE.md` |
 
 ### 待治理任务池
 
