@@ -35,8 +35,20 @@
 | 同账号取消 | request start → cancel → late response finish，且无 merge、无 reminder plan、无 success report，存在 cancelled report | cancelled report 是当前合法恢复语义 |
 | 账号切换晚到响应 | 由既有 `sync_controller_test.dart` 断言取消报告不能越过 session epoch | 本批不重复实现 |
 
+## 依赖闭包评估
+
+基线提交后对三个协调函数做了只读依赖审查，结论是当前不存在可安全直接提取的纯同步协调模块。
+
+| 函数 | 规模与直接依赖 | 评估 |
+| --- | --- | --- |
+| `_syncForTrigger` | 99 行，直接读写 `_syncInFlight`、`_syncRequests`、`_syncCancelled` 和会话对象，并负责去重、合并等待与 timing | 负责并发入口策略，不能脱离 `SyncController` 的取消和账号代次状态。 |
+| `_performCoordinatedSync` | 216 行，直接协调会话快照、租约获取/释放、串行队列、错误发布、版本标记和验证重试 | 这是跨域副作用编排，抽取后需要把会话、租约、状态和 hooks 重新暴露成宽接口。 |
+| `_syncAssignmentsBody` | 704 行，直接引用 35 个控制器私有成员，调用 `ChaoxingLocalClient` 29 个成员、仓储 7 个成员、`SyncCollaborationHooks` 8 个回调、会话 5 个成员和同步元数据 2 个成员 | 同时包含请求、课程保存、作业合并、时间戳、水印、报告、reload、提醒前置标记和错误恢复。抽取会形成转发层并泄漏提交顺序。 |
+
+Deletion Test 的结果是，删除一个新建的协调模块后，当前复杂性会以同样的会话门、存储提交和提醒时序扩散回 `SyncController`，而不是消失。当前阶段不拆生产类、不引入 façade 或新的内部接口。后续若继续治理，应先从已捕获的同步结果和现有快照中找一个只返回提交决策的窄纯函数，并用独立值测试证明它减少调用方知识，再考虑迁移真实调用方。
+
 ## 结果与下一步
 
 - 新增 `sync_behavior_baseline_test.dart` 后，`sync_behavior_baseline_test.dart`、`sync_controller_test.dart` 和 `sync_commit_order_test.dart` 共 `14` 个定向测试通过。
-- `dart analyze lib test` 通过。
-- 当前矩阵证明了可观察的行为顺序，但还没有证明可安全提取独立生产协调模块。下一阶段应先比较 `_syncForTrigger`、`_performCoordinatedSync` 和 `_syncAssignmentsBody` 的依赖闭包，再决定是否存在深模块 seam。
+- `dart analyze lib test` 通过，UTC 完整门禁通过，Flutter `2751` 个测试通过，另有 `1` 个既有跳过项。
+- 依赖闭包评估没有找到可安全直接提取的纯同步协调模块。下一阶段入口是寻找只接收不可变同步结果和现有快照、只返回提交决策的窄纯函数，禁止先建立宽 façade 或平行实现。

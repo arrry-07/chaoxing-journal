@@ -106,13 +106,13 @@ journal_data        chaoxing_client        campus_client
 | GOV-009 | `fake_journal_scope.dart` 将 8 组页面契约的 Delegating/Stub 测试实现聚合在约 2,590 行单文件中 | 按 8 个 `JournalScope` 契约拆为 part 文件，每个文件成对承载 Delegating 与 Stub 实现，保留唯一 import 路径和 public helper 名称，并增加物理归属守卫 | ADR-0017；92 个定向测试与 Dart 分析 |
 | GOV-007 | `app/journal.dart` 将主题、布局和通用 widget 角色聚合在约 1,304 行设计系统入口中，形成 UI 改动共享冲突区 | 保留唯一 import/export 入口，按主题、布局和 widget 角色拆为 3 个 part 文件，并增加物理归属守卫 | ADR-0018；67 个定向测试与 Dart 分析 |
 | GOV-011 | `test_assembler.dart` 将测试存储播种器和 Journal 控制器装配 harness 聚合在约 900 行单文件中，被 137 个测试文件共享 | 保留唯一 import/export 入口，按 fixture role 拆为 `TestStorageSeeder` 和 `JournalTestHarness` 两个 part 文件，并增加物理归属守卫 | ADR-0019；103 个定向测试与 Dart 分析 |
-| GOV-003-B0 | `SyncController` 同时编排请求、状态发布、持久化、提醒计划和取消竞态，缺少同一条可读行为证据链 | 新增公共 seam 行为矩阵，锁定成功提交顺序和同账号取消后的晚到响应，暂不改变生产实现 | ADR-0020；14 个同步定向测试与 Dart 分析 |
+| GOV-003-B0 | `SyncController` 同时编排请求、状态发布、持久化、提醒计划和取消竞态，缺少同一条可读行为证据链 | 新增公共 seam 行为矩阵并完成三个协调函数的依赖闭包评估，锁定成功提交顺序和同账号取消后的晚到响应，暂不改变生产实现 | ADR-0020；14 个同步定向测试、Dart 分析与 UTC 完整门禁 |
 
 ### 待治理任务池
 
 | 优先级 | 编号 | 证据和现状 | 推荐动作 | 风险 |
 | --- | --- | --- | --- | --- |
-| P1 | GOV-003 | `SyncController` 约 3,271 行，公开操作、后台检查、外部对账、预览投影和同步提交混在一个实现中。现有 `SyncCollaborationHooks` 有 30 余个回调 | 先以现有 `sync_controller_test.dart` 和 `sync_commit_order_test.dart` 建立切片基线，再把纯同步请求协调和投影缓存放入内部模块。保持 `SyncStatusFeed` 不变 | 高。涉及学习通请求、账号代次、提醒提交和 `9010` 语义 |
+| P1 | GOV-003 | `SyncController` 约 3,271 行，公开操作、后台检查、外部对账、预览投影和同步提交混在一个实现中。现有 `SyncCollaborationHooks` 有 30 余个回调 | 已完成同步行为基线和依赖闭包评估。当前不直接提取生产模块，后续只在证明窄纯决策 seam 能减少调用方知识后再迁移真实调用方。保持 `SyncStatusFeed` 不变 | 高。涉及学习通请求、账号代次、提醒提交和 `9010` 语义 |
 | P2 | GOV-005 | `local_assignment_repository.dart` 约 2,682 行，覆盖多个仓储接口、恢复兼容和原子提交。它是 SharedPreferences 9 文件棘轮中的最大实现 | 以仓储契约为 seam，按持久化子域拆内部实现，禁止改变键注册、写租约、恢复副本和 CAS 行为 | 高。涉及存量数据、账号隔离和跨引擎时序 |
 | P2 | GOV-006 | `architecture_guard_test.dart` 约 3,012 行，包含依赖 DAG、键注册、Pigeon、测试接缝和多类词法守卫 | 先提取共享扫描器，再按约束类别拆成独立守卫文件。保留一个总入口或 CI 汇总 | 中。守卫本身是工程契约，拆分必须先做等价回归 |
 | P2 | GOV-008 | 生产 Dart 代码存在 72 个 `catch (_)`, 分布在更新、日志、通知、恢复、解析和页面 IO 路径。许多是有意的 best-effort 兼容处理 | 按失败语义逐处分类，先给真实失败点补日志或结构化错误，再增加禁止新增无说明 silent catch 的守卫 | 中高。盲目替换会改变容错和升级兼容 |
@@ -145,7 +145,7 @@ GOV-007 的行为基线覆盖 UI 设计系统、字体角色、动效和代表�
 
 GOV-011 的行为基线覆盖应用壳、路由、同步状态、云同步和仓储契约，共 `102` 个测试。拆分后同一组测试与新增物理归属守卫共 `103` 个通过，`dart analyze lib test` 无问题。随后在独立 `TZ=UTC` 进程中完成完整门禁，Flutter `2749` 个测试全部通过，另有 `1` 个既有跳过项。两个测试 fixture class 的 public API、存储播种语义和 assembly 语义保持不变。治理棘轮 allowlist 同步登记两个 part 路径，raw seeding 指标保持原有 `0/29` 基线。
 
-GOV-003-B0 建立了同步行为矩阵。成功路径断言 `state running → request start/finish → reminder pending → merge → sync timestamps → success report → reload journal → reminder plan → idle success` 的相对顺序。同账号取消路径断言取消发生在请求结束前，晚到响应完成后不再 merge、应用提醒计划或写 success report，同时保留 cancelled report。账号切换晚到响应继续由既有 `sync_controller_test.dart` 覆盖，本批不复制该夹具。
+GOV-003-B0 建立了同步行为矩阵。成功路径断言 `state running → request start/finish → reminder pending → merge → sync timestamps → success report → reload journal → reminder plan → idle success` 的相对顺序。同账号取消路径断言取消发生在请求结束前，晚到响应完成后不再 merge、应用提醒计划或写 success report，同时保留 cancelled report。账号切换晚到响应继续由既有 `sync_controller_test.dart` 覆盖，本批不复制该夹具。提交后依赖审查显示 `_syncForTrigger`、`_performCoordinatedSync` 和 `_syncAssignmentsBody` 分别绑定并发状态、会话租约与 35 个控制器私有成员，当前抽取会形成宽 façade，未建立生产 seam。
 
 文档检查还报告既有架构导航基线未包含 `v2.9.0`，以及只读参考文档中的缺图警告。这些事项不影响本台账中的源码依赖结论，已留在后续文档维护范围。
 
@@ -160,6 +160,6 @@ GOV-003-B0 建立了同步行为矩阵。成功路径断言 `state running → r
 | 5 | GOV-009 | `fake_journal_scope.dart` 的 8 个契约 part 文件、物理归属守卫和 ADR-0017 | 已完成验证并提交，SHA 由任务状态记录 |
 | 6 | GOV-007 | `app/journal.dart` 的主题、布局和 widget part 文件、物理归属守卫和 ADR-0018 | 已完成验证并提交，SHA 由任务状态记录 |
 | 7 | GOV-011 | `test_assembler.dart` 的 seeder/harness part 文件、物理归属守卫、ADR-0019 和棘轮 allowlist | 已完成验证并提交，SHA 由任务状态记录 |
-| 8 | GOV-003-B0 | `sync_behavior_baseline_test.dart`、ADR-0020 和同步行为矩阵证据 | 已完成定向验证，完整门禁待本批收口 |
+| 8 | GOV-003-B0 | `sync_behavior_baseline_test.dart`、ADR-0020、同步行为矩阵和协调函数依赖闭包评估 | 已完成验证并提交；当前不提取生产协调模块，下一步寻找窄纯决策 seam |
 
 后续批次必须先补行为基线，再完成真实调用方迁移、删除被替代实现、运行受影响测试并独立核对。只增加新接口或新目录而不迁移调用方的改动不进入本表。
