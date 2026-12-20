@@ -201,7 +201,7 @@ if ($LASTEXITCODE -ne 0) { throw 'L9 预检未通过' }
 
 ## Lessons from v2.9.0
 
-See the [release retrospective](../../../../docs/reviews/2026-12-13-v2.9.0-发布复盘与防再犯清单.md).
+See the [release retrospective](../../../../docs/archive/reviews/2026-12-13-v2.9.0-发布复盘与防再犯清单.md).
 
 - Include target drive free-space verification (recommend `>= 4 GB` on `D:`) in Stage 2 pre-flight, clean current-run rebuildable temp build/redownload directories per `开发与贡献.md` right after verifying draft/public/Gitee hashes, and check `emu_proc.poll() is not None` inside headless AVD boot loops so disk-space `FATAL` exits fail immediately instead of timing out.
 - In Windows Python release scripts, resolve `.bat` CLIs (`flutter`, `pwsh`) with `shutil.which` before calling `subprocess`; if MuMu `uiautomator dump` outputs `UI hierchary dumped to:` causing `orca emulator ax` to report failure, fall back to reading `/sdcard/window_dump.xml` via `adb exec-out cat`.

@@ -2,7 +2,7 @@
 
 ## 目的与事实边界
 
-本文记录架构治理任务中的源码核实结果、候选问题、已完成批次和后续任务池。`docs/architecture/ARCHITECTURE.md` 负责稳定的架构导航，领域不变量由对应 ADR 和源码维护，本文不复制那些事实。
+本文记录架构治理任务中的源码核实结果、候选问题、已完成批次和后续任务池。`docs/architecture/ARCHITECTURE.md` 负责稳定的架构导航，领域不变量由对应 ADR 和源码维护，本文不复制那些事实。`2.11.0+182` 的生产回退校正见 ADR-0021。
 
 本轮基线是 `dev` 的 `4b440fa9f29f283157d97c8d859ef8974fca3810`。治理工作在独立的 architecture-governance worktree 中进行。主工作区的未跟踪目录和其他 worktree 不属于本轮写入范围。
 
@@ -51,7 +51,7 @@ journal_data        chaoxing_client        campus_client
 | `bootstrap` | 生产装配和依赖注入 | 向 `domain`、`services`、`local` 和 `platform` 注入具体实现 |
 | `domain` | 领域控制器和状态所有权 | 通过 `scope` 暴露窄接口，通过协作 hooks 连接其他领域控制器 |
 | `features` | 页面和交互 | 通过 `domain/scope` 读取状态，通过 `app` 使用设计系统和通用交互组件 |
-| `app` | 应用壳、设计系统、动效、版本和伴生角色 | `Journal`、`JournalPalette`、`JournalLayout`、`ClawdCompanionController` |
+| `app` | 应用壳、设计系统、动效、版本和伴生角色 | `Journal`、`JournalPalette`、`Journal` 内的布局与通用组件、`ClawdCompanionController` |
 | `services` | 外部服务编排、通知、备份、更新和后台网关 | 通过 `local` 仓储实现、`platform` 生成通道和纯 Dart 规则交互 |
 | `local` | SharedPreferences 仓储和恢复状态机 | `journal_data` 仓储接口、`StorageKeyRegistry` 和 `ScopedPrefDriver` |
 | `platform` | Pigeon 生成通道和平台凭据 | `pigeons/` schema 生成的强类型接口 |
@@ -100,11 +100,11 @@ journal_data        chaoxing_client        campus_client
 | 编号 | 问题 | 处理 | 证据 |
 | --- | --- | --- | --- |
 | GOV-001 | `Justfile` 使用已经删除的 `--quick`，完整 recipe 依赖错误的默认 quick 模式 | 迁移两个真实 recipe 到 `verify_local_gate.py --mode quick/full`，删除旧调用并添加契约测试 | `88357517dd8ccbb166c0e4365b469a67248f149b`、ADR-0013 |
-| GOV-002 | 三个页面复制 Clawd cameo 的滚动、RenderBox 测量和资源生命周期 | 抽取 `ClawdCameoAnchorController`，迁移三页调用方，保留页面快照和业务状态 | ADR-0014；本轮定向回归与架构守卫 |
-| GOV-004 | `JournalControllers` 将 8 个 scope adapter 与装配根放在同一文件，形成约 1,000 行高冲突维护区 | 使用 8 个 `part` 文件按契约职责拆分，保持私有访问、单一库接口和运行时行为不变，并增加物理归属守卫 | ADR-0015；`architecture_guard_test.dart` |
+| GOV-002 | 三个页面复制 Clawd cameo 的滚动、RenderBox 测量和资源生命周期 | `2.10.0` 的生产拆分在 `2.11.0` 回退，当前保留原有实现。后续若重新抽取，必须先完成真实首页和数据链路验收 | ADR-0014 为历史提案；ADR-0021；回退候选定向回归 |
+| GOV-004 | `JournalControllers` 将 8 个 scope adapter 与装配根放在同一文件，形成约 1,000 行高冲突维护区 | `2.10.0` 的 8 个 `part` 文件生产拆分已回退，当前保留单一实现以恢复稳定行为。重新拆分需另立候选并完成真实调用方迁移与设备验收 | ADR-0015 为历史提案；ADR-0021 |
 | GOV-010 | 反馈读取测试清空环境后，合成重定向 handler 仍隐式创建 HTTPS context，完整门禁依赖宿主运行时环境 | 在测试接缝显式注入一次 `TEST_SSL_CONTEXT`，保留敏感环境隔离和生产网络实现不变 | ADR-0016；8 个 Python 测试与 UTC 完整门禁 |
 | GOV-009 | `fake_journal_scope.dart` 将 8 组页面契约的 Delegating/Stub 测试实现聚合在约 2,590 行单文件中 | 按 8 个 `JournalScope` 契约拆为 part 文件，每个文件成对承载 Delegating 与 Stub 实现，保留唯一 import 路径和 public helper 名称，并增加物理归属守卫 | ADR-0017；92 个定向测试与 Dart 分析 |
-| GOV-007 | `app/journal.dart` 将主题、布局和通用 widget 角色聚合在约 1,304 行设计系统入口中，形成 UI 改动共享冲突区 | 保留唯一 import/export 入口，按主题、布局和 widget 角色拆为 3 个 part 文件，并增加物理归属守卫 | ADR-0018；67 个定向测试与 Dart 分析 |
+| GOV-007 | `app/journal.dart` 将主题、布局和通用 widget 角色聚合在约 1,304 行设计系统入口中，形成 UI 改动共享冲突区 | `2.10.0` 的主题、布局和 widget 拆分已回退，当前保留 `app/journal.dart` 的已验证实现。新的拆分必须先通过真实首页与升级兼容性验收 | ADR-0018 为历史提案；ADR-0021 |
 | GOV-011 | `test_assembler.dart` 将测试存储播种器和 Journal 控制器装配 harness 聚合在约 900 行单文件中，被 137 个测试文件共享 | 保留唯一 import/export 入口，按 fixture role 拆为 `TestStorageSeeder` 和 `JournalTestHarness` 两个 part 文件，并增加物理归属守卫 | ADR-0019；103 个定向测试与 Dart 分析 |
 | GOV-003 | `SyncController` 同时编排请求、状态发布、持久化、提醒计划和取消竞态，缺少同一条可读行为证据链 | 完成公共 seam 行为矩阵、三个协调函数依赖闭包和 Deletion Test，锁定成功提交顺序与同账号取消后的晚到响应。确认当前不应拆生产模块，不改变生产实现 | ADR-0020；14 个同步定向测试、PR/main CI 6/6、最终 APK 与设备验收见 `DEV_STATE.md` |
 
@@ -121,7 +121,7 @@ journal_data        chaoxing_client        campus_client
 
 - 是否允许把 `SyncController` 的内部实现拆为多个文件或内部模块。其对外 `SyncStatusFeed` 可以保持不变，但内部协作 hooks 的所有权需要维护者认可。
 - 是否继续保留 `SharedPreferences` 作为本地后端。ADR-0008 已明确推迟换引擎，本轮不重开该决策。
-- `JournalControllers` adapter 的 part 拆分已完成。后续若要改变装配所有权，需另开 ADR，不在本批延伸。
+- `JournalControllers` adapter 的 part 拆分已回退。后续若要改变装配所有权，需另开 ADR，并先完成真实数据链路与设备验收。
 
 ## 验证基线
 
@@ -149,6 +149,8 @@ GOV-003-B0 建立了同步行为矩阵。成功路径断言 `state running → r
 
 本轮完整收口已修复架构导航的 `v2.9.0` 基线指针，并从上游 `DanMo661/xuexitong-cli` 恢复只读参考文档缺失的 `shot_t0.png`、`shot_t1.png`、`shot_t2.png`、`shot_d0.png` 和 `shot_d2.png`。文档新鲜度检查不再报告这两类 warning。
 
+`2.11.0` 回退校正恢复了 `v2.9.0` 的首页、控制器和页面生产文件，删除了 `2.10.0` 引入的 Clawd 几何、scope adapter、设计系统拆分文件。回退候选的生产文件与 `v2.9.0` 逐字节一致，版本元数据除外。`TZ=UTC flutter test --no-pub` 通过 `2747` 个测试，另有 `1` 个既有跳过项。
+
 ## 批次记录
 
 | 批次 | 提交 | 范围 | 状态 |
@@ -161,5 +163,6 @@ GOV-003-B0 建立了同步行为矩阵。成功路径断言 `state running → r
 | 6 | GOV-007 | `app/journal.dart` 的主题、布局和 widget part 文件、物理归属守卫和 ADR-0018 | 已完成验证并提交，SHA 由任务状态记录 |
 | 7 | GOV-011 | `test_assembler.dart` 的 seeder/harness part 文件、物理归属守卫、ADR-0019 和棘轮 allowlist | 已完成验证并提交，SHA 由任务状态记录 |
 | 8 | GOV-003-B0 | `sync_behavior_baseline_test.dart`、ADR-0020、同步行为矩阵和协调函数依赖闭包评估 | 已完成验证并提交；当前不提取生产协调模块，下一步寻找窄纯决策 seam |
+| 9 | GOV-002/GOV-004/GOV-007 rollback | ADR-0021、回退 `2.10.0` 生产拆分、版本 `2.11.0+182` 回退修复候选 | 已完成本地恢复与 UTC 全量测试，待正式发布验收 |
 
 后续批次必须先补行为基线，再完成真实调用方迁移、删除被替代实现、运行受影响测试并独立核对。只增加新接口或新目录而不迁移调用方的改动不进入本表。
