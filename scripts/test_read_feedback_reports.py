@@ -3,6 +3,7 @@ from email.message import Message
 import io
 import json
 import os
+import ssl
 import unittest
 from unittest.mock import patch
 from urllib.error import HTTPError, URLError
@@ -18,6 +19,7 @@ else:
 RECEIPT = "RPT-261130-7K3M5T8Q"
 FIXTURE_KEY = "sb_secret_fixture"
 DIAGNOSTICS = "同步结构摘要\n{}\n\n合成日志🙂"
+TEST_SSL_CONTEXT = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
 ENV = {
     "FEEDBACK_SUPABASE_BASE_URL": "https://fixture.supabase.co/",
     "FEEDBACK_SUPABASE_SECRET_KEY": FIXTURE_KEY,
@@ -114,6 +116,9 @@ class ReadFeedbackReportsTest(unittest.TestCase):
         requests = []
 
         class RedirectResponse(HTTPSHandler):
+            def __init__(self):
+                super().__init__(context=TEST_SSL_CONTEXT)
+
             def https_open(self, request):
                 requests.append(request.full_url)
                 headers = Message()

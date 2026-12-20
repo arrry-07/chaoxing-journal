@@ -34,7 +34,9 @@
     "study_assistant-1.1.0/local_app/test/services/notification_privacy_store_test.dart",
     "study_assistant-1.1.0/local_app/test/services/reliability_recovery_test.dart",
     "study_assistant-1.1.0/local_app/test/services/storage_capacity_benchmark_test.dart",
-    "study_assistant-1.1.0/local_app/test/support/test_assembler.dart"
+    "study_assistant-1.1.0/local_app/test/support/test_assembler.dart",
+    "study_assistant-1.1.0/local_app/test/support/test_storage_seeder.dart",
+    "study_assistant-1.1.0/local_app/test/support/journal_test_harness.dart"
   ],
   "silent_catch_underscore_max": 78,
   "raw_from_environment_outside_config": 0,
