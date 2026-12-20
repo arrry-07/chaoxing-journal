@@ -106,6 +106,7 @@ journal_data        chaoxing_client        campus_client
 | GOV-009 | `fake_journal_scope.dart` 将 8 组页面契约的 Delegating/Stub 测试实现聚合在约 2,590 行单文件中 | 按 8 个 `JournalScope` 契约拆为 part 文件，每个文件成对承载 Delegating 与 Stub 实现，保留唯一 import 路径和 public helper 名称，并增加物理归属守卫 | ADR-0017；92 个定向测试与 Dart 分析 |
 | GOV-007 | `app/journal.dart` 将主题、布局和通用 widget 角色聚合在约 1,304 行设计系统入口中，形成 UI 改动共享冲突区 | 保留唯一 import/export 入口，按主题、布局和 widget 角色拆为 3 个 part 文件，并增加物理归属守卫 | ADR-0018；67 个定向测试与 Dart 分析 |
 | GOV-011 | `test_assembler.dart` 将测试存储播种器和 Journal 控制器装配 harness 聚合在约 900 行单文件中，被 137 个测试文件共享 | 保留唯一 import/export 入口，按 fixture role 拆为 `TestStorageSeeder` 和 `JournalTestHarness` 两个 part 文件，并增加物理归属守卫 | ADR-0019；103 个定向测试与 Dart 分析 |
+| GOV-003-B0 | `SyncController` 同时编排请求、状态发布、持久化、提醒计划和取消竞态，缺少同一条可读行为证据链 | 新增公共 seam 行为矩阵，锁定成功提交顺序和同账号取消后的晚到响应，暂不改变生产实现 | ADR-0020；14 个同步定向测试与 Dart 分析 |
 
 ### 待治理任务池
 
@@ -144,6 +145,8 @@ GOV-007 的行为基线覆盖 UI 设计系统、字体角色、动效和代表�
 
 GOV-011 的行为基线覆盖应用壳、路由、同步状态、云同步和仓储契约，共 `102` 个测试。拆分后同一组测试与新增物理归属守卫共 `103` 个通过，`dart analyze lib test` 无问题。随后在独立 `TZ=UTC` 进程中完成完整门禁，Flutter `2749` 个测试全部通过，另有 `1` 个既有跳过项。两个测试 fixture class 的 public API、存储播种语义和 assembly 语义保持不变。治理棘轮 allowlist 同步登记两个 part 路径，raw seeding 指标保持原有 `0/29` 基线。
 
+GOV-003-B0 建立了同步行为矩阵。成功路径断言 `state running → request start/finish → reminder pending → merge → sync timestamps → success report → reload journal → reminder plan → idle success` 的相对顺序。同账号取消路径断言取消发生在请求结束前，晚到响应完成后不再 merge、应用提醒计划或写 success report，同时保留 cancelled report。账号切换晚到响应继续由既有 `sync_controller_test.dart` 覆盖，本批不复制该夹具。
+
 文档检查还报告既有架构导航基线未包含 `v2.9.0`，以及只读参考文档中的缺图警告。这些事项不影响本台账中的源码依赖结论，已留在后续文档维护范围。
 
 ## 批次记录
@@ -157,5 +160,6 @@ GOV-011 的行为基线覆盖应用壳、路由、同步状态、云同步和仓
 | 5 | GOV-009 | `fake_journal_scope.dart` 的 8 个契约 part 文件、物理归属守卫和 ADR-0017 | 已完成验证并提交，SHA 由任务状态记录 |
 | 6 | GOV-007 | `app/journal.dart` 的主题、布局和 widget part 文件、物理归属守卫和 ADR-0018 | 已完成验证并提交，SHA 由任务状态记录 |
 | 7 | GOV-011 | `test_assembler.dart` 的 seeder/harness part 文件、物理归属守卫、ADR-0019 和棘轮 allowlist | 已完成验证并提交，SHA 由任务状态记录 |
+| 8 | GOV-003-B0 | `sync_behavior_baseline_test.dart`、ADR-0020 和同步行为矩阵证据 | 已完成定向验证，完整门禁待本批收口 |
 
 后续批次必须先补行为基线，再完成真实调用方迁移、删除被替代实现、运行受影响测试并独立核对。只增加新接口或新目录而不迁移调用方的改动不进入本表。
