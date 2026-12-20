@@ -1,6 +1,6 @@
 # 学习通课业手记 · 架构导航（人机共用）
 
-- **基线 Commit**　架构总图、同步数据流、SQLite v12 物理表图与架构漫游锚定 `3479269afc8474b4349c178397a5eca824172663`（`v2.9.0` 正式发布提交，图件随该版本更新）。
+- **基线 Commit**　架构总图、同步数据流、SQLite v12 物理表图与架构漫游锚定 `600e84713456041558ff7bb488d0cb94e9a16940`（`v2.10.0` 正式发布提交，图件沿用并随治理基线更新）。
 - **更新日期** 2026-12-20
 - **图件与发布身份**。候选和已公开版本分别见[当前工程状态](../ai-workflow/PROJECT_STATE.md)。
 - **适用范围**：`study_assistant-1.1.0/packages/`（4 个零 Flutter 纯 Dart 包）、`study_assistant-1.1.0/local_app/`（Flutter 界面/领域控制器/仓储实现与 Android 原生宿主/Pigeon 桥/后台提醒层）、`scripts/` 与 `.github/workflows/` 门禁及分发链路；`references/xuexitong-cli/` 仅作只读上游协议参考。
