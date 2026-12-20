@@ -52,3 +52,9 @@ Deletion Test 的结果是，删除一个新建的协调模块后，当前复杂
 - 新增 `sync_behavior_baseline_test.dart` 后，`sync_behavior_baseline_test.dart`、`sync_controller_test.dart` 和 `sync_commit_order_test.dart` 共 `14` 个定向测试通过。
 - `dart analyze lib test` 通过，UTC 完整门禁通过，Flutter `2751` 个测试通过，另有 `1` 个既有跳过项。
 - 依赖闭包评估没有找到可安全直接提取的纯同步协调模块。下一阶段入口是寻找只接收不可变同步结果和现有快照、只返回提交决策的窄纯函数，禁止先建立宽 façade 或平行实现。
+
+## 交付闭环
+
+- PR #133 将本阶段变更合入 `main` 提交 `0bd56ebdec0d59baa58042ddf30d2503a39bed04`。PR CI `50567518759` 与 main CI `50568435063` 的 6 个 required checks 均通过。
+- 最终主分支构建并核验 `2.9.0+180` 原签双 ABI APK，大小 `73,068,141` B，SHA-256 为 `4ac9fbc690cc0454841cccd91774f371a06999766cc89766a565120335300996`。Huawei CDY-AN00 的 `adb install -r` 保留 `firstInstallTime`，应用启动与主导航冒烟通过。
+- 本阶段只包含行为测试、文档与参考资产治理，没有产品版本变化。沿用已存在的 `v2.9.0` Tag/Release，不创建同版本新发布对象。后续模块拆分仍是待确认的独立治理任务。
