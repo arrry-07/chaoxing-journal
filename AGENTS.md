@@ -15,7 +15,7 @@
 
 ## 日常开发与正式发布
 
-- **本地检查点**。复杂任务授权 Codex 自主 `checkpoint`，仅提交已核验的本任务文件，排除既有和他人改动。此授权不含推送、重写历史或破坏性恢复。
+- **本地检查点**。复杂任务授权当前执行 Agent 自主 `checkpoint`，仅提交已核验的本任务文件，排除既有和他人改动。此授权不含推送、重写历史或破坏性恢复。
 - **日常 `dev` 推送**。仅在日常集成交付范围内按 [dev 推送门禁](docs/ai-workflow/VALIDATION.md#dev-日常推送门禁)执行，阶段检查点和仅本地任务不触发。推后末尾固定附两行，分别给最新 `origin/dev` 完整 SHA 与简短信息、`https://github.com/arrry-07/chaoxing-journal/compare/main...dev` 与核心文件 `dev` 直达链接。
 - **隐私与安全底线**：保留已有修改及本地目录（`docs/feedback/`、`scripts/demo-video/`、`docs/Gemini的迭代优化方案/`）；凭据、Cookie、账号响应、敏感日志与 APK 严禁入库（底层由 `scripts/check_repo_safety.py` 与 `.githooks/` 拦截，推前仍核对 `git status` 与 Diff）。保持 Flutter、脚本、参考实现与 CI 目录约定。
 - **快检与契约守卫**：风险分档读全局 `staged-release-gate`，项目验证与「做到发布前」终点见 [VALIDATION.md](docs/ai-workflow/VALIDATION.md#local-checks)；Android/Kotlin 改动跑 `python scripts/run_android_tests.py --local-fast`；按功能模块就地维护契约测试（架构与 UI 静态红线由 `architecture_guard_test.dart`、`ui_design_system_guard_test.dart` 机检）。
