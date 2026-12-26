@@ -15,6 +15,12 @@ MAX_BLOB_BYTES = 5 * 1024 * 1024
 OVERSIZED_ALLOWLIST = {
     "study_assistant-1.1.0/local_app/assets/type/LXGWWenKaiScreen.ttf",
 }
+UTF8_BOM = b"\xef\xbb\xbf"
+BOM_CHECKED_EXTENSIONS = (".py", ".json", ".dart", ".md")
+BOM_ALLOWLIST = {
+    # Historical archived postmortem committed with UTF-8 BOM prior to gate enforcement.
+    "docs/archive/reviews/2026-12-01-v1.97.0-发布复盘与防再犯清单.md",
+}
 
 BLOCKED_EXTENSIONS = (".apk", ".aab", ".jks", ".keystore", ".idsig")
 BLOCKED_BASENAMES = {
@@ -103,6 +109,18 @@ def check_blob_size(path: str, size_bytes: int) -> list[str]:
     if size_bytes > MAX_BLOB_BYTES and norm not in OVERSIZED_ALLOWLIST:
         mb = size_bytes / (1024 * 1024)
         return [f"[oversized-blob] {norm} ({mb:.2f} MiB > 5 MiB limit)"]
+    return []
+
+
+def check_utf8_bom(path: str, raw_bytes: bytes) -> list[str]:
+    norm = normalize_path(path)
+    if (
+        norm
+        and norm.lower().endswith(BOM_CHECKED_EXTENSIONS)
+        and norm not in BOM_ALLOWLIST
+        and raw_bytes.startswith(UTF8_BOM)
+    ):
+        return [f"[utf8-bom] {norm} (UTF-8 BOM disallowed; re-save as UTF-8 without BOM)"]
     return []
 
 
@@ -209,6 +227,8 @@ def scan_staged(repo: Path) -> list[str]:
         size_raw = _git_text(repo, ["cat-file", "-s", f":{path}"]).strip()
         if size_raw.isdigit():
             violations.extend(check_blob_size(path, int(size_raw)))
+        if normalize_path(path).lower().endswith(BOM_CHECKED_EXTENSIONS):
+            violations.extend(check_utf8_bom(path, _git_bytes(repo, ["cat-file", "-p", f":{path}"])))
     diff_text = _git_text(repo, ["diff", "--cached", "--unified=0", "--no-color", "-p"])
     for path, added in _parse_unified_zero_diff(diff_text).items():
         violations.extend(check_lines(path, added))
@@ -241,6 +261,10 @@ def _scan_commits(repo: Path, commits: list[str]) -> list[str]:
             size_raw = _git_text(repo, ["cat-file", "-s", f"{commit}:{path}"]).strip()
             if size_raw.isdigit():
                 violations.extend(check_blob_size(path, int(size_raw)))
+            if normalize_path(path).lower().endswith(BOM_CHECKED_EXTENSIONS):
+                violations.extend(
+                    check_utf8_bom(path, _git_bytes(repo, ["cat-file", "-p", f"{commit}:{path}"]))
+                )
         diff_text = _git_text(
             repo,
             ["diff-tree", "-m", "-p", "--unified=0", "--no-color", "--root", commit],
@@ -310,6 +334,7 @@ def scan_worktree(repo: Path) -> list[str]:
             raw_bytes = disk_path.read_bytes()
         else:
             continue
+        violations.extend(check_utf8_bom(path, raw_bytes))
         if b"\x00" in raw_bytes[:8192]:
             continue
         lines = [

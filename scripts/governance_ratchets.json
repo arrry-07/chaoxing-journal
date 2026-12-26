@@ -38,7 +38,8 @@
     "study_assistant-1.1.0/local_app/test/support/test_storage_seeder.dart",
     "study_assistant-1.1.0/local_app/test/support/journal_test_harness.dart"
   ],
-  "silent_catch_underscore_max": 78,
+  "silent_catch_underscore_max": 72,
+  "undocumented_silent_catch_underscore_max": 53,
   "raw_from_environment_outside_config": 0,
   "snapshot_named_tests": 0,
   "ui_spacing_literals_max": 528,

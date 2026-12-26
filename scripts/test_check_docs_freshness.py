@@ -313,6 +313,31 @@ class DocsFreshnessTest(unittest.TestCase):
         self.assertIn("Required document missing from working tree: AGENTS.md", missing_out)
         self.assertNotIn("Traceback", missing_out)
 
+    def test_unintended_ios_generated_plugin_registrant_blocks_docs_only_scope(self):
+        reg_m = "study_assistant-1.1.0/local_app/ios/Runner/GeneratedPluginRegistrant.m"
+        self.write(reg_m, "// baseline\n")
+        self.git("add", "--", reg_m)
+        self.commit("track ios registrant")
+        self.check(0)
+
+        # Standalone dirty modification (e.g. flutter pub get side effect during docs closeout) must fail.
+        self.write(reg_m, "// touched by pub get\n")
+        fail_out = self.check(1)
+        self.assertIn("Unintended ios/Runner/GeneratedPluginRegistrant", fail_out)
+
+        # When pubspec.yaml is also legitimately modified in the same worktree, it does not block.
+        self.write(PUBSPEC, "version: 1.99.2+165\n")
+        self.check(0)
+
+    def test_site_release_dispatch_workflow_event_type_contract(self):
+        wf = ".github/workflows/site-release-dispatch.yml"
+        self.write(wf, 'payload = {"event_type": "chaoxing-release-published"}\n')
+        self.git("add", "--", wf)
+        self.assertIn("app-release-published", self.check(1))
+
+        self.write(wf, 'payload = {"event_type": "app-release-published"}\n')
+        self.assertIn("Site release dispatch event_type contract", self.check(0))
+
     def test_older_architecture_commit_is_a_warning(self):
         output = self.check(0)
         self.assertIn("[WARN]", output)

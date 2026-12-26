@@ -235,7 +235,7 @@ class VerifyLocalGateTests(unittest.TestCase):
         source = (SCRIPTS_DIR / "verify_local_gate.py").read_text(encoding="utf-8")
         self.assertIn("check_governance_ratchets.py", source)
 
-    def test_build_analyze_steps_enforces_fatal_infos_for_local_app_only(self) -> None:
+    def test_build_analyze_steps_enforces_fatal_infos_for_all_packages(self) -> None:
         self.assertEqual(
             mod._build_dart_analyze_cmd("dart", ["lib", "test"]),
             ["dart", "analyze", "lib", "test"],
@@ -250,7 +250,7 @@ class VerifyLocalGateTests(unittest.TestCase):
         steps = mod._build_analyze_steps("dart", pure_packages, app_dir)
         self.assertEqual(len(steps), len(pure_packages) + 1)
         for _label, cmd, _cwd in steps[:-1]:
-            self.assertNotIn("--fatal-infos", cmd)
+            self.assertIn("--fatal-infos", cmd)
         local_label, local_cmd, local_cwd = steps[-1]
         self.assertIn("local_app", local_label)
         self.assertEqual(local_cwd, app_dir)
@@ -258,6 +258,52 @@ class VerifyLocalGateTests(unittest.TestCase):
             local_cmd,
             ["dart", "analyze", "--fatal-infos", "lib", "test", "tool", "pigeons"],
         )
+
+    def test_verify_tz_override_fails_closed_when_windows_ucrt_ignores_iana_tz(self) -> None:
+        self.assertIsNone(mod._verify_tz_override(None, dart_cmd="dart", probe_fn=lambda *_: 480))
+        self.assertIn(
+            "TZ=UTC -> Dart offset +0m",
+            mod._verify_tz_override("UTC", dart_cmd="dart", platform="win32", probe_fn=lambda *_: 0) or "",
+        )
+        self.assertIn(
+            "TZ=America/Los_Angeles -> Dart offset -420m",
+            mod._verify_tz_override(
+                "America/Los_Angeles", dart_cmd="dart", platform="linux", probe_fn=lambda *_: -420
+            ) or "",
+        )
+        with self.assertRaisesRegex(RuntimeError, "Windows UCRT"):
+            mod._verify_tz_override(
+                "Asia/Shanghai", dart_cmd="dart", platform="win32", probe_fn=lambda *_: 0
+            )
+        with self.assertRaisesRegex(RuntimeError, "Windows UCRT"):
+            mod._verify_tz_override(
+                "America/Los_Angeles", dart_cmd="dart", platform="win32", probe_fn=lambda *_: 0
+            )
+        with self.assertRaisesRegex(RuntimeError, "silently fell back to UTC"):
+            mod._verify_tz_override(
+                "Europe/Berlin", dart_cmd="dart", platform="win32", probe_fn=lambda *_: 0
+            )
+
+    def test_check_disk_space_reports_threshold_pass_and_fail(self) -> None:
+        from unittest import mock
+
+        usage_cls = mod.shutil._ntuple_diskusage
+        with mock.patch.object(
+            mod.shutil,
+            "disk_usage",
+            return_value=usage_cls(100 * 1024**3, 98 * 1024**3, 2 * 1024**3),
+        ):
+            ok, detail = mod._check_disk_space(Path("."))
+            self.assertFalse(ok)
+            self.assertIn("2.00 GiB", detail)
+        with mock.patch.object(
+            mod.shutil,
+            "disk_usage",
+            return_value=usage_cls(100 * 1024**3, 90 * 1024**3, 10 * 1024**3),
+        ):
+            ok, detail = mod._check_disk_space(Path("."))
+            self.assertTrue(ok)
+            self.assertIn("10.00 GiB", detail)
 
 
 if __name__ == "__main__":

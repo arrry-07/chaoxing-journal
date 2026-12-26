@@ -861,6 +861,108 @@ void main() {
   );
 
   test(
+    'test/ raw DateTime.now() usage stays strictly within legacy ratchet allowlist (LS-001)',
+    () {
+      final stripRe = RegExp(
+        r"r?'''[\s\S]*?'''|"
+        r'r?"""[\s\S]*?"""|'
+        r"r?'(?:\\.|[^'\\\n])*'|"
+        r'r?"(?:\\.|[^"\\\n])*"|'
+        r'//[^\n]*|'
+        r'/\*[\s\S]*?\*/',
+      );
+      final rawNowRe = RegExp(r'\bDateTime\.now\s*\(\s*\)');
+      int countRawNow(String source) {
+        final code = source.replaceAllMapped(
+          stripRe,
+          (m) => m.group(0)!.startsWith('//') || m.group(0)!.startsWith('/*')
+              ? ''
+              : '""',
+        );
+        return rawNowRe.allMatches(code).length;
+      }
+
+      // Self-check: comments/strings are ignored; real calls are counted.
+      expect(
+        countRawNow(
+          '// DateTime.now()\n'
+          "const msg = 'DateTime.now()';\n"
+          'final now = DateTime.now();\n',
+        ),
+        1,
+      );
+
+      // Non-increasing per-file ratchet baseline (34 files, 72 calls total).
+      // New tests MUST use fixed DateTime.utc(...) or injected clock callbacks.
+      const allowedRawNowByFile = <String, int>{
+        'features/assignment_detail_refinement_test.dart': 1,
+        'features/assignment_return_check_test.dart': 1,
+        'features/display_preferences_regression_test.dart': 1,
+        'features/display_preferences_test.dart': 1,
+        'features/experience_ui_test.dart': 3,
+        'features/home_course_labels_test.dart': 3,
+        'features/home_filter_accessibility_test.dart': 2,
+        'features/home_filter_persistence_test.dart': 3,
+        'features/home_product_states_test.dart': 1,
+        'features/home_redesign_test.dart': 2,
+        'features/journal_flow_test.dart': 2,
+        'features/journal_home_simplification_test.dart': 3,
+        'features/journal_secondary_pages_test.dart': 1,
+        'features/journal_ui_theme_pilot_test.dart': 4,
+        'features/manual_entry_detail_screen_test.dart': 1,
+        'features/profile_pages_test.dart': 1,
+        'features/profile_screen_test.dart': 1,
+        'features/reminder_history_screen_test.dart': 1,
+        'features/sync_status_screen_test.dart': 1,
+        'features/ui_evidence_test.dart': 1,
+        'features/ui_redesign_evidence_test.dart': 1,
+        'platform/background_reminder_gateway_test.dart': 5,
+        'platform/manual_attachment_service_test.dart': 1,
+        'services/app_update_resource_limits_test.dart': 1,
+        'services/assignment_store_login_test.dart': 12,
+        'services/assignment_store_sync_test.dart': 2,
+        'services/assignment_store_visibility_test.dart': 2,
+        'services/deadline_hydration_test.dart': 3,
+        'services/fanyav3_pagination_preview_test.dart': 2,
+        'services/reliability_recovery_test.dart': 2,
+        'services/sync_reliability_diagnostics_test.dart': 1,
+        'support/fake_journal_scope_course_catalog.dart': 1,
+        'support/fake_journal_scope_home.dart': 4,
+        'support/golden_font_loader.dart': 1,
+      };
+
+      final regressions = <String>[];
+      var total = 0;
+      for (final file
+          in testDir
+              .listSync(recursive: true)
+              .whereType<File>()
+              .where((f) => f.path.endsWith('.dart'))) {
+        final rel = normalizeRel(file, testDir);
+        final actual = countRawNow(file.readAsStringSync());
+        total += actual;
+        final allowed = allowedRawNowByFile[rel] ?? 0;
+        if (actual > allowed) {
+          regressions.add('$rel: actual=$actual > allowed=$allowed');
+        }
+      }
+      expect(
+        regressions,
+        isEmpty,
+        reason:
+            'New raw DateTime.now() calls in test/ are forbidden (LS-001); '
+            'use fixed DateTime.utc(...) or injected clock callbacks:\n'
+            '${regressions.join('\n')}',
+      );
+      expect(
+        total,
+        lessThanOrEqualTo(72),
+        reason: 'Total raw DateTime.now() calls in test/ must not increase',
+      );
+    },
+  );
+
+  test(
     'AndroidManifest keeps app label and forbids battery whitelist permission',
     () {
       final manifest = File(

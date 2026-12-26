@@ -187,6 +187,14 @@ jobs:
           python3 scripts/check_repo_safety.py --worktree
           python3 scripts/check_governance_ratchets.py
           python3 -m py_compile scripts/*.py study_assistant-1.1.0/local_app/tool/*.py
+          if command -v ruff >/dev/null 2>&1; then
+            ruff check scripts study_assistant-1.1.0/local_app/tool
+          elif command -v uvx >/dev/null 2>&1; then
+            uvx ruff check scripts study_assistant-1.1.0/local_app/tool
+          else
+            python3 -m pip install --user --break-system-packages --quiet ruff
+            python3 -m ruff check scripts study_assistant-1.1.0/local_app/tool
+          fi
           shopt -s nullglob
           py_tests=(scripts/test_*.py)
           (( ${#py_tests[@]} > 0 )) || { echo "No Python test scripts found under scripts/" >&2; exit 1; }
@@ -357,7 +365,7 @@ jobs:
         run: |
           for pkg in packages/journal_core packages/chaoxing_client packages/campus_client packages/journal_data; do
             echo "==> $pkg (analyze + UTC dart test)"
-            (cd "$pkg" && dart analyze lib test && dart test)
+            (cd "$pkg" && dart analyze --fatal-infos lib test && dart test)
           done
       - name: Check pure package deadline tests in other time zones
         working-directory: study_assistant-1.1.0

@@ -66,7 +66,8 @@ class SiteDispatchWorkflowTests(unittest.TestCase):
             "https://api.github.com/repos/arrry-07/chaoxing-journal-site/dispatches",
             self.text,
         )
-        self.assertIn('"event_type": "chaoxing-release-published"', self.text)
+        self.assertIn('"event_type": "app-release-published"', self.text)
+        self.assertNotIn("chaoxing-release-published", self.text)
         self.assertIn('"source_repo": "arrry-07/chaoxing-journal"', self.text)
         self.assertIn("response.status != 204", self.text)
         self.assertIn("Authorization", self.text)
@@ -174,7 +175,7 @@ class SiteDispatchWorkflowTests(unittest.TestCase):
             "Bearer secret-token", request.get_header("Authorization")
         )
         payload = json.loads(request.data.decode("utf-8"))
-        self.assertEqual("chaoxing-release-published", payload["event_type"])
+        self.assertEqual("app-release-published", payload["event_type"])
         self.assertEqual("v1.90.0", payload["client_payload"]["tag"])
         self.assertEqual(
             "arrry-07/chaoxing-journal",

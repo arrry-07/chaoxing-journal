@@ -18,6 +18,11 @@ VALIDATION = "docs/ai-workflow/VALIDATION.md"
 LEDGER = "docs/待处理体验反馈.md"
 ARCH = "docs/architecture/ARCHITECTURE.md"
 PUBSPEC = "study_assistant-1.1.0/local_app/pubspec.yaml"
+SITE_DISPATCH_WORKFLOW = ".github/workflows/site-release-dispatch.yml"
+IOS_GENERATED_REGISTRANT_SUFFIXES = (
+    "ios/Runner/GeneratedPluginRegistrant.h",
+    "ios/Runner/GeneratedPluginRegistrant.m",
+)
 L0_MAX_LINES = 80
 L0_MAX_BYTES = 9000
 SKILL_ROUTING_MAX_LINES = 25
@@ -473,6 +478,70 @@ def check_agent_skills(root, files):
     return ok
 
 
+def find_unintended_ios_registrant_changes(changed_paths):
+    normalized = sorted({p.replace("\\", "/") for p in changed_paths if p})
+    registrant_hits = [
+        p for p in normalized if p.endswith(IOS_GENERATED_REGISTRANT_SUFFIXES)
+    ]
+    if not registrant_hits:
+        return []
+    legitimate_ios_or_dep = any(
+        p.endswith(("pubspec.yaml", "pubspec.lock", "Podfile", "Podfile.lock"))
+        or (
+            "/ios/" in f"/{p}"
+            and not p.endswith(IOS_GENERATED_REGISTRANT_SUFFIXES)
+        )
+        for p in normalized
+    )
+    return [] if legitimate_ios_or_dep else registrant_hits
+
+
+def check_unintended_ios_registrant(root):
+    changed = set()
+    for args in (
+        ("diff", "--name-only", "-z", "HEAD"),
+        ("diff", "--cached", "--name-only", "-z"),
+        ("ls-files", "--others", "--exclude-standard", "-z"),
+    ):
+        proc = git(root, "-c", "core.quotePath=false", *args)
+        if proc.returncode == 0 and proc.stdout:
+            changed.update(
+                part.decode("utf-8", errors="replace")
+                for part in proc.stdout.split(b"\x00")
+                if part
+            )
+    unintended = find_unintended_ios_registrant_changes(changed)
+    if unintended:
+        print(
+            "[FAIL] Unintended ios/Runner/GeneratedPluginRegistrant change(s) detected "
+            f"without pubspec/iOS changes: {', '.join(unintended)} "
+            "(revert `flutter pub get` side effect)"
+        )
+        return False
+    print("[PASS] No unintended iOS GeneratedPluginRegistrant changes")
+    return True
+
+
+def check_site_release_dispatch_contract(root, files):
+    if SITE_DISPATCH_WORKFLOW not in files:
+        return True
+    wf_path = root / SITE_DISPATCH_WORKFLOW
+    if not wf_path.is_file():
+        print(f"[FAIL] Tracked workflow missing from working tree: {SITE_DISPATCH_WORKFLOW}")
+        return False
+    text = wf_path.read_text(encoding="utf-8")
+    has_expected = '"event_type": "app-release-published"' in text
+    has_legacy = "chaoxing-release-published" in text
+    if not has_expected or has_legacy:
+        print(
+            f"[FAIL] {SITE_DISPATCH_WORKFLOW}: event_type must be "
+            '"app-release-published" (never "chaoxing-release-published")'
+        )
+        return False
+    print("[PASS] Site release dispatch event_type contract (app-release-published)")
+    return True
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", type=Path, default=Path(__file__).resolve().parents[1])
@@ -510,6 +579,8 @@ def main():
     dev_state_ok = check_dev_state(root, files)
     routing_ok = check_skill_routing_budget(root, files)
     skills_ok = check_agent_skills(root, files)
+    ios_registrant_ok = check_unintended_ios_registrant(root)
+    site_dispatch_ok = check_site_release_dispatch_contract(root, files)
     if version is not None:
         check_architecture(root, version)
     links_ok = check_links(root, files)
@@ -522,6 +593,8 @@ def main():
         and dev_state_ok
         and routing_ok
         and skills_ok
+        and ios_registrant_ok
+        and site_dispatch_ok
         and links_ok
     ):
         print("[PASS] Documentation freshness checks")

@@ -206,6 +206,8 @@ class ReleaseMetadataTests(unittest.TestCase):
         self.assertIn("python3 tool/check_release_metadata.py --tag", workflow)
         self.assertIn("python3 tool/check_release_metadata.py --allow-dev", workflow)
         self.assertIn("python3 scripts/check_governance_ratchets.py", workflow)
+        self.assertIn("ruff check scripts study_assistant-1.1.0/local_app/tool", workflow)
+        self.assertIn("dart analyze --fatal-infos lib test", workflow)
         self.assertIn("github.event.before", workflow)
         self.assertIn('tool/check_changed_format.py --base "$format_base"', workflow)
         self.assertIn("study_assistant-1.1.0/pubspec.lock", workflow)

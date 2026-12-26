@@ -57,7 +57,7 @@ jobs:
               sys.exit(1)
 
           payload = {
-              "event_type": "chaoxing-release-published",
+              "event_type": "app-release-published",
               "client_payload": {
                   "tag": tag,
                   "release_url": release_url,

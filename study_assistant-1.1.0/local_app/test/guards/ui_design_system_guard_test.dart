@@ -1301,6 +1301,59 @@ JournalGroupedCard(
     );
 
     test(
+      'Font-role guard (#128): zero new bare TextStyle( in features/ outside legacy allowlist',
+      () {
+        final bareTextStyleRe = RegExp(r'\bTextStyle\s*\(');
+        int countBareTextStyle(String source) {
+          final code = source.replaceAllMapped(
+            _uiScaleStripRe,
+            (m) => m.group(0)!.startsWith('//') || m.group(0)!.startsWith('/*')
+                ? ''
+                : '""',
+          );
+          return bareTextStyleRe.allMatches(code).length;
+        }
+
+        // Self-check: comments/strings ignored, bare TextStyle( caught, role copyWith allowed.
+        expect(
+          countBareTextStyle(
+            '// const TextStyle(color: Colors.red)\n'
+            "const doc = 'TextStyle(color: Colors.red)';\n"
+            'final ok = journal.body.copyWith(color: journal.berry);\n'
+            'final bad = TextStyle(color: journal.berry);\n',
+          ),
+          1,
+        );
+
+        const allowedBareTextStyleByFile = <String, int>{
+          'lib/src/features/personal_work_screen.dart': 1,
+          'lib/src/features/widgets/data_recovery_warning.dart': 1,
+        };
+
+        final regressions = <String>[];
+        var total = 0;
+        for (final file in _dartFiles(Directory('lib/src/features'))) {
+          final rel = file.path.replaceAll('\\', '/');
+          final actual = countBareTextStyle(file.readAsStringSync());
+          total += actual;
+          final allowed = allowedBareTextStyleByFile[rel] ?? 0;
+          if (actual > allowed) {
+            regressions.add('$rel: actual=$actual > allowed=$allowed');
+          }
+        }
+        expect(
+          regressions,
+          isEmpty,
+          reason:
+              'Avoid bare TextStyle(...) in lib/src/features/ (#128); derive '
+              'from Journal.of(context).<role>.copyWith(...) so font choice '
+              'and role metrics stay unified:\n${regressions.join('\n')}',
+        );
+        expect(total, lessThanOrEqualTo(2));
+      },
+    );
+
+    test(
       'Semantics(excludeSemantics: true) wrapping interactive controls always binds onTap',
       () {
         final srcDir = Directory('lib/src');

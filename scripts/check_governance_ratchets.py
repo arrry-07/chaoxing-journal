@@ -23,6 +23,8 @@ from __future__ import annotations
 import argparse
 import json
 import re
+import shutil
+import subprocess
 import sys
 from pathlib import Path
 from typing import Any
@@ -149,6 +151,187 @@ def count_ui_scale_literals(source: str) -> tuple[int, int, int]:
                 if _UI_DURATION_MS_RE.match(arg):
                     duration += 1
     return spacing, radius, duration
+
+
+_SILENT_CATCH_RE = re.compile(r"\bcatch\s*\(\s*_\s*(?:,\s*_\s*)?\)")
+
+
+def count_silent_catch_underscore(source: str) -> tuple[int, int]:
+    """Count total and undocumented `catch (_)` sites in Dart source.
+
+    A site is considered documented when the catch line itself, the immediately
+    preceding line, or the immediately following line contains a Dart comment
+    (`//` or `/*`) explaining why the exception is ignored.
+    """
+    lines = source.splitlines()
+    total = 0
+    undocumented = 0
+    for idx, line in enumerate(lines):
+        code_line = _strip_comments_and_strings(line)
+        hits = len(_SILENT_CATCH_RE.findall(code_line))
+        if not hits:
+            continue
+        total += hits
+        window = lines[max(0, idx - 1) : min(len(lines), idx + 2)]
+        has_comment = any("//" in candidate or "/*" in candidate for candidate in window)
+        if not has_comment:
+            undocumented += hits
+    return total, undocumented
+
+
+def _parse_analyzer_language_flags(yaml_text: str) -> dict[str, bool]:
+    """Extract boolean flags under `analyzer: language:` without PyYAML."""
+    flags: dict[str, bool] = {}
+    in_analyzer = False
+    analyzer_indent = -1
+    in_language = False
+    language_indent = -1
+    for raw_line in yaml_text.splitlines():
+        line = raw_line.split("#", 1)[0].rstrip()
+        if not line.strip():
+            continue
+        indent = len(line) - len(line.lstrip(" "))
+        stripped = line.strip()
+        if in_language and indent <= language_indent:
+            in_language = False
+        if in_analyzer and indent <= analyzer_indent:
+            in_analyzer = False
+            in_language = False
+        if not in_analyzer:
+            if stripped == "analyzer:":
+                in_analyzer = True
+                analyzer_indent = indent
+            continue
+        if not in_language:
+            if stripped == "language:":
+                in_language = True
+                language_indent = indent
+            continue
+        match = re.match(r"^([a-z0-9_-]+)\s*:\s*(true|false)$", stripped)
+        if match:
+            flags[match.group(1)] = match.group(2) == "true"
+    return flags
+
+
+def evaluate_analyzer_baseline(
+    repo: Path,
+    config: dict[str, Any],
+) -> list[str]:
+    """Statically verify `analyzer_baseline` against YAML/pubspec files (no Flutter SDK needed)."""
+    baseline = config.get("analyzer_baseline")
+    if not isinstance(baseline, dict):
+        return []
+    failures: list[str] = []
+    ws = repo / "study_assistant-1.1.0"
+    app_dir = ws / "local_app"
+
+    if baseline.get("strict_casts_enabled"):
+        app_opts = app_dir / "analysis_options.yaml"
+        if not app_opts.is_file():
+            failures.append(f"analyzer_baseline: missing {app_opts.relative_to(repo).as_posix()}")
+        else:
+            flags = _parse_analyzer_language_flags(app_opts.read_text(encoding="utf-8"))
+            if not flags.get("strict-casts"):
+                failures.append(
+                    "analyzer_baseline: local_app/analysis_options.yaml must set analyzer.language.strict-casts: true"
+                )
+
+    if baseline.get("pure_packages_strict_all"):
+        pkgs_dir = ws / "packages"
+        pure_pkgs = (
+            sorted(p for p in pkgs_dir.iterdir() if p.is_dir() and (p / "pubspec.yaml").is_file())
+            if pkgs_dir.is_dir()
+            else []
+        )
+        if not pure_pkgs:
+            failures.append("analyzer_baseline: no pure Dart packages found under study_assistant-1.1.0/packages")
+        required = ("strict-casts", "strict-inference", "strict-raw-types")
+        for pkg in pure_pkgs:
+            opts_path = pkg / "analysis_options.yaml"
+            if not opts_path.is_file():
+                failures.append(f"analyzer_baseline: missing {opts_path.relative_to(repo).as_posix()}")
+                continue
+            flags = _parse_analyzer_language_flags(opts_path.read_text(encoding="utf-8"))
+            missing = [key for key in required if not flags.get(key)]
+            if missing:
+                failures.append(
+                    f"analyzer_baseline: {pkg.name}/analysis_options.yaml missing strict flags: {', '.join(missing)}"
+                )
+
+    expected_pigeon = baseline.get("pigeon_version")
+    if expected_pigeon:
+        pubspec = app_dir / "pubspec.yaml"
+        if not pubspec.is_file():
+            failures.append(f"analyzer_baseline: missing {pubspec.relative_to(repo).as_posix()}")
+        else:
+            pubspec_text = pubspec.read_text(encoding="utf-8")
+            match = re.search(r"^[ \t]+pigeon:[ \t]*([^\s#]+)", pubspec_text, re.MULTILINE)
+            actual_pigeon = match.group(1) if match else None
+            if actual_pigeon != str(expected_pigeon):
+                failures.append(
+                    f"analyzer_baseline: local_app/pubspec.yaml pigeon={actual_pigeon!r} != expected {expected_pigeon!r}"
+                )
+
+    if "strict_inference_issues_max" in baseline:
+        raw_max = baseline["strict_inference_issues_max"]
+        if not isinstance(raw_max, int) or isinstance(raw_max, bool) or raw_max < 0:
+            failures.append(
+                f"analyzer_baseline: strict_inference_issues_max must be a non-negative integer (got {raw_max!r})"
+            )
+    return failures
+
+
+def check_strict_inference_baseline(
+    repo: Path,
+    max_issues: int,
+    *,
+    dart_cmd: str | None = None,
+    runner=subprocess.run,
+) -> list[str]:
+    """Opt-in local check verifying local_app strict-inference issue count <= ceiling."""
+    resolved_dart = dart_cmd or shutil.which("dart.bat") or shutil.which("dart")
+    if not resolved_dart:
+        return ["analyzer_baseline: --check-strict-inference requires dart on PATH"]
+    app_dir = repo / "study_assistant-1.1.0" / "local_app"
+    opts_path = app_dir / "analysis_options.yaml"
+    if not opts_path.is_file():
+        return [f"analyzer_baseline: missing {opts_path}"]
+    original_bytes = opts_path.read_bytes()
+    original_text = original_bytes.decode("utf-8")
+    flags = _parse_analyzer_language_flags(original_text)
+    modified = False
+    try:
+        if not flags.get("strict-inference"):
+            patched = re.sub(
+                r"(^[ \t]+strict-casts:[ \t]*true[ \t]*\r?\n)",
+                r"\1    strict-inference: true\n",
+                original_text,
+                count=1,
+                flags=re.MULTILINE,
+            )
+            if patched == original_text:
+                return ["analyzer_baseline: could not temporarily enable strict-inference in analysis_options.yaml"]
+            opts_path.write_text(patched, encoding="utf-8")
+            modified = True
+        proc = runner(
+            [resolved_dart, "analyze", "lib", "test"],
+            cwd=app_dir,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+        )
+    finally:
+        if modified:
+            opts_path.write_bytes(original_bytes)
+    combined = f"{proc.stdout or ''}\n{proc.stderr or ''}"
+    count = len(re.findall(r"\binference_failure_\w+\b", combined))
+    if count > max_issues:
+        return [
+            f"analyzer_baseline: strict_inference_issues actual {count} > max {max_issues} "
+            "(strict_inference_issues_max)"
+        ]
+    return []
 
 
 def _strip_comments(source: str) -> str:
@@ -434,6 +617,7 @@ def measure_metrics(
     method_channel_ctors = 0
     method_channel_invokes = 0
     silent_catch_underscore = 0
+    undocumented_silent_catch_underscore = 0
     raw_from_env = 0
 
     for d in lib_dirs:
@@ -452,9 +636,9 @@ def measure_metrics(
             method_channel_invokes += len(
                 re.findall(r"\.invoke(?:Method|ListMethod|MapMethod)\s*(?:<[^>]+>)?\s*\(", text)
             )
-            silent_catch_underscore += len(
-                re.findall(r"\bcatch\s*\(\s*_\s*(?:,\s*_\s*)?\)", text)
-            )
+            catch_total, catch_undoc = count_silent_catch_underscore(text)
+            silent_catch_underscore += catch_total
+            undocumented_silent_catch_underscore += catch_undoc
             if f.name != "build_env_config.dart":
                 raw_from_env += len(re.findall(r"\bfromEnvironment\s*\(", text))
 
@@ -504,6 +688,7 @@ def measure_metrics(
         "business_ui_mock_initial_values_calls": business_ui_mock_initial_values,
         "business_ui_seed_raw_calls": business_ui_seed_raw,
         "silent_catch_underscore": silent_catch_underscore,
+        "undocumented_silent_catch_underscore": undocumented_silent_catch_underscore,
         "raw_from_environment_outside_config": raw_from_env,
         "snapshot_named_tests": snapshot_tests,
         "ui_spacing_literals": ui_spacing_literals,
@@ -527,6 +712,7 @@ def evaluate_ratchets(
         ("method_channel_invokes", "method_channel_invokes_max"),
         ("mock_initial_values_calls", "mock_initial_values_calls_max"),
         ("silent_catch_underscore", "silent_catch_underscore_max"),
+        ("undocumented_silent_catch_underscore", "undocumented_silent_catch_underscore_max"),
         ("raw_from_environment_outside_config", "raw_from_environment_outside_config"),
         ("snapshot_named_tests", "snapshot_named_tests"),
         ("ui_spacing_literals", "ui_spacing_literals_max"),
@@ -598,6 +784,11 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="Print measured metrics as JSON",
     )
+    parser.add_argument(
+        "--check-strict-inference",
+        action="store_true",
+        help="Opt-in local check verifying local_app strict-inference issue count via `dart analyze` (never run in Flutter-less CI metadata jobs)",
+    )
     args = parser.parse_args(argv)
     repo = args.repo.resolve()
     config_path = (args.config or (repo / "scripts" / "governance_ratchets.json")).resolve()
@@ -615,6 +806,11 @@ def main(argv: list[str] | None = None) -> int:
     if args.print_json:
         print(json.dumps(metrics, indent=2, sort_keys=True))
     failures = evaluate_ratchets(metrics, config)
+    failures.extend(evaluate_analyzer_baseline(repo, config))
+    if args.check_strict_inference:
+        baseline = config.get("analyzer_baseline") or {}
+        max_issues = int(baseline.get("strict_inference_issues_max", 0))
+        failures.extend(check_strict_inference_baseline(repo, max_issues))
     if failures:
         for item in failures:
             print(f"[FAIL] {item}", file=sys.stderr)

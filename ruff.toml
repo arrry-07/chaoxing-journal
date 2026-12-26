@@ -1,6 +1,6 @@
 target-version = "py312"
 line-length = 120
-include = ["scripts/**/*.py"]
+include = ["scripts/**/*.py", "study_assistant-1.1.0/local_app/tool/**/*.py"]
 exclude = ["scripts/demo-video/**", "**/__pycache__/**"]
 
 [lint]

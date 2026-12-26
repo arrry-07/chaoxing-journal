@@ -13,6 +13,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 from typing import Any
@@ -21,9 +22,18 @@ DEFAULT_TEST_CASE_TIMEOUT = "30s"
 DEFAULT_QUICK_FLUTTER_TIMEOUT_SECONDS = 300
 DEFAULT_FULL_FLUTTER_TIMEOUT_SECONDS = 900
 DEFAULT_WINDOWS_FULL_FLUTTER_CONCURRENCY = 2
+MIN_RELEASE_FREE_DISK_BYTES = 4 * 1024 * 1024 * 1024
 FORMAT_BATCH_SIZE = 40
 _FLUTTER_PROGRESS_RE = re.compile(r"^\d+:\d{2}(?::\d{2})?\s+[+\-~]")
 _ANSI_ESCAPE_RE = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
+_KNOWN_TZ_OFFSETS_MINUTES: dict[str, set[int]] = {
+    "UTC": {0},
+    "UTC0": {0},
+    "Etc/UTC": {0},
+    "GMT": {0},
+    "Asia/Shanghai": {480},
+    "America/Los_Angeles": {-480, -420},
+}
 
 
 def _resolve_tool(*names: str) -> str:
@@ -54,6 +64,83 @@ def _resolve_flutter_concurrency(
     if is_full_suite and platform == "win32":
         return DEFAULT_WINDOWS_FULL_FLUTTER_CONCURRENCY
     return None
+
+
+def _check_disk_space(
+    path: Path,
+    *,
+    min_free_bytes: int = MIN_RELEASE_FREE_DISK_BYTES,
+) -> tuple[bool, str]:
+    usage = shutil.disk_usage(path)
+    free_gb = usage.free / (1024**3)
+    min_gb = min_free_bytes / (1024**3)
+    ok = usage.free >= min_free_bytes
+    detail = f"{path.drive or str(path)} free={free_gb:.2f} GiB (required >= {min_gb:.1f} GiB)"
+    return ok, detail
+
+
+def _probe_dart_tz_offset_minutes(
+    dart_cmd: str,
+    env: Mapping[str, str],
+) -> int:
+    with tempfile.TemporaryDirectory() as tmp:
+        probe = Path(tmp) / "tz_probe.dart"
+        probe.write_text(
+            "void main() => print(DateTime.now().timeZoneOffset.inMinutes);\n",
+            encoding="utf-8",
+        )
+        proc = subprocess.run(
+            [dart_cmd, "run", str(probe)],
+            env=dict(env),
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=30,
+        )
+    if proc.returncode != 0:
+        raise RuntimeError(
+            f"[FAIL] Dart TZ sanity probe failed (exit={proc.returncode}): {(proc.stderr or proc.stdout).strip()}"
+        )
+    lines = [line.strip() for line in proc.stdout.splitlines() if line.strip()]
+    if not lines:
+        raise RuntimeError("[FAIL] Dart TZ sanity probe produced no output")
+    return int(lines[-1])
+
+
+def _verify_tz_override(
+    tz_value: str | None,
+    *,
+    dart_cmd: str,
+    platform: str = sys.platform,
+    env: Mapping[str, str] | None = None,
+    probe_fn=None,
+) -> str | None:
+    """Fail closed when TZ override (e.g. IANA zone on Windows UCRT) silently falls back to UTC."""
+    normalized = (tz_value or "").strip()
+    if not normalized:
+        return None
+    effective_env = dict(os.environ if env is None else env)
+    effective_env["TZ"] = normalized
+    actual_minutes = (probe_fn or _probe_dart_tz_offset_minutes)(dart_cmd, effective_env)
+    expected = _KNOWN_TZ_OFFSETS_MINUTES.get(normalized)
+    if expected is not None and actual_minutes not in expected:
+        hint = (
+            " Windows UCRT ignores IANA Area/Location TZ names and silently falls back to UTC; "
+            "use POSIX TZ (e.g. CST-8 / PST8PDT) or run multi-timezone verification on Linux/CI."
+            if platform == "win32"
+            else ""
+        )
+        raise RuntimeError(
+            f"[FAIL] TZ override sanity failed: TZ={normalized!r} produced Dart offset "
+            f"{actual_minutes:+d}m (expected {sorted(expected)}m).{hint}"
+        )
+    if expected is None and platform == "win32" and "/" in normalized and actual_minutes == 0:
+        raise RuntimeError(
+            f"[FAIL] TZ override sanity failed on Windows: IANA TZ={normalized!r} silently fell back "
+            "to UTC (+0m) under UCRT; use a POSIX TZ string or run multi-timezone checks on Linux/CI."
+        )
+    return f"TZ={normalized} -> Dart offset {actual_minutes:+d}m"
 
 
 def _run_step(
@@ -97,7 +184,7 @@ def _build_analyze_steps(
             steps.append(
                 (
                     f"Dart static analysis ({pkg_dir.name}: {', '.join(pkg_targets)})",
-                    _build_dart_analyze_cmd(dart_cmd, pkg_targets, fatal_infos=False),
+                    _build_dart_analyze_cmd(dart_cmd, pkg_targets, fatal_infos=True),
                     pkg_dir,
                 )
             )
@@ -394,7 +481,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--release",
         action="store_true",
-        help="Enforce formal release version metadata (never pass --allow-dev)",
+        help="Enforce formal release version metadata (never pass --allow-dev) and >=4 GiB disk preflight",
+    )
+    parser.add_argument(
+        "--check-disk-space",
+        action="store_true",
+        help="Fail closed if the build drive has less than 4 GiB free space",
     )
     parser.add_argument(
         "--format-base", help="Explicit Git baseline for Dart formatting; defaults to the origin/main merge base",
@@ -445,6 +537,20 @@ def main(argv: list[str] | None = None) -> int:
 
     py_env = _python_utf8_env()
     try:
+        # -2. Disk space preflight (fail-closed for --release / --check-disk-space; warn-only otherwise)
+        disk_ok, disk_detail = _check_disk_space(repo)
+        if not disk_ok:
+            if args.release or args.check_disk_space:
+                raise RuntimeError(f"[FAIL] Disk space preflight failed: {disk_detail}")
+            print(f"[WARN] Low disk space on build drive: {disk_detail}")
+        elif args.release or args.check_disk_space:
+            print(f"[PASS] Disk space preflight ({disk_detail})")
+
+        # -1. TZ override sanity check (LS-002: prevent silent Windows UCRT UTC fallback)
+        tz_summary = _verify_tz_override(os.environ.get("TZ"), dart_cmd=dart_cmd)
+        if tz_summary:
+            print(f"[PASS] TZ override sanity ({tz_summary})")
+
         # 0. Git hooks activation check (local developer machines)
         if os.environ.get("CI", "").lower() != "true":
             hooks_proc = subprocess.run(

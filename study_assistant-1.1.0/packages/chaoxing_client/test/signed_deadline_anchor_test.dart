@@ -702,8 +702,9 @@ class _Harness {
                     .join();
               case '/work/task':
                 final id = int.parse(request.uri.queryParameters['workId']!);
-                if (beforeDetailResponse != null)
+                if (beforeDetailResponse != null) {
                   await beforeDetailResponse(id);
+                }
                 data = details[id] ?? '作答时间：10-27 08:00 至 11-05 23:59';
               case '/mooc-ans/work/api/task':
                 expect(request.uri.queryParameters['courseId'], '7');

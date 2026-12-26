@@ -46,6 +46,7 @@ class GovernanceRatchetsTests(unittest.TestCase):
             "business_ui_mock_initial_values_calls_max": 0,
             "business_ui_seed_raw_calls_max": 5,
             "silent_catch_underscore_max": 5,
+            "undocumented_silent_catch_underscore_max": 2,
             "raw_from_environment_outside_config": 0,
             "snapshot_named_tests": 0,
             "ui_spacing_literals_max": 10,
@@ -64,6 +65,7 @@ class GovernanceRatchetsTests(unittest.TestCase):
             "business_ui_mock_initial_values_calls": 0,
             "business_ui_seed_raw_calls": 5,
             "silent_catch_underscore": 5,
+            "undocumented_silent_catch_underscore": 2,
             "raw_from_environment_outside_config": 0,
             "snapshot_named_tests": 0,
             "ui_spacing_literals": 10,
@@ -129,6 +131,7 @@ class GovernanceRatchetsTests(unittest.TestCase):
                 "business_ui_mock_initial_values_calls_max": 0,
                 "business_ui_seed_raw_calls_max": 0,
                 "silent_catch_underscore_max": 0,
+                "undocumented_silent_catch_underscore_max": 0,
                 "raw_from_environment_outside_config": 0,
                 "snapshot_named_tests": 0,
                 "ui_spacing_literals_max": 0,
@@ -177,6 +180,7 @@ class GovernanceRatchetsTests(unittest.TestCase):
                 "business_ui_mock_initial_values_calls_max": 0,
                 "business_ui_seed_raw_calls_max": 2,
                 "silent_catch_underscore_max": 0,
+                "undocumented_silent_catch_underscore_max": 0,
                 "raw_from_environment_outside_config": 0,
                 "snapshot_named_tests": 0,
                 "ui_spacing_literals_max": 0,
@@ -235,6 +239,7 @@ class GovernanceRatchetsTests(unittest.TestCase):
                 "business_ui_mock_initial_values_calls_max": 0,
                 "business_ui_seed_raw_calls_max": 0,
                 "silent_catch_underscore_max": 0,
+                "undocumented_silent_catch_underscore_max": 0,
                 "raw_from_environment_outside_config": 0,
                 "snapshot_named_tests": 0,
                 "ui_spacing_literals_max": 0,
@@ -290,6 +295,7 @@ class GovernanceRatchetsTests(unittest.TestCase):
                 "business_ui_mock_initial_values_calls_max": 0,
                 "business_ui_seed_raw_calls_max": 0,
                 "silent_catch_underscore_max": 0,
+                "undocumented_silent_catch_underscore_max": 0,
                 "raw_from_environment_outside_config": 0,
                 "snapshot_named_tests": 0,
                 "ui_spacing_literals_max": 2,
@@ -334,6 +340,107 @@ class GovernanceRatchetsTests(unittest.TestCase):
             ),
             (6, 0, 0),
         )
+
+    def test_undocumented_silent_catch_underscore_requires_justification_comment(self) -> None:
+        src = (
+            "void f() {\n"
+            "  // intentional fallback for corrupted legacy blob\n"
+            "  try { a(); } catch (_) {}\n"
+            "  try { b(); } catch (_) { /* ignore */ }\n"
+            "  try {\n"
+            "    c();\n"
+            "  } catch (_, _) {\n"
+            "    // best-effort cleanup\n"
+            "  }\n"
+            "  try {\n"
+            "    d();\n"
+            "  } catch (_) {\n"
+            "    fallback();\n"
+            "  }\n"
+            "}\n"
+        )
+        self.assertEqual(mod.count_silent_catch_underscore(src), (4, 1))
+
+    def test_evaluate_analyzer_baseline_checks_strict_modes_and_pigeon_version(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            app = repo / "study_assistant-1.1.0" / "local_app"
+            pkg = repo / "study_assistant-1.1.0" / "packages" / "journal_core"
+            app.mkdir(parents=True)
+            pkg.mkdir(parents=True)
+            (app / "analysis_options.yaml").write_text(
+                "analyzer:\n  language:\n    strict-casts: true\n    strict-raw-types: true\n",
+                encoding="utf-8",
+            )
+            (app / "pubspec.yaml").write_text(
+                "dev_dependencies:\n  pigeon: 27.3.0\n",
+                encoding="utf-8",
+            )
+            (pkg / "pubspec.yaml").write_text("name: journal_core\n", encoding="utf-8")
+            (pkg / "analysis_options.yaml").write_text(
+                "analyzer:\n  language:\n    strict-casts: true\n    strict-inference: true\n    strict-raw-types: true\n",
+                encoding="utf-8",
+            )
+            cfg = {
+                "analyzer_baseline": {
+                    "strict_casts_enabled": True,
+                    "strict_inference_issues_max": 96,
+                    "pure_packages_strict_all": True,
+                    "pigeon_version": "27.3.0",
+                }
+            }
+            self.assertEqual(mod.evaluate_analyzer_baseline(repo, cfg), [])
+
+            # Regress local_app strict-casts, pure package strict-inference, and pigeon pin.
+            (app / "analysis_options.yaml").write_text("analyzer:\n  language:\n    strict-casts: false\n", encoding="utf-8")
+            (pkg / "analysis_options.yaml").write_text(
+                "analyzer:\n  language:\n    strict-casts: true\n    strict-raw-types: true\n",
+                encoding="utf-8",
+            )
+            (app / "pubspec.yaml").write_text("dev_dependencies:\n  pigeon: 28.0.0\n", encoding="utf-8")
+            failures = mod.evaluate_analyzer_baseline(repo, cfg)
+            self.assertEqual(len(failures), 3)
+            self.assertTrue(any("strict-casts" in f for f in failures))
+            self.assertTrue(any("strict-inference" in f for f in failures))
+            self.assertTrue(any("pigeon=" in f for f in failures))
+
+    def test_check_strict_inference_baseline_counts_and_restores_yaml(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            app = repo / "study_assistant-1.1.0" / "local_app"
+            app.mkdir(parents=True)
+            opts = app / "analysis_options.yaml"
+            original = "analyzer:\n  language:\n    strict-casts: true\n    strict-raw-types: true\n"
+            opts.write_text(original, encoding="utf-8")
+
+            saw_strict_inference = []
+
+            def fake_runner(cmd, **kwargs):
+                saw_strict_inference.append("strict-inference: true" in opts.read_text(encoding="utf-8"))
+                return type(
+                    "Proc",
+                    (),
+                    {
+                        "returncode": 1,
+                        "stdout": (
+                            "   info - a.dart:1:1 - inference_failure_on_function_invocation\n"
+                            "   info - b.dart:2:2 - inference_failure_on_collection_literal\n"
+                        ),
+                        "stderr": "",
+                    },
+                )()
+
+            self.assertEqual(
+                mod.check_strict_inference_baseline(repo, 2, dart_cmd="dart", runner=fake_runner),
+                [],
+            )
+            self.assertEqual(saw_strict_inference, [True])
+            self.assertEqual(opts.read_text(encoding="utf-8"), original)
+
+            failures = mod.check_strict_inference_baseline(repo, 1, dart_cmd="dart", runner=fake_runner)
+            self.assertEqual(len(failures), 1)
+            self.assertIn("actual 2 > max 1", failures[0])
+            self.assertEqual(opts.read_text(encoding="utf-8"), original)
 
     def test_cli_fails_when_config_missing(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

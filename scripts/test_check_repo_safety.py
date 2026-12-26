@@ -264,6 +264,34 @@ class CheckRepoSafetyTests(unittest.TestCase):
             self.assertEqual(mod.scan_worktree(repo), [])
             self.assertEqual(mod.main(["--repo-root", str(repo), "--worktree"]), 0)
 
+    def test_utf8_bom_rejected_for_checked_extensions_in_staged_range_and_worktree(self) -> None:
+        bom = b"\xef\xbb\xbf"
+        for ext in (".py", ".json", ".dart", ".md"):
+            self.assertTrue(
+                mod.check_utf8_bom(f"src/sample{ext}", bom + b"hello\n"),
+                f"expected BOM rejection for {ext}",
+            )
+            self.assertEqual(mod.check_utf8_bom(f"src/sample{ext}", b"hello\n"), [])
+        self.assertEqual(mod.check_utf8_bom("src/notes.txt", bom + b"hello\n"), [])
+
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            subprocess.run(["git", "init"], cwd=repo, check=True, capture_output=True)
+            subprocess.run(["git", "config", "user.email", "test@example.com"], cwd=repo, check=True)
+            subprocess.run(["git", "config", "user.name", "Test"], cwd=repo, check=True)
+            (repo / "clean.json").write_bytes(b'{"ok": true}\n')
+            subprocess.run(["git", "add", "clean.json"], cwd=repo, check=True)
+            subprocess.run(["git", "commit", "-m", "init"], cwd=repo, check=True, capture_output=True)
+            base = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=repo, text=True).strip()
+
+            (repo / "bom_file.py").write_bytes(bom + b"print('hi')\n")
+            subprocess.run(["git", "add", "bom_file.py"], cwd=repo, check=True)
+            self.assertTrue(any("utf8-bom" in h for h in mod.scan_staged(repo)))
+            self.assertTrue(any("utf8-bom" in h for h in mod.scan_worktree(repo)))
+
+            subprocess.run(["git", "commit", "-m", "add bom"], cwd=repo, check=True, capture_output=True)
+            self.assertTrue(any("utf8-bom" in h for h in mod.scan_range(repo, f"{base}..HEAD")))
+
     def test_gitleaks_staged_reports_finding_when_nonzero(self) -> None:
         fake_proc = subprocess.CompletedProcess(
             args=["gitleaks"], returncode=23, stdout="Finding: generic-api-key in a.txt:1\n", stderr=""
